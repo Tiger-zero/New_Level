@@ -1,0 +1,5 @@
+# Merge with compose.yaml to deploy a published application image on a NAS.
+services:
+  app:
+    build: !reset null
+    image: "${DOCKERHUB_IMAGE:?请设置 Docker Hub 命名空间/仓库名}:${APP_VERSION:?请设置已发布的固定版本，例如 0.00}"

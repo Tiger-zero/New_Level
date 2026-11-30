@@ -9,3 +9,4 @@ test-results/
 backup-export/
 .env.*
 !.env.example
+__pycache__/

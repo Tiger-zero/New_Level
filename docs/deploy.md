@@ -1,6 +1,6 @@
 # NAS 部署、升级与第一次备份
 
-需要支持 Linux 容器的 Docker Engine、Compose v2、可用磁盘，以及能拉取 Node、PostgreSQL、Redis 镜像并下载 npm 锁定依赖的构建网络。默认部署只启动应用与 PostgreSQL 15。NAS 自带的容器管理界面须使用本仓库作为构建上下文。以下命令在仓库根目录执行。
+需要支持 Linux 容器的 Docker Engine、Compose v2 和可用磁盘。部署 Docker Hub 固定版本时使用支持 `!reset` 的 Compose v2（已验证 v2.40.3），按 README 配置镜像名、版本和 `COMPOSE_FILE`。应用镜像和 PostgreSQL 15 从镜像仓库拉取。使用源码构建时，NAS 还需要完整仓库、Node 基础镜像和可下载 npm 依赖的网络。以下命令在 Compose 项目目录执行。[固定版本部署](../README.md#拉取-docker-hub-固定版本)
 
 若构建网络使用自有 HTTPS 代理 CA，可在构建时向 Dockerfile 提供已受信的 CA 文件，先预建依赖层，再执行下方 Compose 命令。本次云端构建用此方式完成 npm 的 TLS 校验。普通直连网络可直接进入初始化步骤。
 
@@ -9,6 +9,8 @@ docker build --target dependencies --secret id=npm_ca,src=/etc/ssl/certs/ca-cert
 ```
 
 ## 1. 初始化
+
+从源码构建时执行下列命令，镜像部署按 README 中的首次启动命令执行。
 
 ```sh
 cp -n .env.example .env
@@ -58,13 +60,12 @@ docker compose cp "app:/backups/$BACKUP_ID" ./backup-export/
 
 ## 4. 恢复到另一台服务器或新的独立项目
 
-在目标主机准备相同版本的代码和 Compose 配置，使用匹配的 PostgreSQL major。下面使用单独项目 longdoc-restore。若原 .env 自定义了绝对数据路径，务必改用新的空目录或使用下列命名卷覆盖设置。目标应用应保持停止，先只启动新数据库，避免自动迁移提前建表。
+在目标主机准备相同版本的代码和 Compose 配置，使用匹配的 PostgreSQL major。下面使用单独项目 longdoc-restore。若原 .env 自定义了绝对数据路径，务必改用新的空目录或使用下列命名卷覆盖设置。目标应用应保持停止，先只启动新数据库，避免自动迁移提前建表。准备应用镜像时，源码部署执行 `docker compose build app`，固定版本部署执行 `docker compose pull app`。
 
 ```sh
 export COMPOSE_PROJECT_NAME=longdoc-restore
 export PG_VOLUME=pgdata ASSET_VOLUME=assets BACKUP_VOLUME=backups
 export BIND_IP=127.0.0.1 HOST_PORT=18080 APP_ORIGIN=
-docker compose build app
 docker compose up -d --wait postgres
 # 将外部备份以只读形式挂载。BACKUP_ID 使用实际的完整目录名。
 docker compose run --rm --no-deps \
@@ -77,7 +78,19 @@ docker compose up -d --wait
 
 ## 5. 升级与排查
 
-先完成整站备份并记下当前代码版本，再检出新版本运行 `docker compose up -d --build --wait`。启动时执行版本化迁移。大版本升级 PostgreSQL 应走备份导出、新实例恢复路径。需要回退应用及数据时，用旧代码版本与升级前的备份恢复到新项目，核对后切换反代。日常更新、重启不应运行 `docker compose down -v`，该命令会删除项目命名卷。
+**使用 Docker Hub 固定版本的 NAS** 应在现有项目中换版。如果原命令指定了 `-p`，下文每个 Compose 命令也须传入同一项目名。先等待浏览器草稿同步，记下当前镜像标签或源码提交，按第 3 节完成整站备份并导出。确认 PostgreSQL、附件、备份、db-auth 均沿用原卷或原绑定路径。首次从源码切换镜像时，在原 `.env` 加入 README 列出的三个镜像选项；后续升级只需将 `APP_VERSION` 改为目标固定版本，再执行以下命令。
+
+```sh
+docker compose config --images
+docker compose pull app
+docker compose up -d --no-build --no-deps --wait app
+docker compose ps
+docker compose logs --tail=100 app
+```
+
+上述更新命令适用于数据库正在运行的实例。新应用连接原数据库，启动时按顺序应用尚未登记在 `schema_migrations` 的 SQL 迁移，成功后开始提供服务。使用原账号登录，核对已有页面、历史版本和图片。
+
+**从源码构建的部署** 应先完成整站备份并记下当前代码版本，再检出新版本运行 `docker compose up -d --build --wait`。大版本升级 PostgreSQL 应走备份导出、新实例恢复路径。需要回退应用及数据时，用旧镜像标签或旧代码版本与升级前的备份恢复到新项目，核对后切换反代。日常更新、重启不应运行 `docker compose down -v`，该命令会删除项目命名卷。
 
 ```sh
 docker compose ps

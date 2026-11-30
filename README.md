@@ -4,7 +4,28 @@
 
 ## 在 NAS 上开始使用
 
-在仓库根目录使用 Docker Compose v2。首次运行生成数据库口令并执行版本化迁移。
+### 拉取 Docker Hub 固定版本
+
+准备支持 `!reset` 的 Docker Compose v2（已验证 v2.40.3），将 `compose.yaml`、`compose.image.yaml` 和 `.env.example` 放在 NAS 的项目目录中。已有部署请沿用原项目目录、Compose 项目名和 `.env` 中的卷映射。首次部署可执行 `cp -n .env.example .env`。在 `.env` 中填写以下设置，将镜像名替换为发布工作流使用的仓库，版本填 Docker Hub 已发布的标签。
+
+```dotenv
+COMPOSE_FILE=compose.yaml:compose.image.yaml
+DOCKERHUB_IMAGE=your-namespace/your-repository
+APP_VERSION=0.00
+```
+
+在项目目录运行以下命令。首次启动会生成数据库口令并执行版本化迁移。私有镜像仓库须先在 NAS 上以有拉取权限的账号执行 `docker login`。
+
+```sh
+docker compose pull
+docker compose up -d --no-build --wait
+# 仅在全新数据库创建第一个管理员
+docker compose exec app node server/cli.mjs init admin
+```
+
+### 从源码构建
+
+在仓库根目录使用 Docker Compose v2，保留示例中已注释的镜像部署选项。首次部署执行以下命令。
 
 ```sh
 cp -n .env.example .env
@@ -19,6 +40,16 @@ docker compose exec -T app node server/backup.mjs backup
 ```
 
 默认只运行 app 和 PostgreSQL。需要缓存版本化章节大纲时运行 `docker compose --profile cache up -d`。浏览器离线刷新需要 HTTPS 或 localhost。部署文档包含域名、数据目录、备份导出和全新卷恢复命令。[中文部署手册](docs/deploy.md)
+
+## 发布与更新
+
+在 GitHub 仓库的 **Settings → Secrets and variables → Actions** 中，添加仓库变量 `DOCKERHUB_IMAGE`（格式为 `命名空间/仓库名`），以及仓库 Secrets `DOCKERHUB_USERNAME` 和 `DOCKERHUB_TOKEN`。使用已创建的 Docker Hub 镜像仓库，令牌需有该仓库的读取、推送权限。
+
+向默认分支首次合入发布配置，以及之后推送应用代码、依赖或构建配置变更时，**Docker Hub** 工作流会构建并发布镜像。仅修改文档会跳过自动发布。Pull Request 会测试构建，Docker Hub 凭据仅供发布作业使用。也可在 **Actions → Docker Hub → Run workflow** 选择默认分支手动触发。
+
+首个版本标签为 `0.00`，后续依次为 `0.0.1`、`0.0.2` 等。Git 标签 `v0.00`、`v0.0.1` 等指向对应源码。新提交发布成功时，固定版本、`sha-<完整提交 SHA>` 和 `latest` 指向同一个 amd64/arm64 镜像清单。中断后可在该次运行中选择 **Re-run failed jobs**，工作流会核对已有镜像摘要并补齐标签。较旧提交重跑时保留新版 `latest`。版本与重试规则可用 `python3 tests/test_publish_image.py` 验证。
+
+在 Actions 的发布结果和 Docker Hub 的 Tags 页核对版本后，将 NAS 的 `APP_VERSION` 固定为版本标签或完整 SHA 标签。现有实例的备份、换版命令及迁移说明见[中文部署手册](docs/deploy.md#5-升级与排查)。
 
 ## 编辑与数据
 
