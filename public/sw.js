@@ -1,11 +1,7 @@
 // Only fingerprinted application files and the public shell are cached here.
 const prefix = 'jiance-shell-'
-let current
-async function cacheName() {
-  if (current) return current
-  const names = (await caches.keys()).filter((n) => n.startsWith(prefix))
-  return names.sort().at(-1)
-}
+const release = new URL(self.location.href).searchParams.get('v')
+const current = prefix + (release || 'standalone')
 self.addEventListener('install', (event) =>
   event.waitUntil(
     (async () => {
@@ -14,7 +10,15 @@ self.addEventListener('install', (event) =>
       const html = await root.clone().text()
       const assets = Array.from(html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g), (m) => m[1])
       if (!assets.length) throw new Error('静态资源清单为空')
-      current = prefix + Date.now()
+      if (
+        release &&
+        assets
+          .map((path) => path.slice('/assets/'.length))
+          .sort()
+          .join('~') !== release
+      )
+        throw new Error('静态资源版本已更改，等待页面刷新')
+
       const cache = await caches.open(current)
       await cache.addAll(assets)
       await cache.put('/', root)
@@ -25,10 +29,9 @@ self.addEventListener('install', (event) =>
 self.addEventListener('activate', (event) =>
   event.waitUntil(
     (async () => {
-      const name = await cacheName()
       await Promise.all(
         (await caches.keys())
-          .filter((key) => key.startsWith(prefix) && key !== name)
+          .filter((key) => key.startsWith(prefix) && key !== current)
           .map((key) => caches.delete(key)),
       )
       await self.clients.claim()
@@ -45,8 +48,7 @@ self.addEventListener('fetch', (event) => {
         try {
           return await fetch(req)
         } catch (e) {
-          const name = await cacheName()
-          const shell = name && (await (await caches.open(name)).match('/'))
+          const shell = await (await caches.open(current)).match('/')
           if (shell) return shell
           throw e
         }
@@ -55,11 +57,11 @@ self.addEventListener('fetch', (event) => {
   else if (url.pathname.startsWith('/assets/'))
     event.respondWith(
       (async () => {
-        const cached = await caches.match(req)
+        const cache = await caches.open(current)
+        const cached = await cache.match(req)
         if (cached) return cached
         const result = await fetch(req)
-        const name = await cacheName()
-        if (name && result.ok) await (await caches.open(name)).put(req, result.clone())
+        if (result.ok) await cache.put(req, result.clone())
         return result
       })(),
     )

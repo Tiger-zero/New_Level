@@ -117,3 +117,5 @@
  .editor-prose th,.editor-prose td {max-width:45vw;overflow-wrap:anywhere}
  .focus-mode .editor-manuscript .editor-outline,.focus-mode .editor-manuscript .editor-outline-backdrop,.focus-mode .editor-manuscript .editor-outline-toggle {display:none}
 }
+.focus-mode .editor-manuscript .editor-outline-toggle {display:none}
+.editor-prose[contenteditable=true] > p:only-child:has(>br.ProseMirror-trailingBreak:only-child):before {content:'输入正文，或键入 / 插入内容块';float:left;height:0;color:#949b90;pointer-events:none}

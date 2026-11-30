@@ -6,3 +6,6 @@ backups/
 .testdata/
 playwright-report/
 test-results/
+backup-export/
+.env.*
+!.env.example

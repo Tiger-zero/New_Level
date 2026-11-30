@@ -214,6 +214,11 @@ export class Writer {
         this.conflict = { doc: e.data.doc, version: e.data.version }
         this.status = '保存版本冲突'
       } else {
+        if (e instanceof HttpError && [400, 413, 422].includes(e.status)) {
+          // A rejected snapshot cannot commit. Keep newer local edits for a fresh request.
+          this.pending = undefined
+          await this.write([[this.key, this.draft()]])
+        }
         this.status = e instanceof HttpError ? '保存失败' : '草稿已存本机'
         this.error = e instanceof HttpError ? e.message : '网络不可用，恢复连接后重试'
       }

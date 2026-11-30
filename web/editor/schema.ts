@@ -8,6 +8,15 @@ import { Plugin } from '@tiptap/pm/state'
 import { Slice } from '@tiptap/pm/model'
 import { duplicateFragment, foldPlugin, uploadPositions } from './sections'
 
+const uuid = '[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}'
+const internalLink = new RegExp('^(?:/p/'+uuid+'(?:#b-'+uuid+')?|#b-'+uuid+'|/api/assets/'+uuid+')$', 'i')
+export function validHref(href: string): boolean {
+  if (!href || /[\s\\]/u.test(href)) return false
+  if (internalLink.test(href)) return true
+  if (!/^(https?:\/\/|mailto:[^/])/i.test(href)) return false
+  try { new URL(href); return true } catch { return false }
+}
+
 const assetPath = /^\/api\/assets\/([\w-]+)$/
 const ManuscriptImage = Image.extend({
   addAttributes() {
@@ -74,7 +83,7 @@ const ManuscriptID = UniqueID.extend({
 }).configure({ types: blockTypes })
 
 export const manuscriptExtensions = [
-  StarterKit.configure({ trailingNode: false, link: { openOnClick: false, HTMLAttributes: { rel: 'noopener noreferrer', target: null } } }),
+  StarterKit.configure({ trailingNode: false, link: { openOnClick: false, isAllowedUri: validHref, HTMLAttributes: { rel: 'noopener noreferrer', target: null } } }),
   ManuscriptImage, Attachment, TableKit.configure({ table: { resizable: false } }),
   TaskList, TaskItem.configure({ nested: true }), ManuscriptID,
   Extension.create({

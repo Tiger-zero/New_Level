@@ -29,3 +29,16 @@ docker compose exec -T app node server/backup.mjs backup
 - 三元索引支持较长的中文子串，短查询保留子串匹配。重建块定位和搜索索引可运行 `docker compose exec app node server/cli.mjs reindex`。
 
 首轮验收使用合成长文样本。实际测量、环境和仍待实机验证的项目见[验收记录](docs/verification.md)。原始[设计方案](中文长文档编辑器设计方案.md)保留设计背景，首版实际采用 PostgreSQL。
+
+## 验收与复现
+
+所有里程碑共用上述 Compose 启动方式。以下浏览器测试会创建页面，请使用独立测试项目和账号；E2E_ORIGIN、E2E_USER、E2E_PASSWORD 从本机环境传入。E2E_PROJECT 须与运行中的测试 Compose 项目名一致。可通过 CHROMIUM_PATH 指定 Chromium 可执行文件。测试前运行 `npm ci`。
+
+| 里程碑 | 实际执行的检查 | 复现入口 |
+| --- | --- | --- |
+| M0 可运行写作 | 登录、新建页面、写两个中文段落、更换应用容器后沿用原会话打开原版本 | `node tests/e2e/recreate.mjs` |
+| M1 长文与页面树 | 创建子页、改名与原书签、移动页面、回收与恢复；真实浏览器中整章移动、撤销、跨块复制、斜杠菜单、手机大纲与长文测量 | `node tests/e2e/workspace.mjs`、`node tests/e2e/workflow.mjs` |
+| M2 保存与检索 | 离线刷新、多标签冲突、响应丢失后的幂等重试、历史恢复、索引重建、中文短词与三字检索 | 设置具有建库权限的独立 PostgreSQL 测试连接 TEST_DATABASE_URL 后运行 `npm test`、`node tests/db-search-plan.mjs` |
+| M3 交换与运维 | Markdown 和 ZIP 下载/导入、30 张图校验、空卷还原、用旧书签打开恢复后的手册 | `node tests/e2e/exchange.mjs`、`node tests/e2e/restore-compose.mjs` |
+
+格式保真范围、查询计划及缓存/性能实测可分别查阅[文档交换说明](docs/exchange.md)、[中文检索实验](docs/search-validation.md)和[浏览器验收报告](docs/verification.md)。

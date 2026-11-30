@@ -3,15 +3,17 @@ import { randomUUID } from 'node:crypto'
 import { Pool } from 'pg'
 
 export const pool = new Pool({ connectionString: process.env.DATABASE_URL })
+// A database restart can close idle connections; the pool opens fresh ones on demand.
+pool.on('error', error => console.error('PostgreSQL 空闲连接已关闭', error.code ?? '连接中断'))
 const migrations = new URL('../migrations/', import.meta.url)
 export const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
 export const fail = (statusCode, message) => Object.assign(new Error(message), { statusCode })
 
-export async function writeTransaction(fn) {
+export async function writeTransaction(fn, { maintenance = false } = {}) {
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
-    await client.query('SELECT pg_advisory_xact_lock_shared(792614)')
+    await client.query(maintenance ? 'SELECT pg_advisory_xact_lock(792614)' : 'SELECT pg_advisory_xact_lock_shared(792614)')
     const result = await fn(client)
     await client.query('COMMIT')
     return result
@@ -36,7 +38,7 @@ export async function migrate() {
 
 // Index text at its closest block so nested lists and tables lead to a single matching paragraph.
 export function inspectDoc(doc, { assignIds = false } = {}) {
-  const blocks = [], outline = [], assets = new Set(), seen = new Set()
+  const blocks = [], assets = new Set(), seen = new Set()
   const inline = ['text','hardBreak']
   const block = ['paragraph','heading','blockquote','bulletList','orderedList','taskList','codeBlock','image','attachment','table','horizontalRule']
   const children = {
@@ -48,7 +50,9 @@ export function inspectDoc(doc, { assignIds = false } = {}) {
   const allowedMarks = new Set(['bold','italic','strike','underline','code','link'])
   const allowLink = value => {
     if (typeof value !== 'string' || /[\x00-\x20\\]/.test(value)) return false
-    if (/^https?:\/\//i.test(value) || /^mailto:[^/]/i.test(value)) return true
+    if (/^https?:\/\//i.test(value) || /^mailto:[^/]/i.test(value)) {
+      try { new URL(value); return true } catch { return false }
+    }
     const parts = /^(?:\/p\/([^/#]+))?(?:#b-([^/]+))?$/.exec(value)
     if (parts && (parts[1] || parts[2])) return (!parts[1] || uuid.test(parts[1])) && (!parts[2] || uuid.test(parts[2]))
     const asset = /^\/api\/assets\/([^/]+)$/.exec(value)
@@ -62,10 +66,19 @@ export function inspectDoc(doc, { assignIds = false } = {}) {
     if (['listItem','taskItem'].includes(node.type) && node.content?.[0]?.type !== 'paragraph') throw fail(400,'列表项缺少段落')
     if (['blockquote','table','tableRow','tableCell','tableHeader','taskList','bulletList','orderedList'].includes(node.type) && !node.content?.length)
       throw fail(400,'块内缺少必需的子节点')
-    if (node.marks !== undefined && (!Array.isArray(node.marks) || node.marks.some(mark =>
-      !allowedMarks.has(mark?.type) || (mark.type === 'link' && !allowLink(mark.attrs?.href))))) throw fail(400,'无效文字格式或链接')
+    if (node.marks !== undefined) {
+      if (!Array.isArray(node.marks)) throw fail(400,'无效文字格式')
+      if (node.marks.length && (!inline.includes(node.type) || parent === 'codeBlock')) throw fail(400,'此节点不允许文字格式')
+      const markTypes = new Set()
+      for (const mark of node.marks) {
+        if (!allowedMarks.has(mark?.type) || markTypes.has(mark.type)) throw fail(400,'文字格式重复或不支持')
+        if (mark.type === 'link' && !allowLink(mark.attrs?.href)) throw fail(400,'链接地址无效')
+        markTypes.add(mark.type)
+      }
+      if (markTypes.has('code') && markTypes.size > 1) throw fail(400,'行内代码不能同时使用其他格式')
+    }
     if (node.type === 'text') {
-      if (typeof node.text !== 'string' || !node.text || node.content) throw fail(400, '无效文本节点')
+      if (typeof node.text !== 'string' || !node.text || node.text.includes('\u0000') || node.content) throw fail(400, '无效文本节点')
       return node.text
     }
     if (node.type === 'hardBreak') { if (node.content?.length) throw fail(400,'换行符不应包含正文'); return '\n' }
@@ -78,33 +91,36 @@ export function inspectDoc(doc, { assignIds = false } = {}) {
     seen.add(id.toLowerCase())
     const block = { id, type: node.type, body: '' }
     blocks.push(block)
-    if (node.content !== undefined && !Array.isArray(node.content)) throw fail(400, '正文子节点无效')
-    const allText = []
     for (const child of node.content ?? []) {
       const text = visit(child, depth + 1,node.type)
-      allText.push(text)
       if (child.type === 'text' || child.type === 'hardBreak') block.body += text
     }
     if (node.type === 'heading') {
       if (!Number.isInteger(node.attrs.level) || node.attrs.level < 1 || node.attrs.level > 6) throw fail(400, '标题级别不正确')
-      if (depth === 0) outline.push({ id, level: node.attrs.level, text: allText.join('') })
     }
     if (node.type === 'image' || node.type === 'attachment') {
       const assetUrl = node.attrs.src ?? node.attrs.href ?? ''
       const fromUrl = /^\/api\/assets\/([a-f0-9-]+)$/i.exec(assetUrl)?.[1]
       const assetId = node.attrs.assetId ?? fromUrl
-      if (!uuid.test(assetId) || (assetUrl && fromUrl?.toLowerCase() !== assetId.toLowerCase()))
+      if (typeof assetId !== 'string' || !uuid.test(assetId) || (assetUrl && fromUrl?.toLowerCase() !== assetId.toLowerCase()))
         throw fail(400, '图片或附件必须是已上传的文件')
       assets.add(assetId.toLowerCase())
       block.body = node.attrs.alt || node.attrs.name || node.attrs.title || ''
       if (typeof block.body !== 'string') throw fail(400, '附件描述无效')
     }
-    return allText.join('')
   }
   if (doc?.type !== 'doc' || !Array.isArray(doc.content) || !doc.content.length || doc.content.some(node => ['text','hardBreak'].includes(node?.type)))
     throw fail(400, '文档格式不正确')
   for (const node of doc.content) visit(node, 0,'doc')
-  return { blocks, outline, assets }
+  return { blocks, assets }
+}
+
+// Titles below quotes, lists and tables remain part of the containing block.
+export function outlineFromDoc(doc) {
+  return doc.content.filter(node=>node.type === 'heading').map(heading=>({
+    id:heading.attrs.id, level:heading.attrs.level,
+    text:(heading.content ?? []).map(inline=>inline.type === 'hardBreak' ? '\n' : inline.text).join('')
+  }))
 }
 
 export async function indexPage(client, id, owner, inspected) {
@@ -142,5 +158,5 @@ export async function rebuildIndexes() {
       await indexPage(client, page.id, page.owner_id, inspectDoc(rows[0].doc))
     }
     return pages.length
-  })
+  }, { maintenance:true })
 }

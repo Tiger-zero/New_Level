@@ -136,7 +136,7 @@ export function duplicateFragment(fragment: Fragment) {
         const hash = href.lastIndexOf('#b-')
         if (hash < 0) return mark
         const id = ids.get(href.slice(hash + 3))
-        return id ? mark.type.create({ ...mark.attrs, href: href.slice(0, hash + 3) + id }) : mark
+        return id ? mark.type.create({ ...mark.attrs, href: '#b-' + id }) : mark
       })
       nodes.push(node.isText ? node.mark(marks) : node.type.create(
         node.attrs.id ? { ...node.attrs, id: ids.get(node.attrs.id) } : node.attrs,

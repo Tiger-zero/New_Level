@@ -4,7 +4,7 @@ import { Fragment } from '@tiptap/pm/model'
 import { closeHistory } from '@tiptap/pm/history'
 import { TextSelection } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
-import { manuscriptExtensions } from './editor/schema'
+import { manuscriptExtensions, validHref } from './editor/schema'
 import { applyFold, blockOffset, chapters, duplicateFragment, moveRange, moveSection, pendingKey, type Chapter } from './editor/sections'
 import { storedFiles, storeFile, type PendingFile } from './editor/files'
 import Outline from './editor/Outline'
@@ -116,6 +116,7 @@ export default function Editor(props: Props) {
         return true
       },
     },
+    onFocus({editor}) { actions.current.update(editor,false) },
     onTransaction({editor,transaction}) { actions.current.update(editor,transaction.docChanged) },
     onUpdate({editor}) { if (!propsRef.current.readOnly) propsRef.current.onChange(editor.getJSON()) },
   })
@@ -145,7 +146,7 @@ export default function Editor(props: Props) {
     }
     const typed = $from.parent.type.name === 'paragraph' && empty ? $from.parent.textBetween(0,$from.parentOffset) : ''
     const signature = $from.start()+':'+typed
-    if (/^\/[^/\s]{0,32}$/.test(typed) && typed.length === $from.parent.content.size && dismissedSlash.current !== signature) {
+    if (/^\/[^/\s]{0,32}$/.test(typed) && dismissedSlash.current !== signature) {
       const rect = view.coordsAtPos(from), q = typed.slice(1), old = menuRef.current
       setMenu({kind:'slash',x:rect.left-4,y:rect.bottom+5,query:q,start:from-typed.length,selected:old?.kind==='slash' && old.query===q ? old.selected : 0})
     } else if (menuRef.current?.kind === 'slash') setMenu(null)
@@ -250,11 +251,19 @@ export default function Editor(props: Props) {
   }
   async function sendFile(p:PendingFile, current:TiptapEditor) {
     const asset = await propsRef.current.onUpload(p.file)
+    const isImage = p.kind === 'image' && /^image\/(png|jpeg|webp|gif|avif)$/i.test(asset.mime)
+    let dimensions: {width:number, height:number} | undefined
+    if (isImage && typeof createImageBitmap === 'function') {
+      try {
+        const bitmap = await createImageBitmap(p.file)
+        dimensions = {width:bitmap.width, height:bitmap.height}
+        bitmap.close()
+      } catch { /* Some browsers can display formats their bitmap decoder cannot open. */ }
+    }
     if (!alive.current || current.isDestroyed || p.page!==pageKey()) return
     const {view} = current, anchor = p.anchor ? blockOffset(view.state.doc,p.anchor) : null
     const pos = pendingKey.getState(view.state)?.get(p.id) ?? (anchor!==null ? anchor+(view.state.doc.nodeAt(anchor)?.nodeSize||0) : view.state.doc.content.size)
-    const isImage=p.kind==='image' && /^image\/(png|jpeg|webp|gif|avif)$/i.test(asset.mime)
-    const node=isImage ? {type:'image',attrs:{src:'/api/assets/'+asset.id,assetId:asset.id,alt:asset.name}} : {type:'attachment',attrs:{assetId:asset.id,name:asset.name}}
+    const node=isImage ? {type:'image',attrs:{src:'/api/assets/'+asset.id,assetId:asset.id,alt:asset.name,...dimensions}} : {type:'attachment',attrs:{assetId:asset.id,name:asset.name}}
     if (!current.commands.insertContentAt(pos,node)) throw new Error('插入文件失败，请重试。')
     view.dispatch(view.state.tr.setMeta(pendingKey,{id:p.id}))
     await storeFile(p,true)
@@ -266,6 +275,7 @@ export default function Editor(props: Props) {
       page:pageKey(), id:crypto.randomUUID(), file, kind:kind ?? (file.type.startsWith('image/') ? 'image' as const : 'attachment' as const),
       anchor:currentBlock(editor.view).node?.attrs.id,
     }))
+    let ownsUpload = false
     try {
       for (const p of entries) {
         editor.view.dispatch(editor.state.tr.setMeta(pendingKey,{id:p.id,pos}))
@@ -274,11 +284,11 @@ export default function Editor(props: Props) {
         setFiles(old=>[...old,p])
       }
       if (busy.current) return
-      busy.current=true
+      busy.current=true; ownsUpload=true
       for (const p of entries) { setUploading(p.id); await sendFile(p,editor); if (!alive.current || editor.isDestroyed) break }
     } catch(err) {
       if (alive.current) setNotice('文件尚未插入。'+(err instanceof Error ? err.message : '请重试上传。'))
-    } finally { busy.current=false; if (alive.current) setUploading('') }
+    } finally { if (ownsUpload) { busy.current=false; if (alive.current) setUploading('') } }
   }
   actions.current.fileDrop=queueFiles
   function choose(key:string) {
@@ -347,8 +357,21 @@ export default function Editor(props: Props) {
     e.preventDefault(); e.stopPropagation()
     const after=e.clientY>=target.rect.top+target.rect.height/2
     dropPosition.current=target.pos+(after ? target.node.nodeSize:0)
-    if (!commit) { setLine((after ? target.rect.bottom:target.rect.top)-shell.current.getBoundingClientRect().top); return }
     const source=editor.state.doc.nodeAt(from)!
+    if (!commit) {
+      let edge = after ? target.rect.bottom : target.rect.top
+      if (source.type.name==='heading') {
+        const index=chapters(editor.state.doc)
+        const a=index.find(s=>s.id===source.attrs.id), b=index.find(s=>s.id===target.node.attrs.id)
+        if (!a || !b || a.id===b.id || a.parent!==b.parent || a.level!==b.level) { setLine(null); return }
+        if (after) {
+          const following = editor.view.nodeDOM(b.end)
+          edge=following instanceof Element ? following.getBoundingClientRect().top : editor.view.dom.getBoundingClientRect().bottom
+        }
+      }
+      setLine(edge-shell.current.getBoundingClientRect().top)
+      return
+    }
     const moved=source.type.name==='heading' ? moveSection(editor.view,drag.current,target.node.attrs.id,after) : moveRange(editor.view,from,from+source.nodeSize,dropPosition.current)
     if (!moved && source.type.name==='heading') setNotice('请拖到同一父章节下的同级标题之前或之后。')
     drag.current=''; setLine(null); setBlockMenu(null)
@@ -405,7 +428,14 @@ export default function Editor(props: Props) {
             onDragEnd={()=>{drag.current='';setLine(null)}} onMouseDown={e=>{if (!e.currentTarget.draggable)e.preventDefault()}} onClick={e=>{const r=e.currentTarget.getBoundingClientRect();setBlockMenu({id:gutter.id,x:r.left,y:r.bottom});setMenu(null)}}><Icon size={15} name="grip"/></button>
         </div>}
         {line!==null && <div className="editor-drop-line" style={{top:line}}/>}
-        <EditorContent editor={editor}/>
+        <div onClickCapture={e=>{
+          if (!(e.target instanceof Element)) return
+          const a=e.target.closest<HTMLAnchorElement>('a[href]')
+          if (!a || !readOnly && !e.ctrlKey && !e.metaKey) return
+          if (a.origin===location.origin && a.pathname===location.pathname && a.hash.startsWith('#b-')) {
+            e.preventDefault(); jumpTo(a.hash.slice(3),true)
+          }
+        }}><EditorContent editor={editor}/></div>
       </div>
     </div>
     <Outline items={outline} active={active} folded={folded} readOnly={readOnly} open={mobileOutline} moving={moving} setMoving={setMoving}
@@ -428,7 +458,7 @@ export default function Editor(props: Props) {
     {link!==null && editor && <div className="editor-shade"><form className="editor-move-modal" role="dialog" aria-label="编辑链接" onSubmit={e=>{
       e.preventDefault()
       const url=link.trim()
-      if (url && !/^(https?:\/\/|mailto:|\/p\/|#b-)/i.test(url)) {setNotice('请输入 http、https、邮件地址链接或内部章节链接。');return}
+      if (url && !validHref(url)) {setNotice('请输入 http、https、邮件地址链接或内部章节链接。');return}
       const chain=editor.chain().focus().extendMarkRange('link')
       if (url) { if (editor.state.selection.empty && !editor.isActive('link')) chain.insertContent({type:'text',text:url,marks:[{type:'link',attrs:{href:url}}]}).run(); else chain.setLink({href:url}).run() }
       else chain.unsetLink().run()

@@ -6,11 +6,11 @@ import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import multipart from '@fastify/multipart'
 import Redis from 'ioredis'
-import { pool, writeTransaction, inspectDoc, indexPage, uuid, fail } from './db.mjs'
+import { pool, writeTransaction, inspectDoc, outlineFromDoc, indexPage, uuid, fail } from './db.mjs'
 
 const fields = 'p.id,p.title,p.parent_id AS "parentId",p.deleted_at AS "deletedAt",p.position::float8,p.head_version AS version'
 const headJoin = 'JOIN page_versions r ON (r.page_id,r.version)=(p.id,p.head_version)'
-const idParam = id => { if (typeof id !== 'string' || !uuid.test(id)) throw fail(400, '无效的 ID'); return id }
+const idParam = id => { if (typeof id !== 'string' || !uuid.test(id)) throw fail(400, '无效的 ID'); return id.toLowerCase() }
 function titleValue(title) {
   if (typeof title !== 'string' || !title.trim() || title.trim().length > 300) throw fail(400, '页名应为 1 到 300 个字符')
   return title.trim()
@@ -34,7 +34,7 @@ async function nextPosition(client, owner, parent) {
   return result.rows[0].position
 }
 async function current(client, owner, id) {
-  const { rows } = await client.query(`SELECT ${fields},r.doc FROM pages p ${headJoin}
+  const { rows } = await client.query(`SELECT ${fields},r.doc,concat(r.created_at::text,'/',r.request_key,'/',r.request_hash) AS "cacheTag" FROM pages p ${headJoin}
     WHERE p.id=$1 AND p.owner_id=$2 AND p.deleted_at IS NULL`, [id, owner])
   if (!rows.length) throw fail(404, '页面不存在')
   return rows[0]
@@ -46,15 +46,17 @@ async function syncContent(request, reply, restoreVersion) {
   const owner = request.user.id, id = idParam(request.params.id)
   const hash = createHash('sha256').update(JSON.stringify([baseVersion,restoreVersion ?? null,restoreVersion ? null : doc])).digest('hex')
   const result = await writeTransaction(async client => {
-    const locked = await client.query('SELECT id FROM pages WHERE id=$1 AND owner_id=$2 AND deleted_at IS NULL FOR UPDATE', [id,owner])
+    const locked = await client.query('SELECT head_version FROM pages WHERE id=$1 AND owner_id=$2 AND deleted_at IS NULL FOR UPDATE', [id,owner])
     if (!locked.rowCount) throw fail(404,'页面不存在')
     const replay = await client.query('SELECT version,request_hash FROM page_versions WHERE page_id=$1 AND request_key=$2', [id,key])
     if (replay.rowCount) {
       if (replay.rows[0].request_hash !== hash) throw fail(400,'请求键已用于其他内容')
       return {version:replay.rows[0].version}
     }
-    const page = await current(client,owner,id)
-    if (page.version !== baseVersion) return {conflict:true,version:page.version,doc:page.doc}
+    if (locked.rows[0].head_version !== baseVersion) {
+      const page = await current(client,owner,id)
+      return {conflict:true,version:page.version,doc:page.doc}
+    }
     let content = doc
     if (restoreVersion) {
       const previous = await client.query('SELECT doc FROM page_versions WHERE page_id=$1 AND version=$2', [id,restoreVersion])
@@ -111,7 +113,7 @@ export default async function routes(app) {
   app.addHook('onClose',async () => { redis?.disconnect() })
   app.addHook('preHandler',async request => {
     if (!request.user?.id) throw fail(401,'请先登录')
-    if (request.params.id) idParam(request.params.id)
+    if (request.params.id) request.params.id = idParam(request.params.id)
   })
 
   app.get('/api/pages',async req => (await pool.query(`SELECT ${fields} FROM pages p WHERE owner_id=$1 ORDER BY p.position,p.id`,[req.user.id])).rows)
@@ -133,15 +135,20 @@ export default async function routes(app) {
     return reply.code(201).send(result)
   })
   app.get('/api/pages/:id',async req => {
-    const page = await current(pool,req.user.id,req.params.id)
+    const {cacheTag,...page} = await current(pool,req.user.id,req.params.id)
     const k = 'outline:v1:'+page.id+':'+page.version
     let outline
     if (redis?.status === 'ready') {
-      try { const raw = await redis.get(k); if (raw) { const value = JSON.parse(raw); if (Array.isArray(value)) outline = value } } catch {}
+      try {
+        const raw = await redis.get(k)
+        const cached = raw && JSON.parse(raw)
+        // A restored database may later reuse version numbers in a different history.
+        if (cached && cached.tag === cacheTag && Array.isArray(cached.outline)) outline = cached.outline
+      } catch { /* PostgreSQL can supply the same outline. */ }
     }
     if (!outline) {
-      outline = inspectDoc(page.doc).outline
-      if (redis?.status === 'ready') void redis.set(k,JSON.stringify(outline),'EX',600).catch(()=>{})
+      outline = outlineFromDoc(page.doc)
+      if (redis?.status === 'ready') void redis.set(k,JSON.stringify({tag:cacheTag,outline}),'EX',600).catch(()=>{})
     }
     return {...page,outline}
   })
@@ -209,16 +216,24 @@ export default async function routes(app) {
     const file=await req.file()
     if (!file || !file.filename) throw fail(400,'请选择附件')
     const name=basename(file.filename.replaceAll('\\','/')).slice(0,240)
-    await mkdir(tempDir,{recursive:true})
-    const tmp=join(tempDir,randomUUID()), hash=createHash('sha256')
-    let size=0
-    try {
-      await pipeline(file.file,new Transform({transform(chunk,_encoding,cb) {size+=chunk.length;hash.update(chunk); cb(null,chunk)}}),createWriteStream(tmp,{flags:'wx'}))
-      if (file.file.truncated) throw fail(413,'文件超过大小限制')
-      const sha=hash.digest('hex')
-      const syncFile=await open(tmp,'r')
-      try { await syncFile.sync() } finally { await syncFile.close() }
-      const asset=await writeTransaction(async client=>{
+    const asset = await writeTransaction(async client => {
+      await mkdir(tempDir,{recursive:true})
+      const tmp = join(tempDir,randomUUID())
+      const hash = createHash('sha256')
+      let size = 0
+      try {
+        const count = new Transform({
+          transform(chunk,_encoding,done) {
+            size += chunk.length
+            hash.update(chunk)
+            done(null,chunk)
+          }
+        })
+        await pipeline(file.file,count,createWriteStream(tmp,{flags:'wx'}))
+        if (file.file.truncated) throw fail(413,'文件超过大小限制')
+        const sha=hash.digest('hex')
+        const syncFile=await open(tmp,'r')
+        try { await syncFile.sync() } finally { await syncFile.close() }
         const dir=join(assetRoot,sha.slice(0,2))
         await mkdir(dir,{recursive:true})
         await rename(tmp,join(dir,sha.slice(2)))
@@ -227,9 +242,9 @@ export default async function routes(app) {
           try { await handle.sync() } finally { await handle.close() }
         }
         return (await client.query('INSERT INTO assets(owner_id,name,mime,size,sha256) VALUES($1,$2,$3,$4,$5) RETURNING id,name,mime',[req.user.id,name,file.mimetype,size,sha])).rows[0]
-      })
-      return reply.code(201).send(asset)
-    } finally { await rm(tmp,{force:true}) }
+      } finally { await rm(tmp,{force:true}) }
+    })
+    return reply.code(201).send(asset)
   })
   app.get('/api/assets/:id',async(req,reply)=>{
     const {rows}=await pool.query('SELECT name,mime,size,sha256 FROM assets WHERE id=$1 AND owner_id=$2',[req.params.id,req.user.id])

@@ -11,3 +11,5 @@ backups
 backup-export
 .env.*
 !.env.example
+.testdata
+docs/screenshots
