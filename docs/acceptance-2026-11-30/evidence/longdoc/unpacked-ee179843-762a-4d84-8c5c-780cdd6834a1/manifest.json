@@ -1,0 +1,254 @@
+{
+  "format": "new-level-document",
+  "version": 1,
+  "title": "风管机组装手册",
+  "pageId": "d4df94c3-203d-46cd-8113-e4eb3c18eb72",
+  "origin": "http://127.0.0.1:18121",
+  "documentSha256": "759547a11ee0845e448192a6635af4e3b852803206274ebcb44ccc4ed9dfb2e4",
+  "assets": [
+    {
+      "id": "fd197eab-786e-4bd2-a374-2f4463553fba",
+      "name": "配图-1.png",
+      "mime": "image/png",
+      "path": "assets/fd197eab-786e-4bd2-a374-2f4463553fba.png",
+      "size": 4581,
+      "sha256": "ce9cfd0fef67ffb4f615f3c46b9aa969d66bff99c905d455a0f941c085c1dca9"
+    },
+    {
+      "id": "acbf59b7-0ff3-4ade-8b5d-bf4e4396c674",
+      "name": "配图-2.png",
+      "mime": "image/png",
+      "path": "assets/acbf59b7-0ff3-4ade-8b5d-bf4e4396c674.png",
+      "size": 4599,
+      "sha256": "bebf78a94e122ad8fd5975833cb0dd042108e44382cd5b44ad0e6cbec30ba90c"
+    },
+    {
+      "id": "c8f15e95-6fc7-4973-bc84-76ebba5bf0e7",
+      "name": "配图-3.png",
+      "mime": "image/png",
+      "path": "assets/c8f15e95-6fc7-4973-bc84-76ebba5bf0e7.png",
+      "size": 4620,
+      "sha256": "594a15e527c636193646274352755e995ca0f43f8f8149e1adf5f2ca53e5f562"
+    },
+    {
+      "id": "413dbee3-ee0f-47cf-aae4-402f762b6649",
+      "name": "配图-4.png",
+      "mime": "image/png",
+      "path": "assets/413dbee3-ee0f-47cf-aae4-402f762b6649.png",
+      "size": 4631,
+      "sha256": "52e5920500a093a77a72a261c94c8a0457dd1f0ee057d22db354534df5aebf9c"
+    },
+    {
+      "id": "2ffb7d53-aa64-44c6-9d2d-910322dcc9b6",
+      "name": "配图-5.png",
+      "mime": "image/png",
+      "path": "assets/2ffb7d53-aa64-44c6-9d2d-910322dcc9b6.png",
+      "size": 4650,
+      "sha256": "c7beca2f53465ee1d31342d43663b338514f96309ba99ea87ce3a8fabdada546"
+    },
+    {
+      "id": "621e55cb-07c2-4e27-beef-6c20eb0a2bb3",
+      "name": "配图-6.png",
+      "mime": "image/png",
+      "path": "assets/621e55cb-07c2-4e27-beef-6c20eb0a2bb3.png",
+      "size": 4646,
+      "sha256": "59139b7ac8da41e29682fd4aaae416eea98d311046318b9d0ef725d10d23e618"
+    },
+    {
+      "id": "e036214a-19f9-4140-801a-769c1a6c565a",
+      "name": "配图-7.png",
+      "mime": "image/png",
+      "path": "assets/e036214a-19f9-4140-801a-769c1a6c565a.png",
+      "size": 4614,
+      "sha256": "2fcf4b6fb2b4e7e55d060f0d2285d363a48b69a833fa81ec4925d3b1e4ae9d96"
+    },
+    {
+      "id": "5b0427fe-476e-40e7-9619-16688364cb18",
+      "name": "配图-8.png",
+      "mime": "image/png",
+      "path": "assets/5b0427fe-476e-40e7-9619-16688364cb18.png",
+      "size": 4612,
+      "sha256": "177b65278216dc431954309ada983d272c870388ed9be40ac051e698f98de71d"
+    },
+    {
+      "id": "851786d1-ba49-4105-8049-97036a0c847b",
+      "name": "配图-9.png",
+      "mime": "image/png",
+      "path": "assets/851786d1-ba49-4105-8049-97036a0c847b.png",
+      "size": 4623,
+      "sha256": "71ef9323be3dcb9ab178e44482fbbfcb4437628d26090cab1506a5327bff7d96"
+    },
+    {
+      "id": "4fed2776-a37b-4e18-9d4d-987420e160d7",
+      "name": "配图-10.png",
+      "mime": "image/png",
+      "path": "assets/4fed2776-a37b-4e18-9d4d-987420e160d7.png",
+      "size": 4664,
+      "sha256": "724a5e413714e9ee7d74d8a1629f1c08aaac029c77de1f892a40aadf61225d38"
+    },
+    {
+      "id": "eda22783-8773-4f2e-883c-a5942c4c94b1",
+      "name": "配图-11.png",
+      "mime": "image/png",
+      "path": "assets/eda22783-8773-4f2e-883c-a5942c4c94b1.png",
+      "size": 4617,
+      "sha256": "84223d761f7785be6b70e600c16aa0f5642658c5cac84b2a091561e760350b8e"
+    },
+    {
+      "id": "c4fa4a73-6f55-44d1-b37a-624c5fae0c74",
+      "name": "配图-12.png",
+      "mime": "image/png",
+      "path": "assets/c4fa4a73-6f55-44d1-b37a-624c5fae0c74.png",
+      "size": 4637,
+      "sha256": "8a0b938afd992fd3a1c8528953b307187ee36c77df72d9bd04e65a239d8403fc"
+    },
+    {
+      "id": "7f42efa0-6649-4479-bd24-3bae34ade4c2",
+      "name": "配图-13.png",
+      "mime": "image/png",
+      "path": "assets/7f42efa0-6649-4479-bd24-3bae34ade4c2.png",
+      "size": 4629,
+      "sha256": "f9ef06fc3a75ba65ce0c3e7e494c1c96f50ea9bc4ce49593e5415cb300c6468c"
+    },
+    {
+      "id": "d2734ae6-26a3-4ad3-af62-1f7fdcece4ef",
+      "name": "配图-14.png",
+      "mime": "image/png",
+      "path": "assets/d2734ae6-26a3-4ad3-af62-1f7fdcece4ef.png",
+      "size": 4594,
+      "sha256": "f97aac50f78fc05b24af1922c5742f04f8b6798d2df72e0d01c0e6eb9da242db"
+    },
+    {
+      "id": "c147d3a5-c7fc-4c60-b2af-8bcf5c675333",
+      "name": "配图-15.png",
+      "mime": "image/png",
+      "path": "assets/c147d3a5-c7fc-4c60-b2af-8bcf5c675333.png",
+      "size": 4560,
+      "sha256": "eaa212eb4886c230f5325fecaff0215a8c26cd12322692545f9bb6a74768949b"
+    },
+    {
+      "id": "231dba5b-3745-40fb-a845-26da876e3bca",
+      "name": "配图-16.png",
+      "mime": "image/png",
+      "path": "assets/231dba5b-3745-40fb-a845-26da876e3bca.png",
+      "size": 4563,
+      "sha256": "b64a4b73ec40fcfce228168b6a9a21e30ecfb796a8a3780d88fadb6dd4d7894f"
+    },
+    {
+      "id": "8cb9524c-b605-43ee-8055-fe33fc0812ae",
+      "name": "配图-17.png",
+      "mime": "image/png",
+      "path": "assets/8cb9524c-b605-43ee-8055-fe33fc0812ae.png",
+      "size": 4603,
+      "sha256": "104aaf25675cdb36cc6e1765e80fa35d854758e2ab31aac76d2195baf26aa47b"
+    },
+    {
+      "id": "f6853448-8328-4f6a-a578-4da3a6396a5d",
+      "name": "配图-18.png",
+      "mime": "image/png",
+      "path": "assets/f6853448-8328-4f6a-a578-4da3a6396a5d.png",
+      "size": 4620,
+      "sha256": "cbf32ffccb400ebce60b49a70a8880094097d6a240fce2763c47dc0feb3cdfb7"
+    },
+    {
+      "id": "bae0a9ac-7caf-4ae9-922d-58ad4d6b80a7",
+      "name": "配图-19.png",
+      "mime": "image/png",
+      "path": "assets/bae0a9ac-7caf-4ae9-922d-58ad4d6b80a7.png",
+      "size": 4628,
+      "sha256": "5dd6fe0ab03b2d0ef55c20c403a729dbe1e3437e4c8eddb4c83b41161a622ef3"
+    },
+    {
+      "id": "b406f838-f4dd-414f-bf73-d96e58006b8b",
+      "name": "配图-20.png",
+      "mime": "image/png",
+      "path": "assets/b406f838-f4dd-414f-bf73-d96e58006b8b.png",
+      "size": 4634,
+      "sha256": "e4a64078f445f4487d0630a68ef3f8f46d49b538bb42cac8ca6dd5bd6fae26d9"
+    },
+    {
+      "id": "a1c6e339-a7a7-49be-8fc3-8cb25dbd490d",
+      "name": "配图-21.png",
+      "mime": "image/png",
+      "path": "assets/a1c6e339-a7a7-49be-8fc3-8cb25dbd490d.png",
+      "size": 4602,
+      "sha256": "ca529c0fec5137effc76ea0a21a5577750ea0b9af645bbc1d8bea04e2b16aa58"
+    },
+    {
+      "id": "f0414b99-c6e6-4c7a-80c7-0c14c37fa516",
+      "name": "配图-22.png",
+      "mime": "image/png",
+      "path": "assets/f0414b99-c6e6-4c7a-80c7-0c14c37fa516.png",
+      "size": 4562,
+      "sha256": "6d7664db85585654541f75d5329031af69ffdef09caed46c4c9ba0ba7b822663"
+    },
+    {
+      "id": "08ad2365-c276-41d3-bf91-cecaab850d62",
+      "name": "配图-23.png",
+      "mime": "image/png",
+      "path": "assets/08ad2365-c276-41d3-bf91-cecaab850d62.png",
+      "size": 4571,
+      "sha256": "02040a0e7072aabe6ac718580175e7a7e06b1005b8036bbfaf5fbb5cf41d417f"
+    },
+    {
+      "id": "96e621b7-aa58-483a-ac83-e0a2e16bae11",
+      "name": "配图-24.png",
+      "mime": "image/png",
+      "path": "assets/96e621b7-aa58-483a-ac83-e0a2e16bae11.png",
+      "size": 4611,
+      "sha256": "2324e8e46e4e6cf3f7c0708ac7c6b2c279e18109938bcc7599792452d8cf8fcd"
+    },
+    {
+      "id": "47bddf81-5d4f-4f31-aa5b-398843129eb8",
+      "name": "配图-25.png",
+      "mime": "image/png",
+      "path": "assets/47bddf81-5d4f-4f31-aa5b-398843129eb8.png",
+      "size": 4631,
+      "sha256": "979ee37f2477cb7cf48aea10ae6907bc9d8a305f88c55547156f16395cf07082"
+    },
+    {
+      "id": "f7146eff-40b2-4e62-9c94-dd2d76c10606",
+      "name": "配图-26.png",
+      "mime": "image/png",
+      "path": "assets/f7146eff-40b2-4e62-9c94-dd2d76c10606.png",
+      "size": 4654,
+      "sha256": "0cefb47f0c22ae10a3d81d7f01f0cb992f6dbca677f7b3c6960b11faeae1abf8"
+    },
+    {
+      "id": "49cc3b35-ec81-4cec-b5cd-b69cc230c887",
+      "name": "配图-27.png",
+      "mime": "image/png",
+      "path": "assets/49cc3b35-ec81-4cec-b5cd-b69cc230c887.png",
+      "size": 4639,
+      "sha256": "a89e24d2a6a65589947f39ccc8e154c3e46960bbaaa77c6be98a65b86fa60ca0"
+    },
+    {
+      "id": "d70b16ed-b602-4ff4-8272-6495057f07dd",
+      "name": "配图-28.png",
+      "mime": "image/png",
+      "path": "assets/d70b16ed-b602-4ff4-8272-6495057f07dd.png",
+      "size": 4606,
+      "sha256": "34a2695d937d54370130c5ced7eecd58d8b88398f3428375c6f480af0500fba7"
+    },
+    {
+      "id": "2714fb16-a2f8-4894-8d87-ce75f99b7749",
+      "name": "配图-29.png",
+      "mime": "image/png",
+      "path": "assets/2714fb16-a2f8-4894-8d87-ce75f99b7749.png",
+      "size": 4604,
+      "sha256": "b2de8d3c4b202cad5e9e65cfb0dd861c11aa8bf3917cf07c572851f251bff181"
+    },
+    {
+      "id": "72911482-b7bd-4952-9a66-7d910f29dbd6",
+      "name": "配图-30.png",
+      "mime": "image/png",
+      "path": "assets/72911482-b7bd-4952-9a66-7d910f29dbd6.png",
+      "size": 4615,
+      "sha256": "5ff7375e89987af39b72d2d1cae804b6d65e67a3ad55211b7a46111890b55365"
+    }
+  ],
+  "externalLinks": [],
+  "warnings": [
+    "GFM 表格将首行作为表头，其他行作为正文。"
+  ]
+}

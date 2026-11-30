@@ -1,0 +1,121 @@
+{
+  "pageId": "a52ba631-c2df-4b58-9842-906fc6ba04a7",
+  "headVersion": 2,
+  "versions": [
+    {
+      "version": 1,
+      "key": null,
+      "created": "2026-11-30T14:53:13.836473+00:00",
+      "schema": 1,
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "heading",
+            "attrs": {
+              "id": "e60fd384-2a3a-4c4c-bf89-897823a3b27b",
+              "level": 2
+            },
+            "content": [
+              {
+                "text": "电控盒安装",
+                "type": "text"
+              }
+            ]
+          },
+          {
+            "type": "attachment",
+            "attrs": {
+              "id": "a3c51d99-9927-4b30-82b6-db1d050fa7e6",
+              "name": "装配检查.txt",
+              "assetId": "8e8d4c66-88bb-450f-87e2-d2a476c2c4dc"
+            }
+          },
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "cb766dab-25a4-49db-a7b0-aad7f8bab74e"
+            },
+            "content": [
+              {
+                "text": "存储验收原文。",
+                "type": "text"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "version": 2,
+      "key": "271eab4d-c881-4e2e-901e-c4ded17cd8a2",
+      "created": "2026-11-30T14:53:18.665633+00:00",
+      "schema": 1,
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "heading",
+            "attrs": {
+              "id": "e60fd384-2a3a-4c4c-bf89-897823a3b27b",
+              "level": 2
+            },
+            "content": [
+              {
+                "text": "电控盒安装",
+                "type": "text"
+              }
+            ]
+          },
+          {
+            "type": "attachment",
+            "attrs": {
+              "id": "a3c51d99-9927-4b30-82b6-db1d050fa7e6",
+              "name": "装配检查.txt",
+              "assetId": "8e8d4c66-88bb-450f-87e2-d2a476c2c4dc"
+            }
+          },
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "cb766dab-25a4-49db-a7b0-aad7f8bab74e"
+            },
+            "content": [
+              {
+                "text": "存储验收原文。【慢写及重试】",
+                "type": "text"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "index": [
+    {
+      "id": "e60fd384-2a3a-4c4c-bf89-897823a3b27b",
+      "type": "heading",
+      "text": "电控盒安装"
+    },
+    {
+      "id": "a3c51d99-9927-4b30-82b6-db1d050fa7e6",
+      "type": "attachment",
+      "text": "装配检查.txt"
+    },
+    {
+      "id": "cb766dab-25a4-49db-a7b0-aad7f8bab74e",
+      "type": "paragraph",
+      "text": "存储验收原文。【慢写及重试】"
+    }
+  ],
+  "references": [
+    [
+      1,
+      "8e8d4c66-88bb-450f-87e2-d2a476c2c4dc"
+    ],
+    [
+      2,
+      "8e8d4c66-88bb-450f-87e2-d2a476c2c4dc"
+    ]
+  ]
+}

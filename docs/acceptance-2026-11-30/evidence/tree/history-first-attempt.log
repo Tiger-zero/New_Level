@@ -1,0 +1,14 @@
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+locator.click: Timeout 5500ms exceeded.
+Call log:
+[2m  - waiting for getByRole('button', { name: '查看两个版本' })[22m
+
+    at /workspace/New_Level/docs/acceptance-2026-11-30/evidence/tree/history.mjs:22:49 {
+  log: [ "  - waiting for getByRole('button', { name: '查看两个版本' })" ],
+  name: 'TimeoutError'
+}
+
+Node.js v24.22.3

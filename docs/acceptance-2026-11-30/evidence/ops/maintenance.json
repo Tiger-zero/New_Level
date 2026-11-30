@@ -1,0 +1,42 @@
+{
+  "at": "2026-11-30T14:52:14.186Z",
+  "held": [
+    {
+      "pid": 455,
+      "mode": "ShareLock",
+      "granted": true
+    }
+  ],
+  "queuedBackup": [
+    {
+      "pid": 455,
+      "mode": "ShareLock",
+      "granted": true
+    },
+    {
+      "pid": 464,
+      "mode": "ExclusiveLock",
+      "granted": false
+    }
+  ],
+  "queuedWrite": [
+    {
+      "pid": 392,
+      "mode": "ShareLock",
+      "granted": false
+    },
+    {
+      "pid": 455,
+      "mode": "ShareLock",
+      "granted": true
+    },
+    {
+      "pid": 464,
+      "mode": "ExclusiveLock",
+      "granted": false
+    }
+  ],
+  "readDuringWindow": 2,
+  "backupId": "2026-11-30T14-52-14-168Z-95691378",
+  "postSnapshotPageId": "dd01c415-6ca1-436b-9891-e19a530deb85"
+}

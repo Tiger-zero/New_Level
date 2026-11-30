@@ -1,0 +1,24 @@
+{
+  "id": "2c35e38f-62c0-434a-81b3-698c366ab0c1",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "hasTouch": true,
+  "headingId": "9c95c829-9e6a-48ba-a729-172c3431716a",
+  "preTap": {
+    "owner": "editor-outline-link",
+    "toggleOpacity": "0",
+    "togglePointerEvents": "none"
+  },
+  "afterTap": {
+    "drawerOpen": 0,
+    "folded": "true",
+    "hash": ""
+  },
+  "browser": {
+    "width": 390,
+    "height": 844,
+    "touch": 1
+  }
+}

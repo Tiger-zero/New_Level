@@ -1,0 +1,391 @@
+{
+  "startedAt": "2026-11-30T15:01:25.276Z",
+  "browser": "156.0.8078.79",
+  "id": "d4df94c3-203d-46cd-8113-e4eb3c18eb72",
+  "preVersion": 6,
+  "parent": "c30828f2-0fa4-4b16-a991-a867d04ee4fa",
+  "child": "1507a6a0-9d68-4678-a945-d88a3c9a234e",
+  "attempts": [
+    {
+      "k": 1,
+      "before": {
+        "drawer": true,
+        "bodyChildVisible": true,
+        "hash": "",
+        "rowHover": false,
+        "rowFocusWithin": false,
+        "actionsOpacity": "0",
+        "pointerEvents": "none",
+        "label": "折叠章节",
+        "buttonRect": {
+          "x": 355,
+          "y": 442,
+          "width": 21,
+          "height": 22
+        },
+        "tap": {
+          "x": 365.5,
+          "y": 453
+        },
+        "hit": "电控盒安装"
+      },
+      "after": {
+        "drawer": false,
+        "bodyChildVisible": false,
+        "hash": ""
+      }
+    }
+  ],
+  "desktopTypography": {
+    "pageTitle": {
+      "text": "风管机组装手册",
+      "family": "Inter, \"PingFang SC\", \"Microsoft YaHei\", \"Noto Sans CJK SC\", system-ui, sans-serif",
+      "fontSize": "35.28px",
+      "lineHeight": "47.628px",
+      "weight": "700",
+      "ratio": 1.3499999999999999,
+      "width": 800,
+      "platformFonts": [
+        {
+          "family": "Noto Sans CJK SC",
+          "glyphs": 7
+        }
+      ]
+    },
+    "paragraph": {
+      "text": "本手册是合成验收样本。记录机组铭牌、包装编号",
+      "family": "Inter, \"PingFang SC\", \"Microsoft YaHei\", \"Noto Sans CJK SC\", system-ui, sans-serif",
+      "fontSize": "16px",
+      "lineHeight": "29.6px",
+      "weight": "400",
+      "ratio": 1.85,
+      "width": 800,
+      "platformFonts": [
+        {
+          "family": "Noto Sans CJK SC",
+          "glyphs": 88
+        }
+      ]
+    },
+    "h2": {
+      "text": "第1章　开箱与清点",
+      "family": "Inter, \"PingFang SC\", \"Microsoft YaHei\", \"Noto Sans CJK SC\", system-ui, sans-serif",
+      "fontSize": "23.68px",
+      "lineHeight": "33.8624px",
+      "weight": "650",
+      "ratio": 1.4300000000000002,
+      "width": 800,
+      "platformFonts": [
+        {
+          "family": "Noto Sans CJK SC",
+          "glyphs": 9
+        }
+      ]
+    },
+    "h3": {
+      "text": "开箱与清点 · 部件标识",
+      "family": "Inter, \"PingFang SC\", \"Microsoft YaHei\", \"Noto Sans CJK SC\", system-ui, sans-serif",
+      "fontSize": "19.36px",
+      "lineHeight": "27.6848px",
+      "weight": "650",
+      "ratio": 1.43,
+      "width": 800,
+      "platformFonts": [
+        {
+          "family": "Noto Sans CJK SC",
+          "glyphs": 12
+        }
+      ]
+    },
+    "outline": {
+      "text": "第1章　开箱与清点",
+      "family": "Inter, \"PingFang SC\", \"Microsoft YaHei\", \"Noto Sans CJK SC\", system-ui, sans-serif",
+      "fontSize": "12px",
+      "lineHeight": "normal",
+      "weight": "400",
+      "ratio": null,
+      "width": 171,
+      "platformFonts": [
+        {
+          "family": "Noto Sans CJK SC",
+          "glyphs": 9
+        }
+      ]
+    },
+    "tree": {
+      "text": "装配技术资料",
+      "family": "Inter, \"PingFang SC\", \"Microsoft YaHei\", \"Noto Sans CJK SC\", system-ui, sans-serif",
+      "fontSize": "13px",
+      "lineHeight": "normal",
+      "weight": "400",
+      "ratio": null,
+      "width": 78.015625,
+      "platformFonts": [
+        {
+          "family": "Noto Sans CJK SC",
+          "glyphs": 6
+        }
+      ]
+    }
+  },
+  "input": {
+    "hoverNone": true,
+    "coarse": true,
+    "maxTouchPoints": 1,
+    "viewport": [
+      390,
+      844
+    ]
+  },
+  "mobileTypography": {
+    "pageTitle": {
+      "text": "风管机组装手册",
+      "family": "Inter, \"PingFang SC\", \"Microsoft YaHei\", \"Noto Sans CJK SC\", system-ui, sans-serif",
+      "fontSize": "25px",
+      "lineHeight": "33.75px",
+      "weight": "700",
+      "ratio": 1.35,
+      "width": 354,
+      "platformFonts": [
+        {
+          "family": "Noto Sans CJK SC",
+          "glyphs": 7
+        }
+      ]
+    },
+    "paragraph": {
+      "text": "本手册是合成验收样本。记录机组铭牌、包装编号",
+      "family": "Inter, \"PingFang SC\", \"Microsoft YaHei\", \"Noto Sans CJK SC\", system-ui, sans-serif",
+      "fontSize": "15px",
+      "lineHeight": "27.75px",
+      "weight": "400",
+      "ratio": 1.85,
+      "width": 354,
+      "platformFonts": [
+        {
+          "family": "Noto Sans CJK SC",
+          "glyphs": 88
+        }
+      ]
+    },
+    "h2": {
+      "text": "第1章　开箱与清点",
+      "family": "Inter, \"PingFang SC\", \"Microsoft YaHei\", \"Noto Sans CJK SC\", system-ui, sans-serif",
+      "fontSize": "22.2px",
+      "lineHeight": "31.746px",
+      "weight": "650",
+      "ratio": 1.43,
+      "width": 354,
+      "platformFonts": [
+        {
+          "family": "Noto Sans CJK SC",
+          "glyphs": 9
+        }
+      ]
+    },
+    "h3": {
+      "text": "开箱与清点 · 部件标识",
+      "family": "Inter, \"PingFang SC\", \"Microsoft YaHei\", \"Noto Sans CJK SC\", system-ui, sans-serif",
+      "fontSize": "18.15px",
+      "lineHeight": "25.9545px",
+      "weight": "650",
+      "ratio": 1.4300000000000002,
+      "width": 354,
+      "platformFonts": [
+        {
+          "family": "Noto Sans CJK SC",
+          "glyphs": 12
+        }
+      ]
+    },
+    "outline": {
+      "text": "第1章　开箱与清点",
+      "family": "Inter, \"PingFang SC\", \"Microsoft YaHei\", \"Noto Sans CJK SC\", system-ui, sans-serif",
+      "fontSize": "14px",
+      "lineHeight": "normal",
+      "weight": "400",
+      "ratio": null,
+      "width": 257,
+      "platformFonts": [
+        {
+          "family": "Noto Sans CJK SC",
+          "glyphs": 9
+        }
+      ]
+    },
+    "tree": {
+      "text": "装配技术资料",
+      "family": "Inter, \"PingFang SC\", \"Microsoft YaHei\", \"Noto Sans CJK SC\", system-ui, sans-serif",
+      "fontSize": "13px",
+      "lineHeight": "normal",
+      "weight": "400",
+      "ratio": null,
+      "width": 78.015625,
+      "platformFonts": [
+        {
+          "family": "Noto Sans CJK SC",
+          "glyphs": 6
+        }
+      ]
+    }
+  },
+  "expand": {
+    "before": {
+      "drawer": true,
+      "bodyChildVisible": false,
+      "hash": "",
+      "rowHover": false,
+      "rowFocusWithin": false,
+      "actionsOpacity": "0",
+      "pointerEvents": "none",
+      "label": "展开章节",
+      "buttonRect": {
+        "x": 355,
+        "y": 442,
+        "width": 21,
+        "height": 22
+      },
+      "tap": {
+        "x": 365.5,
+        "y": 453
+      },
+      "hit": "电控盒安装"
+    },
+    "after": {
+      "drawer": true,
+      "bodyChildVisible": true,
+      "hash": "",
+      "rowHover": true,
+      "rowFocusWithin": true,
+      "actionsOpacity": "1",
+      "pointerEvents": "auto",
+      "label": "折叠章节",
+      "buttonRect": {
+        "x": 355,
+        "y": 442,
+        "width": 21,
+        "height": 22
+      },
+      "tap": {
+        "x": 365.5,
+        "y": 453
+      },
+      "hit": "折叠章节"
+    }
+  },
+  "visibleTitle": {
+    "tap": [
+      137,
+      453
+    ],
+    "after": {
+      "drawer": false,
+      "bodyChildVisible": true,
+      "hash": "#b-c30828f2-0fa4-4b16-a991-a867d04ee4fa"
+    }
+  },
+  "domEvents": [
+    {
+      "type": "pointerdown",
+      "pointer": "touch",
+      "label": "显示大纲"
+    },
+    {
+      "type": "pointerup",
+      "pointer": "touch",
+      "label": "显示大纲"
+    },
+    {
+      "type": "click",
+      "pointer": "touch",
+      "label": "显示大纲"
+    },
+    {
+      "type": "pointerdown",
+      "pointer": "touch",
+      "label": "电控盒安装",
+      "row": "c30828f2-0fa4-4b16-a991-a867d04ee4fa"
+    },
+    {
+      "type": "pointerup",
+      "pointer": "touch",
+      "label": "电控盒安装",
+      "row": "c30828f2-0fa4-4b16-a991-a867d04ee4fa"
+    },
+    {
+      "type": "click",
+      "pointer": "touch",
+      "label": "折叠章节",
+      "row": "c30828f2-0fa4-4b16-a991-a867d04ee4fa"
+    },
+    {
+      "type": "pointerdown",
+      "pointer": "touch",
+      "label": "显示大纲"
+    },
+    {
+      "type": "pointerup",
+      "pointer": "touch",
+      "label": "显示大纲"
+    },
+    {
+      "type": "click",
+      "pointer": "touch",
+      "label": "显示大纲"
+    },
+    {
+      "type": "pointerdown",
+      "pointer": "touch",
+      "label": "电控盒安装",
+      "row": "c30828f2-0fa4-4b16-a991-a867d04ee4fa"
+    },
+    {
+      "type": "pointerup",
+      "pointer": "touch",
+      "label": "电控盒安装",
+      "row": "c30828f2-0fa4-4b16-a991-a867d04ee4fa"
+    },
+    {
+      "type": "click",
+      "pointer": "touch",
+      "label": "展开章节",
+      "row": "c30828f2-0fa4-4b16-a991-a867d04ee4fa"
+    },
+    {
+      "type": "pointerdown",
+      "pointer": "touch",
+      "label": "电控盒安装",
+      "row": "c30828f2-0fa4-4b16-a991-a867d04ee4fa"
+    },
+    {
+      "type": "pointerup",
+      "pointer": "touch",
+      "label": "电控盒安装",
+      "row": "c30828f2-0fa4-4b16-a991-a867d04ee4fa"
+    },
+    {
+      "type": "click",
+      "pointer": "touch",
+      "label": "电控盒安装",
+      "row": "c30828f2-0fa4-4b16-a991-a867d04ee4fa"
+    },
+    {
+      "type": "pointerdown",
+      "pointer": "touch",
+      "label": "切换页面树"
+    },
+    {
+      "type": "pointerup",
+      "pointer": "touch",
+      "label": "切换页面树"
+    },
+    {
+      "type": "click",
+      "pointer": "touch",
+      "label": "切换页面树"
+    }
+  ],
+  "postVersion": 6,
+  "foldSucceeded": true,
+  "endedAt": "2026-11-30T15:01:27.354Z"
+}

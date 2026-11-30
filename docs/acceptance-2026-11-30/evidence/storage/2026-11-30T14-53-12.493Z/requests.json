@@ -1,0 +1,588 @@
+[
+  {
+    "event": "request",
+    "at": "2026-11-30T14:53:16.230Z",
+    "url": "/api/pages/a52ba631-c2df-4b58-9842-906fc6ba04a7/content",
+    "baseVersion": 1,
+    "key": "271eab4d-c881-4e2e-901e-c4ded17cd8a2",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "id": "e60fd384-2a3a-4c4c-bf89-897823a3b27b",
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "电控盒安装"
+            }
+          ]
+        },
+        {
+          "type": "attachment",
+          "attrs": {
+            "id": "a3c51d99-9927-4b30-82b6-db1d050fa7e6",
+            "assetId": "8e8d4c66-88bb-450f-87e2-d2a476c2c4dc",
+            "name": "装配检查.txt"
+          }
+        },
+        {
+          "type": "paragraph",
+          "attrs": {
+            "id": "cb766dab-25a4-49db-a7b0-aad7f8bab74e"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "存储验收原文。【慢写及重试】"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "event": "response",
+    "at": "2026-11-30T14:53:17.903Z",
+    "url": "/api/pages/a52ba631-c2df-4b58-9842-906fc6ba04a7/content",
+    "status": 500,
+    "body": {
+      "message": "服务暂时不可用，请重试"
+    }
+  },
+  {
+    "event": "request",
+    "at": "2026-11-30T14:53:18.663Z",
+    "url": "/api/pages/a52ba631-c2df-4b58-9842-906fc6ba04a7/content",
+    "baseVersion": 1,
+    "key": "271eab4d-c881-4e2e-901e-c4ded17cd8a2",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "id": "e60fd384-2a3a-4c4c-bf89-897823a3b27b",
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "电控盒安装"
+            }
+          ]
+        },
+        {
+          "type": "attachment",
+          "attrs": {
+            "id": "a3c51d99-9927-4b30-82b6-db1d050fa7e6",
+            "assetId": "8e8d4c66-88bb-450f-87e2-d2a476c2c4dc",
+            "name": "装配检查.txt"
+          }
+        },
+        {
+          "type": "paragraph",
+          "attrs": {
+            "id": "cb766dab-25a4-49db-a7b0-aad7f8bab74e"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "存储验收原文。【慢写及重试】"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "event": "response",
+    "at": "2026-11-30T14:53:18.736Z",
+    "url": "/api/pages/a52ba631-c2df-4b58-9842-906fc6ba04a7/content",
+    "status": 200,
+    "body": {
+      "version": 2
+    }
+  },
+  {
+    "event": "request",
+    "at": "2026-11-30T14:53:21.645Z",
+    "url": "/api/pages/a52ba631-c2df-4b58-9842-906fc6ba04a7/content",
+    "baseVersion": 2,
+    "key": "6cdc0397-fe92-4106-ade3-f87d6a9add3d",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "id": "e60fd384-2a3a-4c4c-bf89-897823a3b27b",
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "电控盒安装"
+            }
+          ]
+        },
+        {
+          "type": "attachment",
+          "attrs": {
+            "id": "a3c51d99-9927-4b30-82b6-db1d050fa7e6",
+            "assetId": "8e8d4c66-88bb-450f-87e2-d2a476c2c4dc",
+            "name": "装配检查.txt"
+          }
+        },
+        {
+          "type": "paragraph",
+          "attrs": {
+            "id": "cb766dab-25a4-49db-a7b0-aad7f8bab74e"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "存储验收原文。【慢写及重试】【甲先提交】"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "event": "response",
+    "at": "2026-11-30T14:53:21.667Z",
+    "url": "/api/pages/a52ba631-c2df-4b58-9842-906fc6ba04a7/content",
+    "status": 200,
+    "body": {
+      "version": 3
+    }
+  },
+  {
+    "event": "request",
+    "at": "2026-11-30T14:53:22.586Z",
+    "url": "/api/pages/a52ba631-c2df-4b58-9842-906fc6ba04a7/content",
+    "baseVersion": 2,
+    "key": "09f11e3e-432d-4973-a023-47126e2ca7ec",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "id": "e60fd384-2a3a-4c4c-bf89-897823a3b27b",
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "电控盒安装"
+            }
+          ]
+        },
+        {
+          "type": "attachment",
+          "attrs": {
+            "id": "a3c51d99-9927-4b30-82b6-db1d050fa7e6",
+            "assetId": "8e8d4c66-88bb-450f-87e2-d2a476c2c4dc",
+            "name": "装配检查.txt"
+          }
+        },
+        {
+          "type": "paragraph",
+          "attrs": {
+            "id": "cb766dab-25a4-49db-a7b0-aad7f8bab74e"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "存储验收原文。【慢写及重试】【乙保留草稿】"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "event": "response",
+    "at": "2026-11-30T14:53:22.611Z",
+    "url": "/api/pages/a52ba631-c2df-4b58-9842-906fc6ba04a7/content",
+    "status": 409,
+    "body": {
+      "version": 3,
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "heading",
+            "attrs": {
+              "id": "e60fd384-2a3a-4c4c-bf89-897823a3b27b",
+              "level": 2
+            },
+            "content": [
+              {
+                "text": "电控盒安装",
+                "type": "text"
+              }
+            ]
+          },
+          {
+            "type": "attachment",
+            "attrs": {
+              "id": "a3c51d99-9927-4b30-82b6-db1d050fa7e6",
+              "name": "装配检查.txt",
+              "assetId": "8e8d4c66-88bb-450f-87e2-d2a476c2c4dc"
+            }
+          },
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "cb766dab-25a4-49db-a7b0-aad7f8bab74e"
+            },
+            "content": [
+              {
+                "text": "存储验收原文。【慢写及重试】【甲先提交】",
+                "type": "text"
+              }
+            ]
+          }
+        ]
+      },
+      "message": "服务器已有新版本"
+    }
+  },
+  {
+    "event": "request",
+    "at": "2026-11-30T14:53:25.080Z",
+    "url": "/api/pages/a52ba631-c2df-4b58-9842-906fc6ba04a7/content",
+    "baseVersion": 3,
+    "key": "b00bf491-80ba-4660-95e2-87e91d51f3e8",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "id": "e60fd384-2a3a-4c4c-bf89-897823a3b27b",
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "电控盒安装"
+            }
+          ]
+        },
+        {
+          "type": "attachment",
+          "attrs": {
+            "id": "a3c51d99-9927-4b30-82b6-db1d050fa7e6",
+            "assetId": "8e8d4c66-88bb-450f-87e2-d2a476c2c4dc",
+            "name": "装配检查.txt"
+          }
+        },
+        {
+          "type": "paragraph",
+          "attrs": {
+            "id": "cb766dab-25a4-49db-a7b0-aad7f8bab74e"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "存储验收原文。【慢写及重试】【甲先提交】【响应已丢失】"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "event": "request",
+    "at": "2026-11-30T14:53:25.524Z",
+    "url": "/api/pages/a52ba631-c2df-4b58-9842-906fc6ba04a7/content",
+    "baseVersion": 3,
+    "key": "b00bf491-80ba-4660-95e2-87e91d51f3e8",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "id": "e60fd384-2a3a-4c4c-bf89-897823a3b27b",
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "电控盒安装"
+            }
+          ]
+        },
+        {
+          "type": "attachment",
+          "attrs": {
+            "id": "a3c51d99-9927-4b30-82b6-db1d050fa7e6",
+            "assetId": "8e8d4c66-88bb-450f-87e2-d2a476c2c4dc",
+            "name": "装配检查.txt"
+          }
+        },
+        {
+          "type": "paragraph",
+          "attrs": {
+            "id": "cb766dab-25a4-49db-a7b0-aad7f8bab74e"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "存储验收原文。【慢写及重试】【甲先提交】【响应已丢失】"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "event": "response",
+    "at": "2026-11-30T14:53:25.536Z",
+    "url": "/api/pages/a52ba631-c2df-4b58-9842-906fc6ba04a7/content",
+    "status": 200,
+    "body": {
+      "version": 4
+    }
+  },
+  {
+    "event": "request",
+    "at": "2026-11-30T14:53:26.501Z",
+    "url": "/api/pages/a52ba631-c2df-4b58-9842-906fc6ba04a7/history/1/restore",
+    "baseVersion": 4,
+    "key": "b64802e2-8b1e-46a7-85ea-e48de4fbb251"
+  },
+  {
+    "event": "response",
+    "at": "2026-11-30T14:53:26.529Z",
+    "url": "/api/pages/a52ba631-c2df-4b58-9842-906fc6ba04a7/history/1/restore",
+    "status": 200,
+    "body": {
+      "version": 5
+    }
+  },
+  {
+    "event": "request",
+    "at": "2026-11-30T14:53:30.065Z",
+    "url": "/api/pages/a52ba631-c2df-4b58-9842-906fc6ba04a7/content",
+    "baseVersion": 5,
+    "key": "5bfdf348-de5b-4c25-8e99-87041a433e89",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "id": "e60fd384-2a3a-4c4c-bf89-897823a3b27b",
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "章节 default"
+            }
+          ]
+        },
+        {
+          "type": "attachment",
+          "attrs": {
+            "id": "a3c51d99-9927-4b30-82b6-db1d050fa7e6",
+            "assetId": "8e8d4c66-88bb-450f-87e2-d2a476c2c4dc",
+            "name": "装配检查.txt"
+          }
+        },
+        {
+          "type": "paragraph",
+          "attrs": {
+            "id": "cb766dab-25a4-49db-a7b0-aad7f8bab74e"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "存储验收原文。"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "event": "response",
+    "at": "2026-11-30T14:53:30.076Z",
+    "url": "/api/pages/a52ba631-c2df-4b58-9842-906fc6ba04a7/content",
+    "status": 200,
+    "body": {
+      "version": 6
+    }
+  },
+  {
+    "event": "request",
+    "at": "2026-11-30T14:53:33.183Z",
+    "url": "/api/pages/a52ba631-c2df-4b58-9842-906fc6ba04a7/content",
+    "baseVersion": 6,
+    "key": "919e6c95-f8c2-4fec-9c15-64064b67d875",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "id": "e60fd384-2a3a-4c4c-bf89-897823a3b27b",
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "章节 enabled"
+            }
+          ]
+        },
+        {
+          "type": "attachment",
+          "attrs": {
+            "id": "a3c51d99-9927-4b30-82b6-db1d050fa7e6",
+            "assetId": "8e8d4c66-88bb-450f-87e2-d2a476c2c4dc",
+            "name": "装配检查.txt"
+          }
+        },
+        {
+          "type": "paragraph",
+          "attrs": {
+            "id": "cb766dab-25a4-49db-a7b0-aad7f8bab74e"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "存储验收原文。"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "event": "response",
+    "at": "2026-11-30T14:53:33.199Z",
+    "url": "/api/pages/a52ba631-c2df-4b58-9842-906fc6ba04a7/content",
+    "status": 200,
+    "body": {
+      "version": 7
+    }
+  },
+  {
+    "event": "request",
+    "at": "2026-11-30T14:53:38.349Z",
+    "url": "/api/pages/a52ba631-c2df-4b58-9842-906fc6ba04a7/content",
+    "baseVersion": 7,
+    "key": "204a193b-2347-4745-961d-40e8ddffec76",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "id": "e60fd384-2a3a-4c4c-bf89-897823a3b27b",
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "章节 stopped"
+            }
+          ]
+        },
+        {
+          "type": "attachment",
+          "attrs": {
+            "id": "a3c51d99-9927-4b30-82b6-db1d050fa7e6",
+            "assetId": "8e8d4c66-88bb-450f-87e2-d2a476c2c4dc",
+            "name": "装配检查.txt"
+          }
+        },
+        {
+          "type": "paragraph",
+          "attrs": {
+            "id": "cb766dab-25a4-49db-a7b0-aad7f8bab74e"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "存储验收原文。"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "event": "response",
+    "at": "2026-11-30T14:53:38.379Z",
+    "url": "/api/pages/a52ba631-c2df-4b58-9842-906fc6ba04a7/content",
+    "status": 200,
+    "body": {
+      "version": 8
+    }
+  },
+  {
+    "event": "request",
+    "at": "2026-11-30T14:53:41.368Z",
+    "url": "/api/pages/a52ba631-c2df-4b58-9842-906fc6ba04a7/content",
+    "baseVersion": 8,
+    "key": "a1a1f6f5-f539-4c21-9b02-27422c29ab93",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "id": "e60fd384-2a3a-4c4c-bf89-897823a3b27b",
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "章节 restarted"
+            }
+          ]
+        },
+        {
+          "type": "attachment",
+          "attrs": {
+            "id": "a3c51d99-9927-4b30-82b6-db1d050fa7e6",
+            "assetId": "8e8d4c66-88bb-450f-87e2-d2a476c2c4dc",
+            "name": "装配检查.txt"
+          }
+        },
+        {
+          "type": "paragraph",
+          "attrs": {
+            "id": "cb766dab-25a4-49db-a7b0-aad7f8bab74e"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "存储验收原文。"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "event": "response",
+    "at": "2026-11-30T14:53:41.411Z",
+    "url": "/api/pages/a52ba631-c2df-4b58-9842-906fc6ba04a7/content",
+    "status": 200,
+    "body": {
+      "version": 9
+    }
+  }
+]

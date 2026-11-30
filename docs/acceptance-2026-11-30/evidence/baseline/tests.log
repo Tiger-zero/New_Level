@@ -1,0 +1,30 @@
+
+> new-level@0.1.0 test
+> node --test tests/*.test.mjs
+
+▶ PostgreSQL page API
+  ✔ concurrent saves, idempotent replay, restore and Chinese search (32.682862ms)
+  ✔ malformed content rejected before head version or block indexes change (11.751769ms)
+  ✔ asset owner, hash, historical reference and atomic index rebuild (33.035464ms)
+  ✔ tree operations and soft deletion preserve pre-deleted descendants (18.910183ms)
+✔ PostgreSQL page API (699.673749ms)
+✔ move and undo an entire chapter with nested headings, a figure and table as one change (5.226353ms)
+✔ reject illegal destinations and preserve preamble and separate parent chapters (0.226235ms)
+✔ chapter fold is local decoration state and nested blocks remain addressable (0.819253ms)
+✔ duplicate assigns new persistent IDs and remaps links inside copied content only (4.974792ms)
+✔ Markdown 导入保留 GFM 表格、待办、代码和嵌套正文，原始 HTML 不进入编辑器 (31.190624ms)
+✔ 引用式链接和图片、混合待办和空文件均可导入 (3.163351ms)
+✔ ZIP 离线资源、HTML 转义、哈希及重新导入时的块和附件映射 (16.271207ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 12
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 924.060991
+npm notice
+npm notice New major version of npm available! 11.19.1 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice

@@ -1,0 +1,920 @@
+[
+  {
+    "at": "2026-11-30T14:58:58.601Z",
+    "event": "server-committed-before-delivery",
+    "request": 1,
+    "key": "07795e8a-df1a-4707-affe-010a0ae3f407",
+    "status": 200,
+    "body": {
+      "version": 2
+    },
+    "db": {
+      "head": 2,
+      "versions": [
+        {
+          "version": 1,
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "attachment",
+                "attrs": {
+                  "id": "92d5017a-60ce-4afb-bdfb-78295dd6c48d",
+                  "name": "历史备件.txt",
+                  "assetId": "02370f08-fb70-44e3-80b5-cf7e151b54db"
+                }
+              },
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "edb535c0-e055-4793-91cd-3a9f6df5ef77"
+                },
+                "content": [
+                  {
+                    "text": "基线。",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          "key": null
+        },
+        {
+          "version": 2,
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "attachment",
+                "attrs": {
+                  "id": "92d5017a-60ce-4afb-bdfb-78295dd6c48d",
+                  "name": "历史备件.txt",
+                  "assetId": "02370f08-fb70-44e3-80b5-cf7e151b54db"
+                }
+              },
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "edb535c0-e055-4793-91cd-3a9f6df5ef77"
+                },
+                "content": [
+                  {
+                    "text": "基线。【甲】",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          "key": "07795e8a-df1a-4707-affe-010a0ae3f407"
+        }
+      ],
+      "refs": [
+        1,
+        2
+      ],
+      "blocks": [
+        "历史备件.txt",
+        "基线。【甲】"
+      ]
+    }
+  },
+  {
+    "at": "2026-11-30T14:58:59.054Z",
+    "event": "new-edit-while-first-ack-held",
+    "status": "正在写入本机",
+    "ui": "历史备件.txt\n\n基线。【甲】【乙】",
+    "pg": {
+      "head": 2,
+      "versions": [
+        {
+          "version": 1,
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "attachment",
+                "attrs": {
+                  "id": "92d5017a-60ce-4afb-bdfb-78295dd6c48d",
+                  "name": "历史备件.txt",
+                  "assetId": "02370f08-fb70-44e3-80b5-cf7e151b54db"
+                }
+              },
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "edb535c0-e055-4793-91cd-3a9f6df5ef77"
+                },
+                "content": [
+                  {
+                    "text": "基线。",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          "key": null
+        },
+        {
+          "version": 2,
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "attachment",
+                "attrs": {
+                  "id": "92d5017a-60ce-4afb-bdfb-78295dd6c48d",
+                  "name": "历史备件.txt",
+                  "assetId": "02370f08-fb70-44e3-80b5-cf7e151b54db"
+                }
+              },
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "edb535c0-e055-4793-91cd-3a9f6df5ef77"
+                },
+                "content": [
+                  {
+                    "text": "基线。【甲】",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          "key": "07795e8a-df1a-4707-affe-010a0ae3f407"
+        }
+      ],
+      "refs": [
+        1,
+        2
+      ],
+      "blocks": [
+        "历史备件.txt",
+        "基线。【甲】"
+      ]
+    }
+  },
+  {
+    "at": "2026-11-30T14:58:59.320Z",
+    "event": "first-delivered-second-pending",
+    "status": "正在保存",
+    "requests": [
+      {
+        "baseVersion": 1,
+        "key": "07795e8a-df1a-4707-affe-010a0ae3f407",
+        "doc": {
+          "type": "doc",
+          "content": [
+            {
+              "type": "attachment",
+              "attrs": {
+                "id": "92d5017a-60ce-4afb-bdfb-78295dd6c48d",
+                "assetId": "02370f08-fb70-44e3-80b5-cf7e151b54db",
+                "name": "历史备件.txt"
+              }
+            },
+            {
+              "type": "paragraph",
+              "attrs": {
+                "id": "edb535c0-e055-4793-91cd-3a9f6df5ef77"
+              },
+              "content": [
+                {
+                  "type": "text",
+                  "text": "基线。【甲】"
+                }
+              ]
+            }
+          ]
+        },
+        "seq": 1
+      },
+      {
+        "baseVersion": 2,
+        "key": "661a617e-5806-4b21-b77b-00437be66fd8",
+        "doc": {
+          "type": "doc",
+          "content": [
+            {
+              "type": "attachment",
+              "attrs": {
+                "id": "92d5017a-60ce-4afb-bdfb-78295dd6c48d",
+                "assetId": "02370f08-fb70-44e3-80b5-cf7e151b54db",
+                "name": "历史备件.txt"
+              }
+            },
+            {
+              "type": "paragraph",
+              "attrs": {
+                "id": "edb535c0-e055-4793-91cd-3a9f6df5ef77"
+              },
+              "content": [
+                {
+                  "type": "text",
+                  "text": "基线。【甲】【乙】"
+                }
+              ]
+            }
+          ]
+        },
+        "seq": 2
+      }
+    ],
+    "db": {
+      "head": 2,
+      "versions": [
+        {
+          "version": 1,
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "attachment",
+                "attrs": {
+                  "id": "92d5017a-60ce-4afb-bdfb-78295dd6c48d",
+                  "name": "历史备件.txt",
+                  "assetId": "02370f08-fb70-44e3-80b5-cf7e151b54db"
+                }
+              },
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "edb535c0-e055-4793-91cd-3a9f6df5ef77"
+                },
+                "content": [
+                  {
+                    "text": "基线。",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          "key": null
+        },
+        {
+          "version": 2,
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "attachment",
+                "attrs": {
+                  "id": "92d5017a-60ce-4afb-bdfb-78295dd6c48d",
+                  "name": "历史备件.txt",
+                  "assetId": "02370f08-fb70-44e3-80b5-cf7e151b54db"
+                }
+              },
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "edb535c0-e055-4793-91cd-3a9f6df5ef77"
+                },
+                "content": [
+                  {
+                    "text": "基线。【甲】",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          "key": "07795e8a-df1a-4707-affe-010a0ae3f407"
+        }
+      ],
+      "refs": [
+        1,
+        2
+      ],
+      "blocks": [
+        "历史备件.txt",
+        "基线。【甲】"
+      ]
+    }
+  },
+  {
+    "at": "2026-11-30T14:58:59.668Z",
+    "event": "server-committed-before-delivery",
+    "request": 2,
+    "key": "661a617e-5806-4b21-b77b-00437be66fd8",
+    "status": 200,
+    "body": {
+      "version": 3
+    },
+    "db": {
+      "head": 3,
+      "versions": [
+        {
+          "version": 1,
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "attachment",
+                "attrs": {
+                  "id": "92d5017a-60ce-4afb-bdfb-78295dd6c48d",
+                  "name": "历史备件.txt",
+                  "assetId": "02370f08-fb70-44e3-80b5-cf7e151b54db"
+                }
+              },
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "edb535c0-e055-4793-91cd-3a9f6df5ef77"
+                },
+                "content": [
+                  {
+                    "text": "基线。",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          "key": null
+        },
+        {
+          "version": 2,
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "attachment",
+                "attrs": {
+                  "id": "92d5017a-60ce-4afb-bdfb-78295dd6c48d",
+                  "name": "历史备件.txt",
+                  "assetId": "02370f08-fb70-44e3-80b5-cf7e151b54db"
+                }
+              },
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "edb535c0-e055-4793-91cd-3a9f6df5ef77"
+                },
+                "content": [
+                  {
+                    "text": "基线。【甲】",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          "key": "07795e8a-df1a-4707-affe-010a0ae3f407"
+        },
+        {
+          "version": 3,
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "attachment",
+                "attrs": {
+                  "id": "92d5017a-60ce-4afb-bdfb-78295dd6c48d",
+                  "name": "历史备件.txt",
+                  "assetId": "02370f08-fb70-44e3-80b5-cf7e151b54db"
+                }
+              },
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "edb535c0-e055-4793-91cd-3a9f6df5ef77"
+                },
+                "content": [
+                  {
+                    "text": "基线。【甲】【乙】",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          "key": "661a617e-5806-4b21-b77b-00437be66fd8"
+        }
+      ],
+      "refs": [
+        1,
+        2,
+        3
+      ],
+      "blocks": [
+        "历史备件.txt",
+        "基线。【甲】【乙】"
+      ]
+    }
+  },
+  {
+    "at": "2026-11-30T14:59:00.453Z",
+    "event": "inflight-final",
+    "passed": true,
+    "status": "已保存到服务器",
+    "pg": {
+      "head": 3,
+      "versions": [
+        {
+          "version": 1,
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "attachment",
+                "attrs": {
+                  "id": "92d5017a-60ce-4afb-bdfb-78295dd6c48d",
+                  "name": "历史备件.txt",
+                  "assetId": "02370f08-fb70-44e3-80b5-cf7e151b54db"
+                }
+              },
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "edb535c0-e055-4793-91cd-3a9f6df5ef77"
+                },
+                "content": [
+                  {
+                    "text": "基线。",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          "key": null
+        },
+        {
+          "version": 2,
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "attachment",
+                "attrs": {
+                  "id": "92d5017a-60ce-4afb-bdfb-78295dd6c48d",
+                  "name": "历史备件.txt",
+                  "assetId": "02370f08-fb70-44e3-80b5-cf7e151b54db"
+                }
+              },
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "edb535c0-e055-4793-91cd-3a9f6df5ef77"
+                },
+                "content": [
+                  {
+                    "text": "基线。【甲】",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          "key": "07795e8a-df1a-4707-affe-010a0ae3f407"
+        },
+        {
+          "version": 3,
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "attachment",
+                "attrs": {
+                  "id": "92d5017a-60ce-4afb-bdfb-78295dd6c48d",
+                  "name": "历史备件.txt",
+                  "assetId": "02370f08-fb70-44e3-80b5-cf7e151b54db"
+                }
+              },
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "edb535c0-e055-4793-91cd-3a9f6df5ef77"
+                },
+                "content": [
+                  {
+                    "text": "基线。【甲】【乙】",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          "key": "661a617e-5806-4b21-b77b-00437be66fd8"
+        }
+      ],
+      "refs": [
+        1,
+        2,
+        3
+      ],
+      "blocks": [
+        "历史备件.txt",
+        "基线。【甲】【乙】"
+      ]
+    },
+    "ui": "历史备件.txt\n\n基线。【甲】【乙】"
+  },
+  {
+    "at": "2026-11-30T14:59:01.911Z",
+    "event": "rollback-after-snapshot-before-head-update",
+    "passed": true,
+    "lockedStatement": "INSERT INTO version_assets ...",
+    "pgPid": "1402",
+    "response": {
+      "message": "服务暂时不可用，请重试"
+    },
+    "status": 500,
+    "pgAfter": {
+      "head": 3,
+      "versions": [
+        {
+          "version": 1,
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "attachment",
+                "attrs": {
+                  "id": "92d5017a-60ce-4afb-bdfb-78295dd6c48d",
+                  "name": "历史备件.txt",
+                  "assetId": "02370f08-fb70-44e3-80b5-cf7e151b54db"
+                }
+              },
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "edb535c0-e055-4793-91cd-3a9f6df5ef77"
+                },
+                "content": [
+                  {
+                    "text": "基线。",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          "key": null
+        },
+        {
+          "version": 2,
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "attachment",
+                "attrs": {
+                  "id": "92d5017a-60ce-4afb-bdfb-78295dd6c48d",
+                  "name": "历史备件.txt",
+                  "assetId": "02370f08-fb70-44e3-80b5-cf7e151b54db"
+                }
+              },
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "edb535c0-e055-4793-91cd-3a9f6df5ef77"
+                },
+                "content": [
+                  {
+                    "text": "基线。【甲】",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          "key": "07795e8a-df1a-4707-affe-010a0ae3f407"
+        },
+        {
+          "version": 3,
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "attachment",
+                "attrs": {
+                  "id": "92d5017a-60ce-4afb-bdfb-78295dd6c48d",
+                  "name": "历史备件.txt",
+                  "assetId": "02370f08-fb70-44e3-80b5-cf7e151b54db"
+                }
+              },
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "edb535c0-e055-4793-91cd-3a9f6df5ef77"
+                },
+                "content": [
+                  {
+                    "text": "基线。【甲】【乙】",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          "key": "661a617e-5806-4b21-b77b-00437be66fd8"
+        }
+      ],
+      "refs": [
+        1,
+        2,
+        3
+      ],
+      "blocks": [
+        "历史备件.txt",
+        "基线。【甲】【乙】"
+      ]
+    },
+    "dialog": "版本历史\n\n服务暂时不可用，请重试\n\nv3 · 2026/11/30 14:58:59\nv2 · 2026/11/30 14:58:58\nv1 · 2026/11/30 14:58:56\n基线。\n将 v1 恢复为新版"
+  },
+  {
+    "at": "2026-11-30T14:59:02.263Z",
+    "event": "history-ack-dropped",
+    "serverReply": {
+      "version": 4
+    },
+    "dialog": "版本历史\n\nFailed to fetch\n\nv3 · 2026/11/30 14:58:59\nv2 · 2026/11/30 14:58:58\nv1 · 2026/11/30 14:58:56\n基线。\n将 v1 恢复为新版",
+    "pg": {
+      "head": 4,
+      "versions": [
+        {
+          "version": 1,
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "attachment",
+                "attrs": {
+                  "id": "92d5017a-60ce-4afb-bdfb-78295dd6c48d",
+                  "name": "历史备件.txt",
+                  "assetId": "02370f08-fb70-44e3-80b5-cf7e151b54db"
+                }
+              },
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "edb535c0-e055-4793-91cd-3a9f6df5ef77"
+                },
+                "content": [
+                  {
+                    "text": "基线。",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          "key": null
+        },
+        {
+          "version": 2,
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "attachment",
+                "attrs": {
+                  "id": "92d5017a-60ce-4afb-bdfb-78295dd6c48d",
+                  "name": "历史备件.txt",
+                  "assetId": "02370f08-fb70-44e3-80b5-cf7e151b54db"
+                }
+              },
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "edb535c0-e055-4793-91cd-3a9f6df5ef77"
+                },
+                "content": [
+                  {
+                    "text": "基线。【甲】",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          "key": "07795e8a-df1a-4707-affe-010a0ae3f407"
+        },
+        {
+          "version": 3,
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "attachment",
+                "attrs": {
+                  "id": "92d5017a-60ce-4afb-bdfb-78295dd6c48d",
+                  "name": "历史备件.txt",
+                  "assetId": "02370f08-fb70-44e3-80b5-cf7e151b54db"
+                }
+              },
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "edb535c0-e055-4793-91cd-3a9f6df5ef77"
+                },
+                "content": [
+                  {
+                    "text": "基线。【甲】【乙】",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          "key": "661a617e-5806-4b21-b77b-00437be66fd8"
+        },
+        {
+          "version": 4,
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "attachment",
+                "attrs": {
+                  "id": "92d5017a-60ce-4afb-bdfb-78295dd6c48d",
+                  "name": "历史备件.txt",
+                  "assetId": "02370f08-fb70-44e3-80b5-cf7e151b54db"
+                }
+              },
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "edb535c0-e055-4793-91cd-3a9f6df5ef77"
+                },
+                "content": [
+                  {
+                    "text": "基线。",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          "key": "fa6bf05b-8ba7-48d5-b332-875a270b65ea"
+        }
+      ],
+      "refs": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "blocks": [
+        "历史备件.txt",
+        "基线。"
+      ]
+    }
+  },
+  {
+    "at": "2026-11-30T14:59:02.697Z",
+    "event": "history-retry",
+    "passed": true,
+    "pg": {
+      "head": 4,
+      "versions": [
+        {
+          "version": 1,
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "attachment",
+                "attrs": {
+                  "id": "92d5017a-60ce-4afb-bdfb-78295dd6c48d",
+                  "name": "历史备件.txt",
+                  "assetId": "02370f08-fb70-44e3-80b5-cf7e151b54db"
+                }
+              },
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "edb535c0-e055-4793-91cd-3a9f6df5ef77"
+                },
+                "content": [
+                  {
+                    "text": "基线。",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          "key": null
+        },
+        {
+          "version": 2,
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "attachment",
+                "attrs": {
+                  "id": "92d5017a-60ce-4afb-bdfb-78295dd6c48d",
+                  "name": "历史备件.txt",
+                  "assetId": "02370f08-fb70-44e3-80b5-cf7e151b54db"
+                }
+              },
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "edb535c0-e055-4793-91cd-3a9f6df5ef77"
+                },
+                "content": [
+                  {
+                    "text": "基线。【甲】",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          "key": "07795e8a-df1a-4707-affe-010a0ae3f407"
+        },
+        {
+          "version": 3,
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "attachment",
+                "attrs": {
+                  "id": "92d5017a-60ce-4afb-bdfb-78295dd6c48d",
+                  "name": "历史备件.txt",
+                  "assetId": "02370f08-fb70-44e3-80b5-cf7e151b54db"
+                }
+              },
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "edb535c0-e055-4793-91cd-3a9f6df5ef77"
+                },
+                "content": [
+                  {
+                    "text": "基线。【甲】【乙】",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          "key": "661a617e-5806-4b21-b77b-00437be66fd8"
+        },
+        {
+          "version": 4,
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "attachment",
+                "attrs": {
+                  "id": "92d5017a-60ce-4afb-bdfb-78295dd6c48d",
+                  "name": "历史备件.txt",
+                  "assetId": "02370f08-fb70-44e3-80b5-cf7e151b54db"
+                }
+              },
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "edb535c0-e055-4793-91cd-3a9f6df5ef77"
+                },
+                "content": [
+                  {
+                    "text": "基线。",
+                    "type": "text"
+                  }
+                ]
+              }
+            ]
+          },
+          "key": "fa6bf05b-8ba7-48d5-b332-875a270b65ea"
+        }
+      ],
+      "refs": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "blocks": [
+        "历史备件.txt",
+        "基线。"
+      ]
+    },
+    "restoreAttempts": [
+      {
+        "baseVersion": 3,
+        "key": "fa6bf05b-8ba7-48d5-b332-875a270b65ea"
+      },
+      {
+        "baseVersion": 3,
+        "key": "fa6bf05b-8ba7-48d5-b332-875a270b65ea"
+      },
+      {
+        "baseVersion": 3,
+        "key": "fa6bf05b-8ba7-48d5-b332-875a270b65ea"
+      }
+    ],
+    "reopenedUI": "历史备件.txt\n\n基线。"
+  }
+]

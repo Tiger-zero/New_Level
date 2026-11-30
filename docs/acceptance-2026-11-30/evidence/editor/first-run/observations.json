@@ -1,0 +1,237 @@
+{
+  "baseline": "253a16e",
+  "suite": "块编辑实际入口",
+  "started": "2026-11-30T14:52:58.596Z",
+  "browser": "156.0.8078.79",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "source": {
+    "id": "d4df94c3-203d-46cd-8113-e4eb3c18eb72",
+    "version": 6,
+    "hash": "65a80b58b3b9f44c94bd174676ad250f59f053325fcbe21e4c92c3dc8feb0b92",
+    "han": 50102,
+    "headings": 100,
+    "images": 30
+  },
+  "copy": {
+    "id": "315e4046-bc2a-4dfb-bdff-81ccce22b93e",
+    "hash": "a6821e453d35c23cb29c52428426912a5ade67b30e2dc8665df873aa919f9ec9",
+    "remappedBlockIds": 442,
+    "assetIds": [
+      "fd197eab-786e-4bd2-a374-2f4463553fba",
+      "acbf59b7-0ff3-4ade-8b5d-bf4e4396c674",
+      "c8f15e95-6fc7-4973-bc84-76ebba5bf0e7",
+      "413dbee3-ee0f-47cf-aae4-402f762b6649",
+      "2ffb7d53-aa64-44c6-9d2d-910322dcc9b6",
+      "621e55cb-07c2-4e27-beef-6c20eb0a2bb3",
+      "e036214a-19f9-4140-801a-769c1a6c565a",
+      "5b0427fe-476e-40e7-9619-16688364cb18",
+      "851786d1-ba49-4105-8049-97036a0c847b",
+      "4fed2776-a37b-4e18-9d4d-987420e160d7",
+      "eda22783-8773-4f2e-883c-a5942c4c94b1",
+      "c4fa4a73-6f55-44d1-b37a-624c5fae0c74",
+      "7f42efa0-6649-4479-bd24-3bae34ade4c2",
+      "d2734ae6-26a3-4ad3-af62-1f7fdcece4ef",
+      "c147d3a5-c7fc-4c60-b2af-8bcf5c675333",
+      "231dba5b-3745-40fb-a845-26da876e3bca",
+      "8cb9524c-b605-43ee-8055-fe33fc0812ae",
+      "f6853448-8328-4f6a-a578-4da3a6396a5d",
+      "bae0a9ac-7caf-4ae9-922d-58ad4d6b80a7",
+      "b406f838-f4dd-414f-bf73-d96e58006b8b",
+      "a1c6e339-a7a7-49be-8fc3-8cb25dbd490d",
+      "f0414b99-c6e6-4c7a-80c7-0c14c37fa516",
+      "08ad2365-c276-41d3-bf91-cecaab850d62",
+      "96e621b7-aa58-483a-ac83-e0a2e16bae11",
+      "47bddf81-5d4f-4f31-aa5b-398843129eb8",
+      "f7146eff-40b2-4e62-9c94-dd2d76c10606",
+      "49cc3b35-ec81-4cec-b5cd-b69cc230c887",
+      "d70b16ed-b602-4ff4-8272-6495057f07dd",
+      "2714fb16-a2f8-4894-8d87-ce75f99b7749",
+      "72911482-b7bd-4952-9a66-7d910f29dbd6"
+    ],
+    "fixture": "正文原样，块 UUID 重分配，附件与原手册共享"
+  },
+  "tests": [
+    {
+      "name": "逐项插入全部文字块与 H1–H6；加号菜单",
+      "status": "失败",
+      "error": "Error: 服务端在检查窗口内未持久化预期正文；界面状态已保存到服务器",
+      "screenshot": "failure-1.png"
+    },
+    {
+      "name": "工具栏插入普通表格；单元格输入、增删行列",
+      "observed": {
+        "id": "cee4f36c-cdf0-40b5-9c73-a87d64d73250",
+        "shapes": [
+          [
+            3,
+            3
+          ],
+          [
+            4,
+            3
+          ],
+          [
+            4,
+            4
+          ],
+          [
+            3,
+            4
+          ],
+          [
+            3,
+            3
+          ]
+        ],
+        "version": 5,
+        "cell": "表格末格验收"
+      },
+      "status": "通过"
+    },
+    {
+      "name": "工具栏插图；真实文件选择、上传与浏览器解码",
+      "observed": {
+        "src": "/api/assets/3e39efee-6678-47a0-a66e-66097b2751ec",
+        "dimensions": [
+          640,
+          272
+        ],
+        "version": 6,
+        "sha256": "3f2be0bcb5208c658eed2708ec6e6a066e7d1875de44ff1d11fab92d6bd45372"
+      },
+      "status": "通过"
+    },
+    {
+      "name": "加号菜单插入附件；上传中断后刷新重试、下载逐字节比对",
+      "observed": {
+        "href": "/api/assets/e2e4d8ee-6623-44e1-af9c-a39bf70df6ff",
+        "readable": true,
+        "sha256": "84cec68bfa2290a610181ff2e51674492373887e780683fa79c1841ac5672c11",
+        "version": 7
+      },
+      "status": "通过"
+    },
+    {
+      "name": "段首 / 键盘与搜索；方向键、回车、Esc，工具栏插入菜单",
+      "observed": {
+        "begin": "T\n正文",
+        "down": "H1\n一级标题",
+        "searchResults": [
+          "H1一级标题",
+          "H2二级标题",
+          "H3三级标题"
+        ],
+        "afterEnter": "H2",
+        "toolbar": "工具栏→插入→引用",
+        "version": 8
+      },
+      "status": "通过"
+    },
+    {
+      "name": "选区浮动工具栏；选中文字、加粗、斜体、新增链接",
+      "observed": {
+        "id": "7aa3b61f-978b-470b-8fbf-e0798453dee6",
+        "selectedText": "浮动选区",
+        "marks": [
+          {
+            "type": "link",
+            "attrs": {
+              "rel": "noopener noreferrer",
+              "href": "/p/d4df94c3-203d-46cd-8113-e4eb3c18eb72",
+              "class": null,
+              "title": null,
+              "target": null
+            }
+          },
+          {
+            "type": "bold"
+          },
+          {
+            "type": "italic"
+          }
+        ]
+      },
+      "status": "通过"
+    },
+    {
+      "name": "块菜单复制链接、创建副本、删除；移除再撤销恢复原 ID",
+      "status": "失败",
+      "error": "TimeoutError: locator.waitFor: Timeout 3000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('.tiptap[contenteditable=true]').locator('[data-id=\"e3c58840-75f1-4653-be6b-3bec9c529ffe\"]').first() to be visible\u001b[22m\n",
+      "screenshot": "failure-7.png"
+    },
+    {
+      "name": "真实拖动；插入线几何、移动原 ID、撤销/重做",
+      "observed": {
+        "from": "f0b62dbf-2a99-43c0-aa34-ae71ba506731",
+        "to": "52847e78-5973-4966-b339-5adca919380d",
+        "previousIndex": 2,
+        "newIndex": 3,
+        "targetRect": {
+          "x": 332,
+          "y": 380.5,
+          "width": 800,
+          "height": 29.59375
+        },
+        "lineRect": {
+          "x": 332,
+          "y": 410.09375,
+          "width": 800,
+          "height": 3
+        },
+        "errorPx": 0
+      },
+      "status": "通过"
+    },
+    {
+      "name": "系统剪贴板粘贴多行中文文本",
+      "observed": {
+        "version": 13,
+        "paragraphs": [
+          "纯文本起点第一行剪贴板",
+          "第二行剪贴板"
+        ]
+      },
+      "status": "通过"
+    },
+    {
+      "name": "系统剪贴板粘贴图像文件",
+      "observed": {
+        "before": 31,
+        "after": 32,
+        "newAsset": {
+          "id": "dbab5b97-fd26-4205-a9d6-594c77c625d9",
+          "alt": "image.png",
+          "src": "/api/assets/e4628552-93c1-4558-859f-ca912ae4139e",
+          "title": null,
+          "width": 640,
+          "height": 272,
+          "assetId": "e4628552-93c1-4558-859f-ca912ae4139e"
+        }
+      },
+      "status": "通过"
+    },
+    {
+      "name": "系统剪贴板 HTML 与文字；标题、粗体及已托管图片",
+      "status": "失败",
+      "error": "Error: 服务端在检查窗口内未持久化预期正文；界面状态已保存到服务器",
+      "screenshot": "failure-11.png"
+    },
+    {
+      "name": "系统剪贴板同时含 HTML、纯文字与本地图片文件",
+      "status": "失败",
+      "error": "AssertionError [ERR_ASSERTION]: 剪贴板发布 text/html+text/plain+image/png；保存后文本说明存在=false，图片 32 → 33，版本 16",
+      "screenshot": "failure-12.png"
+    }
+  ],
+  "finished": "2026-11-30T14:53:33.998Z",
+  "endState": {
+    "id": "315e4046-bc2a-4dfb-bdff-81ccce22b93e",
+    "version": 16,
+    "docSha256": "3003708183c6ee132799ca71430b2a1613208d56dc40fd4cce4b26c292cbcf06",
+    "renderedBlocks": 453,
+    "allIdsUnique": true
+  }
+}

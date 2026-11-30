@@ -1,0 +1,173 @@
+{
+  "runId": "ee179843-762a-4d84-8c5c-780cdd6834a1",
+  "pageId": "d4df94c3-203d-46cd-8113-e4eb3c18eb72",
+  "url": "http://127.0.0.1:18121",
+  "createdAt": "2026-11-30T14:51:08.608Z",
+  "chromium": "156.0.8078.79",
+  "sample": {
+    "type": "synthetic",
+    "characters": 50000,
+    "headings": 100,
+    "images": 30,
+    "imageBytes": 138420
+  },
+  "results": [
+    {
+      "name": "desktop-screenshot",
+      "passed": true,
+      "detail": {
+        "headingCount": 100
+      }
+    },
+    {
+      "name": "mobile-outline-screenshot",
+      "passed": true
+    },
+    {
+      "name": "open-cold-warm",
+      "passed": true,
+      "detail": {
+        "cold": {
+          "n": 10,
+          "medianMs": 638.2,
+          "p95Ms": 900.3,
+          "maxMs": 900.3
+        },
+        "warm": {
+          "n": 10,
+          "medianMs": 394.9,
+          "p95Ms": 817.3,
+          "maxMs": 817.3
+        }
+      }
+    },
+    {
+      "name": "chapter-jumps",
+      "passed": true,
+      "detail": {
+        "n": 100,
+        "medianMs": 11.9,
+        "p95Ms": 16.8,
+        "maxMs": 41.5
+      }
+    },
+    {
+      "name": "chapter-move-and-undo",
+      "passed": true,
+      "detail": {
+        "chapterId": "c30828f2-0fa4-4b16-a991-a867d04ee4fa",
+        "nodes": 51,
+        "images": [
+          "/api/assets/eda22783-8773-4f2e-883c-a5942c4c94b1",
+          "/api/assets/c4fa4a73-6f55-44d1-b37a-624c5fae0c74",
+          "/api/assets/7f42efa0-6649-4479-bd24-3bae34ade4c2",
+          "/api/assets/d2734ae6-26a3-4ad3-af62-1f7fdcece4ef",
+          "/api/assets/c147d3a5-c7fc-4c60-b2af-8bcf5c675333",
+          "/api/assets/231dba5b-3745-40fb-a845-26da876e3bca",
+          "/api/assets/8cb9524c-b605-43ee-8055-fe33fc0812ae",
+          "/api/assets/f6853448-8328-4f6a-a578-4da3a6396a5d",
+          "/api/assets/bae0a9ac-7caf-4ae9-922d-58ad4d6b80a7",
+          "/api/assets/b406f838-f4dd-414f-bf73-d96e58006b8b"
+        ],
+        "before": 50,
+        "after": 100,
+        "orderedBlockIds": [
+          "c30828f2-0fa4-4b16-a991-a867d04ee4fa",
+          "8d20de66-8717-4146-a1b3-def36cfbf3f8",
+          "2d4ed134-80de-40a4-a9af-44257906a17c",
+          "05a01f12-78f6-49a5-a5f1-da53aef642fb",
+          "676da113-bfe5-480c-adc3-0709e128993f",
+          "1507a6a0-9d68-4678-a945-d88a3c9a234e",
+          "2e14ecea-982e-4dd6-a738-cb3a39a408ad",
+          "ffafaf61-2c6e-43f1-aa91-9491c8f87297",
+          "20a6e59d-c547-4ae5-a366-17b054758127",
+          "7018ca1c-9af1-4755-ac4f-6163d1da32fe",
+          "583d3d57-7728-4fb9-a00c-c14e7f2dd832",
+          "b3ffb0d5-7131-4600-a125-5bddcf27dd6a",
+          "1be29772-50c5-47e1-a6a9-be3a1c5ab192",
+          "cbbe300c-41c7-4d77-aa86-43bb8fc2a9eb",
+          "a00933a2-a358-4c42-a511-285336dc3949",
+          "4446b3c7-92e0-4bb3-a30b-b3d23dd8bbaf",
+          "b74793f9-005e-417e-ad09-f73ce501707c",
+          "5b8bb9a4-a3d9-407b-a6de-73b4445b01c7",
+          "472e0b86-519c-4a89-a385-50afb2d1c1bf",
+          "62df9767-b1ec-4f8f-ac76-5cf7ba7dc938",
+          "41be85c0-6b1a-480c-a735-4fa16deec2f9",
+          "16707aeb-fb79-4613-ac1a-dcaa1574fc04",
+          "d1b3150b-2343-4626-af9b-4560f23d5fec",
+          "f63fca81-f201-4c24-a5f0-6f713507fb3f",
+          "207d257b-5bff-4a1c-a17c-a551b889e227",
+          "a76682e2-5d76-4b34-a34a-bea4cc6ef9e1",
+          "e67dc6e4-46f3-4890-a91c-e4735e20dce8",
+          "133dd59e-5f94-4e7b-a49a-7412afb00e0c",
+          "75f61154-ebd6-4e91-a0f8-15691cb41612",
+          "084a3e2c-7065-45c0-a3d9-b45696c5c105",
+          "f58d2fc1-5867-468f-af32-b2242ef7a46f",
+          "20c3a7b2-f103-4c38-a338-076cb4d7a213",
+          "16a68e6a-6002-438b-aa5a-6985002d182e",
+          "405c6418-89ec-4a16-ad4d-5a17c7a4eacc",
+          "db6b4a62-2db3-4edd-ab0f-ff38b6deb266",
+          "bf2b4a1d-b53c-4649-acfc-02f80a936a63",
+          "945a3c0b-f55e-48de-acc2-ad8c7216588c",
+          "242bb2a8-2837-4b91-a1f6-decc9ca2751b",
+          "d5002967-13e5-4715-a227-e39923282d80",
+          "75e6f0c5-f5e6-4364-acae-65b8bb45624e",
+          "0dc66257-52bd-4820-a717-980fcfb9103f",
+          "f0c15e91-f0e4-433f-a03c-7d420d9e0083",
+          "ecec1b9c-eb5a-47b0-ab8d-f5a5909fca83",
+          "29426313-5aa5-4b8d-a05f-f6d9aed8ba63",
+          "5d9656e5-7ee7-4767-a86b-0398d1f5bf8a",
+          "44ad4333-f9e9-4c27-afb4-26247e94149c",
+          "ed694f23-ec6d-495d-a4a2-ab255885d188",
+          "60fb15a3-db05-4731-a981-14c57ab8567f",
+          "6284c480-5838-49b2-aa64-4bff7f440dce",
+          "a32ea7dd-1b20-4a97-abf2-f1d49878cd3d",
+          "97b62955-229e-4ebe-ada1-e446d99bc9cd"
+        ]
+      }
+    },
+    {
+      "name": "slash-menu-screenshot-and-composition",
+      "passed": true
+    },
+    {
+      "name": "focus-and-input-after-jump",
+      "passed": true
+    },
+    {
+      "name": "input-latency",
+      "passed": true,
+      "detail": {
+        "n": 80,
+        "medianMs": 28,
+        "p95Ms": 29.3,
+        "maxMs": 42.7
+      }
+    },
+    {
+      "name": "short-chinese-search",
+      "passed": true
+    },
+    {
+      "name": "cross-block-copy-and-paste",
+      "passed": true,
+      "detail": {
+        "copiedParagraphs": 3,
+        "distinctIds": 7
+      }
+    },
+    {
+      "name": "portable-offline-zip",
+      "passed": true,
+      "detail": {
+        "file": "风管机组装手册.zip",
+        "decodedImages": 30,
+        "mode": "extracted-files-over-loopback"
+      }
+    },
+    {
+      "name": "offline-refresh-and-tabs",
+      "passed": true
+    }
+  ]
+}

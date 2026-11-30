@@ -1,0 +1,267 @@
+{
+  "commit": "253a16e34e3e813d1f397fcc86cb8577185c245b",
+  "project": "jiance-audit-db",
+  "id": "a52ba631-c2df-4b58-9842-906fc6ba04a7",
+  "heading": "e60fd384-2a3a-4c4c-bf89-897823a3b27b",
+  "asset": "8e8d4c66-88bb-450f-87e2-d2a476c2c4dc",
+  "origin": "http://127.0.0.1:18122",
+  "chromium": "156.0.8078.79",
+  "tests": [
+    {
+      "name": "pg-schema-and-asset",
+      "passed": true,
+      "detail": {
+        "migrations": [
+          "001_core.sql",
+          "002_sessions.sql"
+        ],
+        "bytes": 81,
+        "sha256": "25ae717b62d440766c6d44dc303f592290f5f873dab1e1a7fcf09dd34265cd9b"
+      }
+    },
+    {
+      "name": "saving-failure-retry-durable",
+      "passed": true,
+      "detail": {
+        "before": 1,
+        "after": 2,
+        "requestKey": "271eab4d-c881-4e2e-901e-c4ded17cd8a2"
+      }
+    },
+    {
+      "name": "offline-hard-reload",
+      "passed": false,
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n\ntrue !== false\n",
+      "stack": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n\ntrue !== false\n\n    at file:///workspace/New_Level/docs/acceptance-2026-11-30/evidence/storage/audit.mjs:148:14\n    at async run (file:///workspace/New_Level/docs/acceptance-2026-11-30/evidence/storage/audit.mjs:71:20)\n    at async file:///workspace/New_Level/docs/acceptance-2026-11-30/evidence/storage/audit.mjs:138:3"
+    },
+    {
+      "name": "same-browser-two-tabs",
+      "passed": true,
+      "detail": {
+        "base": 2,
+        "committed": 3,
+        "copyId": "94641073-fbd0-4dee-9d31-2bee8ce18a0c",
+        "local": "电控盒安装\n存储验收原文。【慢写及重试】【乙保留草稿】",
+        "server": "电控盒安装\n存储验收原文。【慢写及重试】【甲先提交】"
+      }
+    },
+    {
+      "name": "lost-response-idempotent",
+      "passed": true,
+      "detail": {
+        "before": 3,
+        "serverCommit": {
+          "status": 200,
+          "body": {
+            "version": 4
+          }
+        },
+        "clientBeforeRetry": "草稿已存本机",
+        "retryKey": "b00bf491-80ba-4660-95e2-87e91d51f3e8",
+        "requests": 2,
+        "after": 4
+      }
+    },
+    {
+      "name": "history-restore",
+      "passed": true,
+      "detail": {
+        "restored": 1,
+        "prior": 4,
+        "head": 5,
+        "retained": 5
+      }
+    },
+    {
+      "name": "rebuild-derived-index",
+      "passed": true,
+      "detail": {
+        "marker": "索引校验专用预置错误",
+        "temporaryDerivedRow": "dfcf8287-3818-4473-b777-3f6a94c5f1d4",
+        "cli": "已重建页数 13",
+        "indexAfter": [
+          {
+            "id": "e60fd384-2a3a-4c4c-bf89-897823a3b27b",
+            "type": "heading",
+            "text": "电控盒安装"
+          },
+          {
+            "id": "a3c51d99-9927-4b30-82b6-db1d050fa7e6",
+            "type": "attachment",
+            "text": "装配检查.txt"
+          },
+          {
+            "id": "cb766dab-25a4-49db-a7b0-aad7f8bab74e",
+            "type": "paragraph",
+            "text": "存储验收原文。"
+          }
+        ]
+      }
+    },
+    {
+      "name": "cache-four-states",
+      "passed": true,
+      "detail": [
+        {
+          "mode": "default",
+          "version": 6,
+          "label": "章节 default",
+          "services": "app running healthy\npostgres running healthy",
+          "appContainer": "d3662f537b0ee7bc9a4777fc59c41c1d355f2f0830db2b72ad5a6dc4b2f33ef2",
+          "openMs": 249.65,
+          "jumpMs": 101.56,
+          "sortedGetMs": [
+            2.93,
+            3.02,
+            3.48,
+            4.13,
+            4.45,
+            4.7,
+            5.46,
+            7.01,
+            8.19,
+            8.24,
+            10.71,
+            22.66
+          ],
+          "medianMs": 4.7,
+          "p95Ms": 22.66,
+          "key": "outline:v1:a52ba631-c2df-4b58-9842-906fc6ba04a7:6",
+          "ttl": null,
+          "anonymousCode": 401,
+          "otherUserCode": 404
+        },
+        {
+          "mode": "enabled",
+          "version": 7,
+          "label": "章节 enabled",
+          "services": "app running healthy\npostgres running healthy\nredis running",
+          "appContainer": "d3662f537b0ee7bc9a4777fc59c41c1d355f2f0830db2b72ad5a6dc4b2f33ef2",
+          "openMs": 556.14,
+          "jumpMs": 732.19,
+          "sortedGetMs": [
+            2.53,
+            2.54,
+            3.23,
+            3.54,
+            3.56,
+            3.63,
+            4.2,
+            4.95,
+            6.11,
+            6.32,
+            8.22,
+            17.74
+          ],
+          "medianMs": 3.63,
+          "p95Ms": 17.74,
+          "key": "outline:v1:a52ba631-c2df-4b58-9842-906fc6ba04a7:7",
+          "ttl": 600,
+          "entry": [
+            {
+              "id": "e60fd384-2a3a-4c4c-bf89-897823a3b27b",
+              "level": 2,
+              "text": "章节 enabled"
+            }
+          ],
+          "anonymousCode": 401,
+          "otherUserCode": 404
+        },
+        {
+          "mode": "stopped",
+          "version": 8,
+          "label": "章节 stopped",
+          "services": "app running healthy\npostgres running healthy\nredis exited",
+          "appContainer": "d3662f537b0ee7bc9a4777fc59c41c1d355f2f0830db2b72ad5a6dc4b2f33ef2",
+          "openMs": 332.96,
+          "jumpMs": 99.93,
+          "sortedGetMs": [
+            2.34,
+            2.64,
+            2.99,
+            3.09,
+            3.38,
+            4.42,
+            4.68,
+            4.91,
+            6.52,
+            7.56,
+            8.52,
+            18.39
+          ],
+          "medianMs": 4.42,
+          "p95Ms": 18.39,
+          "key": "outline:v1:a52ba631-c2df-4b58-9842-906fc6ba04a7:8",
+          "ttl": null,
+          "anonymousCode": 401,
+          "otherUserCode": 404
+        },
+        {
+          "mode": "restarted",
+          "version": 9,
+          "label": "章节 restarted",
+          "services": "app running healthy\npostgres running healthy\nredis running",
+          "appContainer": "d3662f537b0ee7bc9a4777fc59c41c1d355f2f0830db2b72ad5a6dc4b2f33ef2",
+          "openMs": 278.81,
+          "jumpMs": 78.3,
+          "sortedGetMs": [
+            3.17,
+            3.36,
+            3.78,
+            6.52,
+            6.9,
+            7.87,
+            11.17,
+            17.24,
+            19.27,
+            25.12,
+            25.46,
+            33.15
+          ],
+          "medianMs": 7.87,
+          "p95Ms": 33.15,
+          "key": "outline:v1:a52ba631-c2df-4b58-9842-906fc6ba04a7:9",
+          "ttl": 599,
+          "entry": [
+            {
+              "id": "e60fd384-2a3a-4c4c-bf89-897823a3b27b",
+              "level": 2,
+              "text": "章节 restarted"
+            }
+          ],
+          "anonymousCode": 401,
+          "otherUserCode": 404
+        }
+      ]
+    }
+  ],
+  "stamps": [
+    {
+      "at": "2026-11-30T14:53:13.846Z",
+      "event": "fixture",
+      "id": "a52ba631-c2df-4b58-9842-906fc6ba04a7",
+      "heading": "e60fd384-2a3a-4c4c-bf89-897823a3b27b",
+      "asset": {
+        "id": "8e8d4c66-88bb-450f-87e2-d2a476c2c4dc",
+        "name": "装配检查.txt",
+        "mime": "text/plain"
+      },
+      "sha256": "25ae717b62d440766c6d44dc303f592290f5f873dab1e1a7fcf09dd34265cd9b"
+    },
+    {
+      "at": "2026-11-30T14:53:17.361Z",
+      "event": "saving",
+      "pgBackend": 384,
+      "status": "正在保存",
+      "versionWhileBlocked": 1
+    },
+    {
+      "at": "2026-11-30T14:53:18.574Z",
+      "event": "rollback",
+      "unchangedHead": 1,
+      "versions": 1,
+      "status": "保存失败",
+      "message": "服务暂时不可用，请重试"
+    }
+  ]
+}

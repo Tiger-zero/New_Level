@@ -1,0 +1,50 @@
+{
+  "version": 25,
+  "clipboardTypes": [
+    "text/plain",
+    "text/html",
+    "image/png"
+  ],
+  "expectedText": "多类型配图说明",
+  "gotText": false,
+  "imagesBefore": 32,
+  "imagesAfter": 33,
+  "retained": [
+    {
+      "type": "paragraph",
+      "attrs": {
+        "id": "13248440-3367-4004-8d1c-d944bd0a29a8"
+      },
+      "content": [
+        {
+          "text": "多类型起点",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "type": "image",
+      "attrs": {
+        "id": "88056761-593c-40e7-a4eb-7bce949d2ff9",
+        "alt": "image.png",
+        "src": "/api/assets/9ccc6a29-9150-4fee-8ed6-b54718e496d7",
+        "title": null,
+        "width": 640,
+        "height": 272,
+        "assetId": "9ccc6a29-9150-4fee-8ed6-b54718e496d7"
+      }
+    },
+    {
+      "type": "paragraph",
+      "attrs": {
+        "id": "27469f80-4168-47d5-8d28-0e46f01d5e38"
+      },
+      "content": [
+        {
+          "text": "混合结构起点富文本标题核验",
+          "type": "text"
+        }
+      ]
+    }
+  ]
+}

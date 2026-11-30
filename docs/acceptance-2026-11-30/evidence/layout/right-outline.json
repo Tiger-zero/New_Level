@@ -1,0 +1,57 @@
+{
+  "id": "d86d48bb-5326-4096-b36f-7601a7ba4fb2",
+  "key": "b82d85cc-4544-447e-afec-f9018a37659f",
+  "before": {
+    "focus": {
+      "tag": "DIV",
+      "label": "文档正文",
+      "class": "tiptap ProseMirror editor-prose ProseMirror-focused"
+    },
+    "block": "b82d85cc-4544-447e-afec-f9018a37659f",
+    "offset": 44,
+    "scrollTop": 22198,
+    "blockY": 87.46875,
+    "existingText": "过滤组件 · 图纸对照（收放左栏后续写验证）（退出专注后续写验证）（切换右栏后续写验证）",
+    "toggleY": 0
+  },
+  "closed": {
+    "focus": {
+      "tag": "BODY",
+      "label": null,
+      "class": ""
+    },
+    "block": "b82d85cc-4544-447e-afec-f9018a37659f",
+    "offset": 44,
+    "scrollTop": 22198,
+    "blockY": 87.46875,
+    "existingText": "过滤组件 · 图纸对照（收放左栏后续写验证）（退出专注后续写验证）（切换右栏后续写验证）",
+    "toggleY": -21948.625
+  },
+  "opened": {
+    "focus": {
+      "tag": "BODY",
+      "label": null,
+      "class": ""
+    },
+    "block": "b82d85cc-4544-447e-afec-f9018a37659f",
+    "offset": 44,
+    "scrollTop": 0,
+    "blockY": 22285.46875,
+    "existingText": "过滤组件 · 图纸对照（收放左栏后续写验证）（退出专注后续写验证）（切换右栏后续写验证）",
+    "toggleY": 0
+  },
+  "afterTyping": {
+    "focus": {
+      "tag": "BODY",
+      "label": null,
+      "class": ""
+    },
+    "block": "b82d85cc-4544-447e-afec-f9018a37659f",
+    "offset": 44,
+    "scrollTop": 0,
+    "blockY": 22285.46875,
+    "existingText": "过滤组件 · 图纸对照（收放左栏后续写验证）（退出专注后续写验证）（切换右栏后续写验证）",
+    "toggleY": 0
+  },
+  "normalKeysInserted": false
+}

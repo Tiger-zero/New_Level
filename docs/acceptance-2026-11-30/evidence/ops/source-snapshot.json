@@ -1,0 +1,263 @@
+{
+  "at": "2026-11-30T14:52:12.787Z",
+  "owner": {
+    "id": "0c12cd1c-3d51-4225-9426-99531eeda33a",
+    "username": "writer"
+  },
+  "uiId": "32553bba-c492-4bb7-bf35-adfbbc3be859",
+  "pageId": "29ee8ae8-5889-4814-8cfb-365810d0e160",
+  "bookmark": "/p/29ee8ae8-5889-4814-8cfb-365810d0e160#b-02228a70-004a-4277-af34-e3497a3217d3",
+  "trash": "7cf4b27b-5bab-4f8d-8a19-27fa3b154984",
+  "bodyHash": "9198816414909d47df517a537c5e4012ea871db9cf5fa180c48babb1ea8291ea",
+  "counts": {
+    "characters": 50000,
+    "headings": 100,
+    "images": 30
+  },
+  "versions": [
+    {
+      "version": 2,
+      "createdAt": "2026-11-30T14:52:11.993Z"
+    },
+    {
+      "version": 1,
+      "createdAt": "2026-11-30T14:52:11.977Z"
+    }
+  ],
+  "assets": [
+    {
+      "id": "c3c31216-4740-48e5-a3d0-cf44320f9ce9",
+      "assetId": "a4816d07-abdf-4aa7-8daa-390d1c4d1dee",
+      "hash": "ce9cfd0fef67ffb4f615f3c46b9aa969d66bff99c905d455a0f941c085c1dca9",
+      "bytes": 4581
+    },
+    {
+      "id": "e0cfc380-2f90-4f1d-a269-9c51b547579e",
+      "assetId": "36f72dad-f1a2-4c07-8c21-a22958802c6e",
+      "hash": "bebf78a94e122ad8fd5975833cb0dd042108e44382cd5b44ad0e6cbec30ba90c",
+      "bytes": 4599
+    },
+    {
+      "id": "8208e495-2c09-4a77-acf4-f129e9668b6e",
+      "assetId": "6a6d74b1-270a-434b-9b80-3b0cff81724e",
+      "hash": "594a15e527c636193646274352755e995ca0f43f8f8149e1adf5f2ca53e5f562",
+      "bytes": 4620
+    },
+    {
+      "id": "3ef2d732-cab5-4f95-a85c-0e6f5e6e79a4",
+      "assetId": "cdde07b0-c45f-4f26-9d6e-8615c51550cf",
+      "hash": "52e5920500a093a77a72a261c94c8a0457dd1f0ee057d22db354534df5aebf9c",
+      "bytes": 4631
+    },
+    {
+      "id": "e9a6ff84-1c12-4d9e-a1c4-9fcaaf08cd7f",
+      "assetId": "b14a0d97-9fb1-42b3-9f3c-439da6c765f8",
+      "hash": "c7beca2f53465ee1d31342d43663b338514f96309ba99ea87ce3a8fabdada546",
+      "bytes": 4650
+    },
+    {
+      "id": "d0fbe5ab-957c-49ad-a338-7b4312a64e9b",
+      "assetId": "d682a34e-0020-47a8-bd4b-8ab0fe597d8f",
+      "hash": "59139b7ac8da41e29682fd4aaae416eea98d311046318b9d0ef725d10d23e618",
+      "bytes": 4646
+    },
+    {
+      "id": "88a48c55-faab-4e6e-ad29-ff59dc2e2999",
+      "assetId": "f4dd2a1a-a25d-4c73-863b-ad7a522d6385",
+      "hash": "2fcf4b6fb2b4e7e55d060f0d2285d363a48b69a833fa81ec4925d3b1e4ae9d96",
+      "bytes": 4614
+    },
+    {
+      "id": "7d3e93b6-4ca5-43c9-a005-2511fc6deb93",
+      "assetId": "555aaebc-2f2f-4e71-9aa8-38f0a2d8fb3a",
+      "hash": "177b65278216dc431954309ada983d272c870388ed9be40ac051e698f98de71d",
+      "bytes": 4612
+    },
+    {
+      "id": "a1debcac-369e-4c47-a489-ebef17e9c035",
+      "assetId": "53224184-5d7c-48f0-8e63-6b87fa83c9b0",
+      "hash": "71ef9323be3dcb9ab178e44482fbbfcb4437628d26090cab1506a5327bff7d96",
+      "bytes": 4623
+    },
+    {
+      "id": "0c6a6aaa-c5fd-4495-adde-c1d91fd03952",
+      "assetId": "eaf91091-9025-4323-9e3a-0abbbf761fd4",
+      "hash": "724a5e413714e9ee7d74d8a1629f1c08aaac029c77de1f892a40aadf61225d38",
+      "bytes": 4664
+    },
+    {
+      "id": "4cf3a173-9b14-42b9-aa80-46edb6f4e66e",
+      "assetId": "cfc5b74d-d709-47e9-92e7-84372e470647",
+      "hash": "84223d761f7785be6b70e600c16aa0f5642658c5cac84b2a091561e760350b8e",
+      "bytes": 4617
+    },
+    {
+      "id": "64c63882-16a7-447a-a9fe-db4535cb4097",
+      "assetId": "6f5ec655-2f2d-4850-b477-a0a8eb03c262",
+      "hash": "8a0b938afd992fd3a1c8528953b307187ee36c77df72d9bd04e65a239d8403fc",
+      "bytes": 4637
+    },
+    {
+      "id": "1d074474-9372-4660-a18c-ba12a718b0fa",
+      "assetId": "2fd9e601-12cd-4665-8b87-b86e9eb35276",
+      "hash": "f9ef06fc3a75ba65ce0c3e7e494c1c96f50ea9bc4ce49593e5415cb300c6468c",
+      "bytes": 4629
+    },
+    {
+      "id": "824db1f6-d374-44ab-a42c-ec7b78047086",
+      "assetId": "3374cea2-f6ba-450d-b893-bf5bb5b5a4d6",
+      "hash": "f97aac50f78fc05b24af1922c5742f04f8b6798d2df72e0d01c0e6eb9da242db",
+      "bytes": 4594
+    },
+    {
+      "id": "150c9d20-49ac-4806-a0e4-195afdb8001a",
+      "assetId": "819c98a9-17c6-4466-afae-69172f9b1f59",
+      "hash": "eaa212eb4886c230f5325fecaff0215a8c26cd12322692545f9bb6a74768949b",
+      "bytes": 4560
+    },
+    {
+      "id": "452c4583-5d7a-40df-a25b-eec00c92bfe6",
+      "assetId": "ca440a75-20ad-4797-ab97-bc6d4996401a",
+      "hash": "b64a4b73ec40fcfce228168b6a9a21e30ecfb796a8a3780d88fadb6dd4d7894f",
+      "bytes": 4563
+    },
+    {
+      "id": "de5d32a9-7f21-442c-a385-ac08d0a93aee",
+      "assetId": "3a7bce60-53ae-4bd0-8d81-c4603d0f51c0",
+      "hash": "104aaf25675cdb36cc6e1765e80fa35d854758e2ab31aac76d2195baf26aa47b",
+      "bytes": 4603
+    },
+    {
+      "id": "c9e7097e-8078-4285-a315-e490979862cb",
+      "assetId": "63e2abe7-c40f-4a6f-a365-8b11afbad084",
+      "hash": "cbf32ffccb400ebce60b49a70a8880094097d6a240fce2763c47dc0feb3cdfb7",
+      "bytes": 4620
+    },
+    {
+      "id": "a885678d-0573-4ecc-a23a-383bb6a6ceae",
+      "assetId": "5687bf01-83ac-453e-a1ff-fac00bd0063c",
+      "hash": "5dd6fe0ab03b2d0ef55c20c403a729dbe1e3437e4c8eddb4c83b41161a622ef3",
+      "bytes": 4628
+    },
+    {
+      "id": "5601ea49-5b8d-47d4-ad8b-79c9fe5c6d4e",
+      "assetId": "5d5cb697-4750-4ac6-b090-78affab25cca",
+      "hash": "e4a64078f445f4487d0630a68ef3f8f46d49b538bb42cac8ca6dd5bd6fae26d9",
+      "bytes": 4634
+    },
+    {
+      "id": "1ac6d9e2-0629-4b24-aff2-83785bf77dca",
+      "assetId": "5a4f7305-659c-4280-ba7c-e6add7ee1ee4",
+      "hash": "ca529c0fec5137effc76ea0a21a5577750ea0b9af645bbc1d8bea04e2b16aa58",
+      "bytes": 4602
+    },
+    {
+      "id": "75fac34b-196e-4817-ab4b-58f0242f264e",
+      "assetId": "b4e97f2b-43fc-4aca-a069-84f54c0c3c24",
+      "hash": "6d7664db85585654541f75d5329031af69ffdef09caed46c4c9ba0ba7b822663",
+      "bytes": 4562
+    },
+    {
+      "id": "d7a6c2a9-437a-41d0-a9c8-99a751e52382",
+      "assetId": "29835833-1acf-4a95-9894-42ad3e7349fe",
+      "hash": "02040a0e7072aabe6ac718580175e7a7e06b1005b8036bbfaf5fbb5cf41d417f",
+      "bytes": 4571
+    },
+    {
+      "id": "0f342251-02a9-471e-ad7d-7effce9304a4",
+      "assetId": "97604ca9-fba7-4972-9d0d-812f3de0f78e",
+      "hash": "2324e8e46e4e6cf3f7c0708ac7c6b2c279e18109938bcc7599792452d8cf8fcd",
+      "bytes": 4611
+    },
+    {
+      "id": "bab24f99-d54b-42ee-ae11-bdf537d5336f",
+      "assetId": "56489b99-5c67-4f7b-ba34-7767d0fc5fe7",
+      "hash": "979ee37f2477cb7cf48aea10ae6907bc9d8a305f88c55547156f16395cf07082",
+      "bytes": 4631
+    },
+    {
+      "id": "70e70d3a-1778-45e0-af14-ae929f44de96",
+      "assetId": "ff464766-96b3-432a-8bbc-9e78cc2ff80f",
+      "hash": "0cefb47f0c22ae10a3d81d7f01f0cb992f6dbca677f7b3c6960b11faeae1abf8",
+      "bytes": 4654
+    },
+    {
+      "id": "66c02e1a-759c-45a3-a7b2-1bf825664a6d",
+      "assetId": "dfdc082d-c687-4db2-a181-3708483193d2",
+      "hash": "a89e24d2a6a65589947f39ccc8e154c3e46960bbaaa77c6be98a65b86fa60ca0",
+      "bytes": 4639
+    },
+    {
+      "id": "97c78227-d76b-455e-a52e-21086b5a820f",
+      "assetId": "523ee3ec-43b2-49a2-a955-df3c15d065f7",
+      "hash": "34a2695d937d54370130c5ced7eecd58d8b88398f3428375c6f480af0500fba7",
+      "bytes": 4606
+    },
+    {
+      "id": "e0ade36b-a34a-4570-a611-fddc3fdbedde",
+      "assetId": "c4efe8b1-cb10-485a-aeb6-40eb23fb661d",
+      "hash": "b2de8d3c4b202cad5e9e65cfb0dd861c11aa8bf3917cf07c572851f251bff181",
+      "bytes": 4604
+    },
+    {
+      "id": "f9f040fc-6795-4683-a01b-7395db895b5a",
+      "assetId": "6e32f598-3853-4007-8a89-5e414e1920cc",
+      "hash": "5ff7375e89987af39b72d2d1cae804b6d65e67a3ad55211b7a46111890b55365",
+      "bytes": 4615
+    }
+  ],
+  "sourceInventory": {
+    "services": [
+      {
+        "Service": "app",
+        "Health": "healthy",
+        "State": "running",
+        "Publishers": [
+          {
+            "URL": "",
+            "TargetPort": 5432,
+            "PublishedPort": 0,
+            "Protocol": "tcp"
+          },
+          {
+            "URL": "127.0.0.1",
+            "TargetPort": 8080,
+            "PublishedPort": 18931,
+            "Protocol": "tcp"
+          }
+        ]
+      },
+      {
+        "Service": "postgres",
+        "Health": "healthy",
+        "State": "running",
+        "Publishers": [
+          {
+            "URL": "",
+            "TargetPort": 5432,
+            "PublishedPort": 0,
+            "Protocol": "tcp"
+          }
+        ]
+      }
+    ],
+    "volumes": [
+      "nlaudit-ops-6f8e4831-src_assets",
+      "nlaudit-ops-6f8e4831-src_backups",
+      "nlaudit-ops-6f8e4831-src_db-auth",
+      "nlaudit-ops-6f8e4831-src_pgdata"
+    ],
+    "tables": {
+      "users": 1,
+      "pages": 3,
+      "page_versions": 5,
+      "assets": 30,
+      "version_assets": 30,
+      "blocks": 444,
+      "schema_migrations": 2
+    },
+    "pg": "PostgreSQL 15.20 (Debian 15.20-1.pgdg12+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit",
+    "locale": "C.utf8",
+    "dbRole": "longdoc superuser=false"
+  }
+}

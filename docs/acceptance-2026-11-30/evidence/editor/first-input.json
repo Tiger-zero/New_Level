@@ -1,0 +1,317 @@
+{
+  "id": "2c35e38f-62c0-434a-81b3-698c366ab0c1",
+  "runs": [
+    {
+      "text": "快0",
+      "waitForFocus": false,
+      "inserted": [
+        {
+          "id": "7e1cb0d4-4afa-4d90-8404-51b1ec7ad225",
+          "text": "快0"
+        }
+      ],
+      "events": [
+        {
+          "type": "choose",
+          "time": 700.3999999999069,
+          "focus": "INPUT"
+        },
+        {
+          "type": "focusin",
+          "time": 720.2999999998137,
+          "el": "正文"
+        },
+        {
+          "type": "beforeinput",
+          "time": 741,
+          "el": "正文",
+          "text": "快0"
+        }
+      ]
+    },
+    {
+      "text": "快1",
+      "waitForFocus": false,
+      "inserted": [
+        {
+          "id": "9852e599-3d44-4215-b8ee-7b0a82ddb099",
+          "text": ""
+        }
+      ],
+      "events": [
+        {
+          "type": "choose",
+          "time": 933.1999999997206,
+          "focus": "INPUT"
+        },
+        {
+          "type": "focusin",
+          "time": 946.8999999999069,
+          "el": "正文"
+        }
+      ]
+    },
+    {
+      "text": "快2",
+      "waitForFocus": false,
+      "inserted": [
+        {
+          "id": "89a01657-6f3e-4046-88ec-dab55bf48d70",
+          "text": "快2"
+        }
+      ],
+      "events": [
+        {
+          "type": "choose",
+          "time": 1133,
+          "focus": "INPUT"
+        },
+        {
+          "type": "focusin",
+          "time": 1153.6999999997206,
+          "el": "正文"
+        },
+        {
+          "type": "beforeinput",
+          "time": 1177.6999999997206,
+          "el": "正文",
+          "text": "快2"
+        }
+      ]
+    },
+    {
+      "text": "快3",
+      "waitForFocus": false,
+      "inserted": [
+        {
+          "id": "aaca7273-cfac-4214-99a8-81bab1509b3e",
+          "text": "快3"
+        }
+      ],
+      "events": [
+        {
+          "type": "choose",
+          "time": 1441.8999999999069,
+          "focus": "INPUT"
+        },
+        {
+          "type": "focusin",
+          "time": 1465.5,
+          "el": "正文"
+        },
+        {
+          "type": "beforeinput",
+          "time": 1529.7999999998137,
+          "el": "正文",
+          "text": "快3"
+        }
+      ]
+    },
+    {
+      "text": "快4",
+      "waitForFocus": false,
+      "inserted": [
+        {
+          "id": "40529a6d-3c8f-4aeb-82fa-8f4f710da75f",
+          "text": ""
+        }
+      ],
+      "events": [
+        {
+          "type": "choose",
+          "time": 1749.7999999998137,
+          "focus": "INPUT"
+        },
+        {
+          "type": "focusin",
+          "time": 1762.6000000000931,
+          "el": "正文"
+        }
+      ]
+    },
+    {
+      "text": "快5",
+      "waitForFocus": false,
+      "inserted": [
+        {
+          "id": "9170c8f2-99f4-4389-a6b8-103775488585",
+          "text": ""
+        }
+      ],
+      "events": [
+        {
+          "type": "choose",
+          "time": 1949.8999999999069,
+          "focus": "INPUT"
+        },
+        {
+          "type": "focusin",
+          "time": 1962.6000000000931,
+          "el": "正文"
+        }
+      ]
+    },
+    {
+      "text": "快6",
+      "waitForFocus": false,
+      "inserted": [
+        {
+          "id": "b21967ff-4d78-49e8-acb2-6655c58bab00",
+          "text": "快6"
+        }
+      ],
+      "events": [
+        {
+          "type": "choose",
+          "time": 2169,
+          "focus": "INPUT"
+        },
+        {
+          "type": "focusin",
+          "time": 2179.600000000093,
+          "el": "正文"
+        },
+        {
+          "type": "beforeinput",
+          "time": 2194.2999999998137,
+          "el": "正文",
+          "text": "快6"
+        }
+      ]
+    },
+    {
+      "text": "快7",
+      "waitForFocus": false,
+      "inserted": [
+        {
+          "id": "79b097b8-2de6-4249-ba60-83b2648c7bf5",
+          "text": ""
+        }
+      ],
+      "events": [
+        {
+          "type": "choose",
+          "time": 2382.399999999907,
+          "focus": "INPUT"
+        },
+        {
+          "type": "focusin",
+          "time": 2395.899999999907,
+          "el": "正文"
+        }
+      ]
+    },
+    {
+      "text": "稳8",
+      "waitForFocus": true,
+      "inserted": [
+        {
+          "id": "929786ca-5d52-4068-8481-941a2b2183ed",
+          "text": "稳8"
+        }
+      ],
+      "events": [
+        {
+          "type": "choose",
+          "time": 2565.6999999997206,
+          "focus": "INPUT"
+        },
+        {
+          "type": "focusin",
+          "time": 2579.2999999998137,
+          "el": "正文"
+        },
+        {
+          "type": "beforeinput",
+          "time": 2591.100000000093,
+          "el": "正文",
+          "text": "稳8"
+        }
+      ]
+    },
+    {
+      "text": "稳9",
+      "waitForFocus": true,
+      "inserted": [
+        {
+          "id": "9058885d-54bf-4639-8ef0-116973849da9",
+          "text": "稳9"
+        }
+      ],
+      "events": [
+        {
+          "type": "choose",
+          "time": 2782.2999999998137,
+          "focus": "INPUT"
+        },
+        {
+          "type": "focusin",
+          "time": 2795.899999999907,
+          "el": "正文"
+        },
+        {
+          "type": "beforeinput",
+          "time": 2804.2999999998137,
+          "el": "正文",
+          "text": "稳9"
+        }
+      ]
+    },
+    {
+      "text": "稳10",
+      "waitForFocus": true,
+      "inserted": [
+        {
+          "id": "9ad8aca7-b9e5-44bb-81d4-cab5430ee087",
+          "text": "稳10"
+        }
+      ],
+      "events": [
+        {
+          "type": "choose",
+          "time": 3015.7999999998137,
+          "focus": "INPUT"
+        },
+        {
+          "type": "focusin",
+          "time": 3030,
+          "el": "正文"
+        },
+        {
+          "type": "beforeinput",
+          "time": 3045.100000000093,
+          "el": "正文",
+          "text": "稳10"
+        }
+      ]
+    },
+    {
+      "text": "稳11",
+      "waitForFocus": true,
+      "inserted": [
+        {
+          "id": "f5e76124-0094-49c9-b961-f8fcc1f337d9",
+          "text": "稳11"
+        }
+      ],
+      "events": [
+        {
+          "type": "choose",
+          "time": 3232.899999999907,
+          "focus": "INPUT"
+        },
+        {
+          "type": "focusin",
+          "time": 3246.100000000093,
+          "el": "正文"
+        },
+        {
+          "type": "beforeinput",
+          "time": 3260.899999999907,
+          "el": "正文",
+          "text": "稳11"
+        }
+      ]
+    }
+  ]
+}

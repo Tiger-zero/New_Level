@@ -1,0 +1,16 @@
+{
+  "at": "2026-11-30T14:52:10.840Z",
+  "initialized": "管理员账号已创建",
+  "uiId": "32553bba-c492-4bb7-bf35-adfbbc3be859",
+  "before": "d99d3cfd0f82c6d726c3474589d988246dad383e56925f9f6b718fae45ad0cd8",
+  "after": "39f8e6c0e713a4d16e707b8fa224e0c4356eeed018bc335dcc6330884f890d8e",
+  "title": "重建容器中文验收",
+  "version": 2,
+  "paragraphs": [
+    "第一段记录风机组件。",
+    "第二段校验电控盒。"
+  ],
+  "docSha": "a58e48961d155851d70d2c689f8084e49ab058ffa51091f67d947504909d87bb",
+  "oldSession": 200,
+  "dbRows": "32553bba-c492-4bb7-bf35-adfbbc3be859|2|重建容器中文验收"
+}

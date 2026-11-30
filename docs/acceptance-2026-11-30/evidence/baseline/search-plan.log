@@ -1,0 +1,94 @@
+{
+  "postgres": "17.12 (Debian 17.12-0+deb13u1)",
+  "locale": "C.utf8",
+  "pages": 150,
+  "paragraphs": 30000,
+  "warmRuns": 7,
+  "runs": [
+    {
+      "profile": "with-trgm",
+      "term": "盒",
+      "rows": 15,
+      "medianMs": 18.735,
+      "p95Ms": 36.089,
+      "buffers": {
+        "hit": 701,
+        "read": 0
+      },
+      "plan": [
+        "Limit:",
+        "Sort:",
+        "Append:",
+        "Seq Scan:pages",
+        "Hash Join:",
+        "Seq Scan:blocks",
+        "Hash:",
+        "Seq Scan:pages"
+      ]
+    },
+    {
+      "profile": "with-trgm",
+      "term": "电控",
+      "rows": 15,
+      "medianMs": 17.258,
+      "p95Ms": 18.004,
+      "buffers": {
+        "hit": 701,
+        "read": 0
+      },
+      "plan": [
+        "Limit:",
+        "Sort:",
+        "Append:",
+        "Seq Scan:pages",
+        "Hash Join:",
+        "Seq Scan:blocks",
+        "Hash:",
+        "Seq Scan:pages"
+      ]
+    },
+    {
+      "profile": "with-trgm",
+      "term": "电控盒",
+      "rows": 15,
+      "medianMs": 0.122,
+      "p95Ms": 0.168,
+      "buffers": {
+        "hit": 22,
+        "read": 0
+      },
+      "plan": [
+        "Limit:",
+        "Sort:",
+        "Append:",
+        "Seq Scan:pages",
+        "Hash Join:",
+        "Seq Scan:pages",
+        "Hash:",
+        "Bitmap Heap Scan:blocks",
+        "Bitmap Index Scan:blocks_search"
+      ]
+    },
+    {
+      "profile": "without-trgm",
+      "term": "电控盒",
+      "rows": 15,
+      "medianMs": 22.71,
+      "p95Ms": 35.835,
+      "buffers": {
+        "hit": 701,
+        "read": 0
+      },
+      "plan": [
+        "Limit:",
+        "Sort:",
+        "Append:",
+        "Seq Scan:pages",
+        "Nested Loop:",
+        "Seq Scan:pages",
+        "Materialize:",
+        "Seq Scan:blocks"
+      ]
+    }
+  ]
+}

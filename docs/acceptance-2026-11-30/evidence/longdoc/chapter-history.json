@@ -1,0 +1,373 @@
+{
+  "source": "d4df94c3-203d-46cd-8113-e4eb3c18eb72",
+  "recordedUTC": "2026-11-30T14:52:22.859Z",
+  "availableVersions": [
+    6,
+    5,
+    4,
+    3,
+    2,
+    1
+  ],
+  "initial": {
+    "version": 1,
+    "start": 50,
+    "endExclusive": 101,
+    "sectionNodes": 51,
+    "sectionFirstId": "c30828f2-0fa4-4b16-a991-a867d04ee4fa",
+    "nextHeading": "f55032a9-2d4d-4a89-a689-b6943d9bdaf1",
+    "orderedHeadingRows": [
+      {
+        "id": "c30828f2-0fa4-4b16-a991-a867d04ee4fa",
+        "title": "电控盒安装",
+        "level": 2
+      },
+      {
+        "id": "1507a6a0-9d68-4678-a945-d88a3c9a234e",
+        "title": "接线记录",
+        "level": 3
+      },
+      {
+        "id": "b3ffb0d5-7131-4600-a125-5bddcf27dd6a",
+        "title": "电控盒安装 · 外观记录",
+        "level": 3
+      },
+      {
+        "id": "b74793f9-005e-417e-ad09-f73ce501707c",
+        "title": "电控盒安装 · 定位复核",
+        "level": 3
+      },
+      {
+        "id": "16707aeb-fb79-4613-ac1a-dcaa1574fc04",
+        "title": "电控盒安装 · 装配照片",
+        "level": 3
+      },
+      {
+        "id": "e67dc6e4-46f3-4890-a91c-e4735e20dce8",
+        "title": "电控盒安装 · 图纸对照",
+        "level": 3
+      },
+      {
+        "id": "20c3a7b2-f103-4c38-a338-076cb4d7a213",
+        "title": "电控盒安装 · 配套清单",
+        "level": 3
+      },
+      {
+        "id": "945a3c0b-f55e-48de-acc2-ad8c7216588c",
+        "title": "电控盒安装 · 尺寸记录",
+        "level": 3
+      },
+      {
+        "id": "f0c15e91-f0e4-433f-a03c-7d420d9e0083",
+        "title": "电控盒安装 · 交接记录",
+        "level": 3
+      },
+      {
+        "id": "ed694f23-ec6d-495d-a4a2-ab255885d188",
+        "title": "电控盒安装 · 本章小结",
+        "level": 3
+      }
+    ],
+    "orderedImageRows": [
+      {
+        "id": "2d4ed134-80de-40a4-a9af-44257906a17c",
+        "src": "/api/assets/eda22783-8773-4f2e-883c-a5942c4c94b1",
+        "sha256": "84223d761f7785be6b70e600c16aa0f5642658c5cac84b2a091561e760350b8e"
+      },
+      {
+        "id": "ffafaf61-2c6e-43f1-aa91-9491c8f87297",
+        "src": "/api/assets/c4fa4a73-6f55-44d1-b37a-624c5fae0c74",
+        "sha256": "8a0b938afd992fd3a1c8528953b307187ee36c77df72d9bd04e65a239d8403fc"
+      },
+      {
+        "id": "cbbe300c-41c7-4d77-aa86-43bb8fc2a9eb",
+        "src": "/api/assets/7f42efa0-6649-4479-bd24-3bae34ade4c2",
+        "sha256": "f9ef06fc3a75ba65ce0c3e7e494c1c96f50ea9bc4ce49593e5415cb300c6468c"
+      },
+      {
+        "id": "472e0b86-519c-4a89-a385-50afb2d1c1bf",
+        "src": "/api/assets/d2734ae6-26a3-4ad3-af62-1f7fdcece4ef",
+        "sha256": "f97aac50f78fc05b24af1922c5742f04f8b6798d2df72e0d01c0e6eb9da242db"
+      },
+      {
+        "id": "f63fca81-f201-4c24-a5f0-6f713507fb3f",
+        "src": "/api/assets/c147d3a5-c7fc-4c60-b2af-8bcf5c675333",
+        "sha256": "eaa212eb4886c230f5325fecaff0215a8c26cd12322692545f9bb6a74768949b"
+      },
+      {
+        "id": "75f61154-ebd6-4e91-a0f8-15691cb41612",
+        "src": "/api/assets/231dba5b-3745-40fb-a845-26da876e3bca",
+        "sha256": "b64a4b73ec40fcfce228168b6a9a21e30ecfb796a8a3780d88fadb6dd4d7894f"
+      },
+      {
+        "id": "405c6418-89ec-4a16-ad4d-5a17c7a4eacc",
+        "src": "/api/assets/8cb9524c-b605-43ee-8055-fe33fc0812ae",
+        "sha256": "104aaf25675cdb36cc6e1765e80fa35d854758e2ab31aac76d2195baf26aa47b"
+      },
+      {
+        "id": "d5002967-13e5-4715-a227-e39923282d80",
+        "src": "/api/assets/f6853448-8328-4f6a-a578-4da3a6396a5d",
+        "sha256": "cbf32ffccb400ebce60b49a70a8880094097d6a240fce2763c47dc0feb3cdfb7"
+      },
+      {
+        "id": "29426313-5aa5-4b8d-a05f-f6d9aed8ba63",
+        "src": "/api/assets/bae0a9ac-7caf-4ae9-922d-58ad4d6b80a7",
+        "sha256": "5dd6fe0ab03b2d0ef55c20c403a729dbe1e3437e4c8eddb4c83b41161a622ef3"
+      },
+      {
+        "id": "6284c480-5838-49b2-aa64-4bff7f440dce",
+        "src": "/api/assets/b406f838-f4dd-414f-bf73-d96e58006b8b",
+        "sha256": "e4a64078f445f4487d0630a68ef3f8f46d49b538bb42cac8ca6dd5bd6fae26d9"
+      }
+    ],
+    "orderedTableCells": [
+      "图号",
+      "配图十二",
+      "记录人",
+      "合成样本"
+    ],
+    "orderedSubtreeSignature": "a8afc6f66511d9086e54e9ac12cab76f4d8514c0a0f0b4e5f9435c4cb97733c8",
+    "outsideTopLevelSignature": "08bd81ff67d6dfc4760b9ac9cad5561ee2642d088852f800e5a573d6e7ac120f"
+  },
+  "moved": {
+    "version": 2,
+    "start": 100,
+    "endExclusive": 151,
+    "sectionNodes": 51,
+    "sectionFirstId": "c30828f2-0fa4-4b16-a991-a867d04ee4fa",
+    "nextHeading": "26ca51ae-c519-450e-a803-9a4c0ab54c7f",
+    "orderedHeadingRows": [
+      {
+        "id": "c30828f2-0fa4-4b16-a991-a867d04ee4fa",
+        "title": "电控盒安装",
+        "level": 2
+      },
+      {
+        "id": "1507a6a0-9d68-4678-a945-d88a3c9a234e",
+        "title": "接线记录",
+        "level": 3
+      },
+      {
+        "id": "b3ffb0d5-7131-4600-a125-5bddcf27dd6a",
+        "title": "电控盒安装 · 外观记录",
+        "level": 3
+      },
+      {
+        "id": "b74793f9-005e-417e-ad09-f73ce501707c",
+        "title": "电控盒安装 · 定位复核",
+        "level": 3
+      },
+      {
+        "id": "16707aeb-fb79-4613-ac1a-dcaa1574fc04",
+        "title": "电控盒安装 · 装配照片",
+        "level": 3
+      },
+      {
+        "id": "e67dc6e4-46f3-4890-a91c-e4735e20dce8",
+        "title": "电控盒安装 · 图纸对照",
+        "level": 3
+      },
+      {
+        "id": "20c3a7b2-f103-4c38-a338-076cb4d7a213",
+        "title": "电控盒安装 · 配套清单",
+        "level": 3
+      },
+      {
+        "id": "945a3c0b-f55e-48de-acc2-ad8c7216588c",
+        "title": "电控盒安装 · 尺寸记录",
+        "level": 3
+      },
+      {
+        "id": "f0c15e91-f0e4-433f-a03c-7d420d9e0083",
+        "title": "电控盒安装 · 交接记录",
+        "level": 3
+      },
+      {
+        "id": "ed694f23-ec6d-495d-a4a2-ab255885d188",
+        "title": "电控盒安装 · 本章小结",
+        "level": 3
+      }
+    ],
+    "orderedImageRows": [
+      {
+        "id": "2d4ed134-80de-40a4-a9af-44257906a17c",
+        "src": "/api/assets/eda22783-8773-4f2e-883c-a5942c4c94b1",
+        "sha256": "84223d761f7785be6b70e600c16aa0f5642658c5cac84b2a091561e760350b8e"
+      },
+      {
+        "id": "ffafaf61-2c6e-43f1-aa91-9491c8f87297",
+        "src": "/api/assets/c4fa4a73-6f55-44d1-b37a-624c5fae0c74",
+        "sha256": "8a0b938afd992fd3a1c8528953b307187ee36c77df72d9bd04e65a239d8403fc"
+      },
+      {
+        "id": "cbbe300c-41c7-4d77-aa86-43bb8fc2a9eb",
+        "src": "/api/assets/7f42efa0-6649-4479-bd24-3bae34ade4c2",
+        "sha256": "f9ef06fc3a75ba65ce0c3e7e494c1c96f50ea9bc4ce49593e5415cb300c6468c"
+      },
+      {
+        "id": "472e0b86-519c-4a89-a385-50afb2d1c1bf",
+        "src": "/api/assets/d2734ae6-26a3-4ad3-af62-1f7fdcece4ef",
+        "sha256": "f97aac50f78fc05b24af1922c5742f04f8b6798d2df72e0d01c0e6eb9da242db"
+      },
+      {
+        "id": "f63fca81-f201-4c24-a5f0-6f713507fb3f",
+        "src": "/api/assets/c147d3a5-c7fc-4c60-b2af-8bcf5c675333",
+        "sha256": "eaa212eb4886c230f5325fecaff0215a8c26cd12322692545f9bb6a74768949b"
+      },
+      {
+        "id": "75f61154-ebd6-4e91-a0f8-15691cb41612",
+        "src": "/api/assets/231dba5b-3745-40fb-a845-26da876e3bca",
+        "sha256": "b64a4b73ec40fcfce228168b6a9a21e30ecfb796a8a3780d88fadb6dd4d7894f"
+      },
+      {
+        "id": "405c6418-89ec-4a16-ad4d-5a17c7a4eacc",
+        "src": "/api/assets/8cb9524c-b605-43ee-8055-fe33fc0812ae",
+        "sha256": "104aaf25675cdb36cc6e1765e80fa35d854758e2ab31aac76d2195baf26aa47b"
+      },
+      {
+        "id": "d5002967-13e5-4715-a227-e39923282d80",
+        "src": "/api/assets/f6853448-8328-4f6a-a578-4da3a6396a5d",
+        "sha256": "cbf32ffccb400ebce60b49a70a8880094097d6a240fce2763c47dc0feb3cdfb7"
+      },
+      {
+        "id": "29426313-5aa5-4b8d-a05f-f6d9aed8ba63",
+        "src": "/api/assets/bae0a9ac-7caf-4ae9-922d-58ad4d6b80a7",
+        "sha256": "5dd6fe0ab03b2d0ef55c20c403a729dbe1e3437e4c8eddb4c83b41161a622ef3"
+      },
+      {
+        "id": "6284c480-5838-49b2-aa64-4bff7f440dce",
+        "src": "/api/assets/b406f838-f4dd-414f-bf73-d96e58006b8b",
+        "sha256": "e4a64078f445f4487d0630a68ef3f8f46d49b538bb42cac8ca6dd5bd6fae26d9"
+      }
+    ],
+    "orderedTableCells": [
+      "图号",
+      "配图十二",
+      "记录人",
+      "合成样本"
+    ],
+    "orderedSubtreeSignature": "a8afc6f66511d9086e54e9ac12cab76f4d8514c0a0f0b4e5f9435c4cb97733c8",
+    "outsideTopLevelSignature": "08bd81ff67d6dfc4760b9ac9cad5561ee2642d088852f800e5a573d6e7ac120f"
+  },
+  "undo": {
+    "version": 3,
+    "start": 50,
+    "endExclusive": 101,
+    "sectionNodes": 51,
+    "sectionFirstId": "c30828f2-0fa4-4b16-a991-a867d04ee4fa",
+    "nextHeading": "f55032a9-2d4d-4a89-a689-b6943d9bdaf1",
+    "orderedHeadingRows": [
+      {
+        "id": "c30828f2-0fa4-4b16-a991-a867d04ee4fa",
+        "title": "电控盒安装",
+        "level": 2
+      },
+      {
+        "id": "1507a6a0-9d68-4678-a945-d88a3c9a234e",
+        "title": "接线记录",
+        "level": 3
+      },
+      {
+        "id": "b3ffb0d5-7131-4600-a125-5bddcf27dd6a",
+        "title": "电控盒安装 · 外观记录",
+        "level": 3
+      },
+      {
+        "id": "b74793f9-005e-417e-ad09-f73ce501707c",
+        "title": "电控盒安装 · 定位复核",
+        "level": 3
+      },
+      {
+        "id": "16707aeb-fb79-4613-ac1a-dcaa1574fc04",
+        "title": "电控盒安装 · 装配照片",
+        "level": 3
+      },
+      {
+        "id": "e67dc6e4-46f3-4890-a91c-e4735e20dce8",
+        "title": "电控盒安装 · 图纸对照",
+        "level": 3
+      },
+      {
+        "id": "20c3a7b2-f103-4c38-a338-076cb4d7a213",
+        "title": "电控盒安装 · 配套清单",
+        "level": 3
+      },
+      {
+        "id": "945a3c0b-f55e-48de-acc2-ad8c7216588c",
+        "title": "电控盒安装 · 尺寸记录",
+        "level": 3
+      },
+      {
+        "id": "f0c15e91-f0e4-433f-a03c-7d420d9e0083",
+        "title": "电控盒安装 · 交接记录",
+        "level": 3
+      },
+      {
+        "id": "ed694f23-ec6d-495d-a4a2-ab255885d188",
+        "title": "电控盒安装 · 本章小结",
+        "level": 3
+      }
+    ],
+    "orderedImageRows": [
+      {
+        "id": "2d4ed134-80de-40a4-a9af-44257906a17c",
+        "src": "/api/assets/eda22783-8773-4f2e-883c-a5942c4c94b1",
+        "sha256": "84223d761f7785be6b70e600c16aa0f5642658c5cac84b2a091561e760350b8e"
+      },
+      {
+        "id": "ffafaf61-2c6e-43f1-aa91-9491c8f87297",
+        "src": "/api/assets/c4fa4a73-6f55-44d1-b37a-624c5fae0c74",
+        "sha256": "8a0b938afd992fd3a1c8528953b307187ee36c77df72d9bd04e65a239d8403fc"
+      },
+      {
+        "id": "cbbe300c-41c7-4d77-aa86-43bb8fc2a9eb",
+        "src": "/api/assets/7f42efa0-6649-4479-bd24-3bae34ade4c2",
+        "sha256": "f9ef06fc3a75ba65ce0c3e7e494c1c96f50ea9bc4ce49593e5415cb300c6468c"
+      },
+      {
+        "id": "472e0b86-519c-4a89-a385-50afb2d1c1bf",
+        "src": "/api/assets/d2734ae6-26a3-4ad3-af62-1f7fdcece4ef",
+        "sha256": "f97aac50f78fc05b24af1922c5742f04f8b6798d2df72e0d01c0e6eb9da242db"
+      },
+      {
+        "id": "f63fca81-f201-4c24-a5f0-6f713507fb3f",
+        "src": "/api/assets/c147d3a5-c7fc-4c60-b2af-8bcf5c675333",
+        "sha256": "eaa212eb4886c230f5325fecaff0215a8c26cd12322692545f9bb6a74768949b"
+      },
+      {
+        "id": "75f61154-ebd6-4e91-a0f8-15691cb41612",
+        "src": "/api/assets/231dba5b-3745-40fb-a845-26da876e3bca",
+        "sha256": "b64a4b73ec40fcfce228168b6a9a21e30ecfb796a8a3780d88fadb6dd4d7894f"
+      },
+      {
+        "id": "405c6418-89ec-4a16-ad4d-5a17c7a4eacc",
+        "src": "/api/assets/8cb9524c-b605-43ee-8055-fe33fc0812ae",
+        "sha256": "104aaf25675cdb36cc6e1765e80fa35d854758e2ab31aac76d2195baf26aa47b"
+      },
+      {
+        "id": "d5002967-13e5-4715-a227-e39923282d80",
+        "src": "/api/assets/f6853448-8328-4f6a-a578-4da3a6396a5d",
+        "sha256": "cbf32ffccb400ebce60b49a70a8880094097d6a240fce2763c47dc0feb3cdfb7"
+      },
+      {
+        "id": "29426313-5aa5-4b8d-a05f-f6d9aed8ba63",
+        "src": "/api/assets/bae0a9ac-7caf-4ae9-922d-58ad4d6b80a7",
+        "sha256": "5dd6fe0ab03b2d0ef55c20c403a729dbe1e3437e4c8eddb4c83b41161a622ef3"
+      },
+      {
+        "id": "6284c480-5838-49b2-aa64-4bff7f440dce",
+        "src": "/api/assets/b406f838-f4dd-414f-bf73-d96e58006b8b",
+        "sha256": "e4a64078f445f4487d0630a68ef3f8f46d49b538bb42cac8ca6dd5bd6fae26d9"
+      }
+    ],
+    "orderedTableCells": [
+      "图号",
+      "配图十二",
+      "记录人",
+      "合成样本"
+    ],
+    "orderedSubtreeSignature": "a8afc6f66511d9086e54e9ac12cab76f4d8514c0a0f0b4e5f9435c4cb97733c8",
+    "outsideTopLevelSignature": "08bd81ff67d6dfc4760b9ac9cad5561ee2642d088852f800e5a573d6e7ac120f"
+  },
+  "passed": true
+}

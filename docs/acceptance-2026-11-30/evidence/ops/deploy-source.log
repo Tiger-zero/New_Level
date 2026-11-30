@@ -1,0 +1,128 @@
+#1 [internal] load local bake definitions
+#1 reading from stdin 713B done
+#1 DONE 0.0s
+
+#2 [internal] load build definition from Dockerfile
+#2 transferring dockerfile: 1.10kB done
+#2 DONE 0.0s
+
+#3 [internal] load metadata for docker.io/library/postgres:15-bookworm
+#3 DONE 0.0s
+
+#4 [internal] load metadata for docker.io/library/node:24-bookworm-slim
+#4 DONE 0.0s
+
+#5 [internal] load .dockerignore
+#5 transferring context: 191B done
+#5 DONE 0.0s
+
+#6 [dependencies 1/4] FROM docker.io/library/node:24-bookworm-slim
+#6 DONE 0.0s
+
+#7 [runtime  1/10] FROM docker.io/library/postgres:15-bookworm
+#7 DONE 0.0s
+
+#8 [internal] load build context
+#8 transferring context: 328.62kB 0.0s done
+#8 DONE 0.0s
+
+#9 [dependencies 2/4] WORKDIR /app
+#9 CACHED
+
+#10 [dependencies 3/4] COPY package.json package-lock.json ./
+#10 CACHED
+
+#11 [dependencies 4/4] RUN --mount=type=secret,id=npm_ca     if [ -r /run/secrets/npm_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/npm_ca; fi && npm ci --no-audit --no-fund
+#11 CACHED
+
+#12 [build 1/2] COPY . .
+#12 DONE 3.5s
+
+#13 [build 2/2] RUN npm run build && npm prune --offline --omit=dev --no-audit
+#13 3.729 
+#13 3.729 > new-level@0.1.0 build
+#13 3.729 > tsc --noEmit && vite build
+#13 3.729 
+#13 7.651 vite v7.3.8 building client environment for production...
+#13 7.706 transforming...
+#13 9.940 ✓ 287 modules transformed.
+#13 10.57 rendering chunks...
+#13 10.60 computing gzip size...
+#13 10.63 dist/index.html                   0.49 kB │ gzip:   0.34 kB
+#13 10.63 dist/assets/index-DPOqnLjI.css   20.59 kB │ gzip:   5.54 kB
+#13 10.63 
+#13 10.63 (!) Some chunks are larger than 500 kB after minification. Consider:
+#13 10.63 - Using dynamic import() to code-split the application
+#13 10.63 - Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+#13 10.63 - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+#13 10.63 dist/assets/index-DGZ2W8sp.js   910.56 kB │ gzip: 290.65 kB
+#13 10.63 ✓ built in 2.96s
+#13 11.30 
+#13 11.30 removed 64 packages in 562ms
+#13 11.30 
+#13 11.30 116 packages are looking for funding
+#13 11.30   run `npm fund` for details
+#13 DONE 11.3s
+
+#14 [runtime  3/10] COPY --from=build /usr/local/bin/node /usr/local/bin/node
+#14 CACHED
+
+#15 [runtime  4/10] COPY --from=build --chown=1000:1000 /app/node_modules ./node_modules
+#15 CACHED
+
+#16 [runtime  5/10] COPY --from=build --chown=1000:1000 /app/dist ./dist
+#16 CACHED
+
+#17 [runtime  8/10] COPY --chown=1000:1000 deploy ./deploy
+#17 CACHED
+
+#18 [runtime  9/10] COPY --chown=1000:1000 package.json ./
+#18 CACHED
+
+#19 [runtime  6/10] COPY --chown=1000:1000 server ./server
+#19 CACHED
+
+#20 [runtime  7/10] COPY --chown=1000:1000 migrations ./migrations
+#20 CACHED
+
+#21 [runtime  2/10] WORKDIR /app
+#21 CACHED
+
+#22 [runtime 10/10] RUN mkdir -p /data/assets /backups && chown 1000:1000 /data/assets /backups
+#22 CACHED
+
+#23 exporting to image
+#23 exporting layers done
+#23 writing image sha256:56b64c5ded80e0ebf6ab8390dd24158692d6b6a9e929b4f52454dfd907fde7d3 done
+#23 naming to docker.io/library/nlaudit-ops-6f8e4831-src-app done
+#23 DONE 0.0s
+
+#24 resolving provenance for metadata file
+#24 DONE 0.0s
+ nlaudit-ops-6f8e4831-src-app  Built
+ Network nlaudit-ops-6f8e4831-src_web  Creating
+ Network nlaudit-ops-6f8e4831-src_web  Created
+ Network nlaudit-ops-6f8e4831-src_storage  Creating
+ Network nlaudit-ops-6f8e4831-src_storage  Created
+ Volume nlaudit-ops-6f8e4831-src_db-auth  Creating
+ Volume nlaudit-ops-6f8e4831-src_db-auth  Created
+ Volume nlaudit-ops-6f8e4831-src_assets  Creating
+ Volume nlaudit-ops-6f8e4831-src_assets  Created
+ Volume nlaudit-ops-6f8e4831-src_backups  Creating
+ Volume nlaudit-ops-6f8e4831-src_backups  Created
+ Volume nlaudit-ops-6f8e4831-src_pgdata  Creating
+ Volume nlaudit-ops-6f8e4831-src_pgdata  Created
+ Container nlaudit-ops-6f8e4831-src-postgres-1  Creating
+ Container nlaudit-ops-6f8e4831-src-postgres-1  Created
+ Container nlaudit-ops-6f8e4831-src-app-1  Creating
+ Container nlaudit-ops-6f8e4831-src-app-1  Created
+ Container nlaudit-ops-6f8e4831-src-postgres-1  Starting
+ Container nlaudit-ops-6f8e4831-src-postgres-1  Started
+ Container nlaudit-ops-6f8e4831-src-postgres-1  Waiting
+ Container nlaudit-ops-6f8e4831-src-postgres-1  Healthy
+ Container nlaudit-ops-6f8e4831-src-app-1  Starting
+ Container nlaudit-ops-6f8e4831-src-app-1  Started
+ Container nlaudit-ops-6f8e4831-src-postgres-1  Waiting
+ Container nlaudit-ops-6f8e4831-src-app-1  Waiting
+ Container nlaudit-ops-6f8e4831-src-postgres-1  Healthy
+ Container nlaudit-ops-6f8e4831-src-app-1  Healthy

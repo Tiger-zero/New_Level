@@ -1,0 +1,76 @@
+[
+  {
+    "args": [
+      "docker",
+      "volume",
+      "ls",
+      "-q",
+      "--filter",
+      "label=com.docker.compose.project=nlaudit-ops-6f8e4831-bad"
+    ],
+    "code": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  {
+    "args": [
+      "docker",
+      "tag",
+      "nlaudit-ops-6f8e4831-src-app",
+      "nlaudit-ops-6f8e4831-bad-app"
+    ],
+    "code": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  {
+    "args": [
+      "docker",
+      "compose",
+      "-p",
+      "nlaudit-ops-6f8e4831-bad",
+      "up",
+      "-d",
+      "--wait",
+      "postgres"
+    ],
+    "code": 0,
+    "stdout": "",
+    "stderr": " Network nlaudit-ops-6f8e4831-bad_storage  Creating\n Network nlaudit-ops-6f8e4831-bad_storage  Created\n Volume nlaudit-ops-6f8e4831-bad_pgdata  Creating\n Volume nlaudit-ops-6f8e4831-bad_pgdata  Created\n Volume nlaudit-ops-6f8e4831-bad_db-auth  Creating\n Volume nlaudit-ops-6f8e4831-bad_db-auth  Created\n Container nlaudit-ops-6f8e4831-bad-postgres-1  Creating\n Container nlaudit-ops-6f8e4831-bad-postgres-1  Created\n Container nlaudit-ops-6f8e4831-bad-postgres-1  Starting\n Container nlaudit-ops-6f8e4831-bad-postgres-1  Started\n Container nlaudit-ops-6f8e4831-bad-postgres-1  Waiting\n Container nlaudit-ops-6f8e4831-bad-postgres-1  Healthy\n"
+  },
+  {
+    "args": [
+      "docker",
+      "volume",
+      "create",
+      "--label",
+      "acceptance.project=nlaudit-ops-6f8e4831-bad",
+      "nlaudit-ops-6f8e4831-bad_corrupt"
+    ],
+    "code": 0,
+    "stdout": "nlaudit-ops-6f8e4831-bad_corrupt\n",
+    "stderr": ""
+  },
+  {
+    "args": [
+      "docker",
+      "run",
+      "--name",
+      "nlaudit-ops-6f8e4831-bad-corrupt-copy",
+      "--entrypoint",
+      "/bin/bash",
+      "-u",
+      "0",
+      "-v",
+      "nlaudit-ops-6f8e4831-src_backups:/orig:ro",
+      "-v",
+      "nlaudit-ops-6f8e4831-bad_corrupt:/bad",
+      "nlaudit-ops-6f8e4831-src-app",
+      "-ec",
+      "mkdir -p /bad/dump /bad/blob; cp -a /orig/2026-11-30T14-52-14-168Z-95691378 /bad/dump/; cp -a /orig/2026-11-30T14-52-14-168Z-95691378 /bad/blob/; printf x >> /bad/dump/2026-11-30T14-52-14-168Z-95691378/database.dump; printf x >> /bad/blob/2026-11-30T14-52-14-168Z-95691378/assets/02/040a0e7072aabe6ac718580175e7a7e06b1005b8036bbfaf5fbb5cf41d417f"
+    ],
+    "code": 125,
+    "stdout": "",
+    "stderr": "docker: Error response from daemon: mkdir /home/dockerd/.local/share/docker/vfs/dir/f0b8794b0c2913497662d26f5c45c5d3ec01459bef98b1a5a89707eee4dc29d4-init/usr/local/etc: no space left on device\n\nRun 'docker run --help' for more information\n"
+  }
+]

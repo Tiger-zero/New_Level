@@ -1,0 +1,36 @@
+{
+  "run": "ee179843-762a-4d84-8c5c-780cdd6834a1",
+  "page": "d4df94c3-203d-46cd-8113-e4eb3c18eb72",
+  "files": [
+    {
+      "file": "screenshots/01-desktop.png",
+      "size": 227885,
+      "recordedMtime": "2026-11-30T14:50:41.129Z",
+      "sha256": "e58da928d289f4e8f0736aa01942a2ee896898e730c294f8ae76efa808cc11bf"
+    },
+    {
+      "file": "screenshots/02-slash-menu.png",
+      "size": 247043,
+      "recordedMtime": "2026-11-30T14:50:59.813Z",
+      "sha256": "d8af120b07c73018f102c9b0a4290cdc77b7ec59f68f7be6ad47031e913dd6f9"
+    },
+    {
+      "file": "screenshots/03-chapter-move.png",
+      "size": 352305,
+      "recordedMtime": "2026-11-30T14:50:57.285Z",
+      "sha256": "a4464fbb3e4cfdfc5d6204e86121bb8b719300c8b9b50f098764220a73539e7a"
+    },
+    {
+      "file": "screenshots/04-mobile-outline.png",
+      "size": 86295,
+      "recordedMtime": "2026-11-30T14:50:42.305Z",
+      "sha256": "95cdeb8ff06764c0cb4c747b4e49a4e8b19006f9ccb3753f5e33e791cf041ac6"
+    },
+    {
+      "file": "manual.zip",
+      "size": 748270,
+      "recordedMtime": "2026-11-30T14:51:05.488Z",
+      "sha256": "01636e92c75b31de2dc01982793c13cdc4c0fab0b0ddca7740e1145d00e6d737"
+    }
+  ]
+}

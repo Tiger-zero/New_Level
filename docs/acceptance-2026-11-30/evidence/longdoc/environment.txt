@@ -1,0 +1,22 @@
+253a16e34e3e813d1f397fcc86cb8577185c245b
+main
+Linux 6.18.57 x86_64
+Architecture:                            x86_64
+CPU(s):                                  5
+On-line CPU(s) list:                     0-4
+Model name:                              AMD EPYC 9V74 80-Core Processor
+NUMA node0 CPU(s):                       0-4
+400000 100000
+34359738368
+v24.22.3
+Chromium 156.0.8078.79 built on Debian GNU/Linux 13 (trixie)
+Docker version 29.9.2, build a82e528
+Docker Compose version v2.40.3
+Filesystem     Type     Size  Used Avail Use% Mounted on
+overlay        overlay   63G   46G   15G  76% /workspace
+2026-11-30 14:50:35 UTC
+NAME                         IMAGE                  COMMAND                  SERVICE    CREATED          STATUS                    PORTS
+jiance-audit-ui-app-1        jiance-audit-ui-app    "node server/main.mjs"   app        22 seconds ago   Up 7 seconds (healthy)    5432/tcp, 127.0.0.1:18121->8080/tcp
+jiance-audit-ui-postgres-1   postgres:15-bookworm   "bash -ec 'for name …"   postgres   27 seconds ago   Up 11 seconds (healthy)   5432/tcp
+v24.22.3
+postgres (PostgreSQL) 15.20 (Debian 15.20-1.pgdg12+1)

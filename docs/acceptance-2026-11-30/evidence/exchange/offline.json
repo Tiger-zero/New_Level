@@ -1,0 +1,87 @@
+{
+  "ref": "253a16e",
+  "extractedTo": "/tmp/newlevel-qa-render-CuzRTy",
+  "pandoc": "pandoc 3.1.11.1",
+  "results": [
+    {
+      "pack": "manual",
+      "format": "index",
+      "origin": "隔离浏览器配置，只允许解压目录的静态服务",
+      "headingCount": 100,
+      "imageCount": 30,
+      "expectedWidth640Decoded": 30,
+      "remote": [],
+      "tableCount": 1,
+      "taskCheckbox": 0,
+      "anchors": 441
+    },
+    {
+      "pack": "manual",
+      "format": "gfm",
+      "origin": "隔离浏览器配置，只允许解压目录的静态服务",
+      "headingCount": 100,
+      "imageCount": 30,
+      "expectedWidth640Decoded": 30,
+      "remote": [],
+      "tableCount": 1,
+      "taskCheckbox": 0,
+      "anchors": 431
+    },
+    {
+      "pack": "rich",
+      "format": "index",
+      "origin": "隔离浏览器配置，只允许解压目录的静态服务",
+      "headingCount": 1,
+      "imageCount": 1,
+      "expectedWidth640Decoded": 1,
+      "remote": [],
+      "tableCount": 1,
+      "taskCheckbox": 0,
+      "anchors": 29,
+      "internalLink": {
+        "hasTarget": true,
+        "hash": "#b-d6da9a45-8b14-4d85-b5ad-184d0512e069"
+      },
+      "attachmentSha256": "b4ee3f0c85d1889b641f9e8f98fe600a9ced389444734ee9629775e2e9843f7a"
+    },
+    {
+      "pack": "rich",
+      "format": "gfm",
+      "origin": "隔离浏览器配置，只允许解压目录的静态服务",
+      "headingCount": 1,
+      "imageCount": 1,
+      "expectedWidth640Decoded": 1,
+      "remote": [],
+      "tableCount": 1,
+      "taskCheckbox": 1,
+      "anchors": 11,
+      "internalLink": {
+        "hasTarget": true,
+        "hash": "#b-d6da9a45-8b14-4d85-b5ad-184d0512e069"
+      },
+      "attachmentSha256": "b4ee3f0c85d1889b641f9e8f98fe600a9ced389444734ee9629775e2e9843f7a"
+    },
+    {
+      "pack": "rich",
+      "format": "commonmark-raw_html",
+      "origin": "隔离浏览器配置，只允许解压目录的静态服务",
+      "headingCount": 1,
+      "imageCount": 1,
+      "expectedWidth640Decoded": 1,
+      "remote": [],
+      "tableCount": 0,
+      "taskCheckbox": 0,
+      "anchors": 11,
+      "internalLink": {
+        "hasTarget": true,
+        "hash": "#b-d6da9a45-8b14-4d85-b5ad-184d0512e069"
+      },
+      "attachmentSha256": "b4ee3f0c85d1889b641f9e8f98fe600a9ced389444734ee9629775e2e9843f7a"
+    }
+  ],
+  "chromium": "156.0.8078.79",
+  "directFile": {
+    "opened": false,
+    "error": "Error: page.goto: net::ERR_BLOCKED_BY_ADMINISTRATOR at file:///tmp/newlevel-qa-render-CuzRTy/manual/index.html"
+  }
+}

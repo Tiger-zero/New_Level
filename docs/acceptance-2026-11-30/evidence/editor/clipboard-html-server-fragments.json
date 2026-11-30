@@ -1,0 +1,37 @@
+{
+  "version": 24,
+  "submittedImage": "/api/assets/fd197eab-786e-4bd2-a374-2f4463553fba",
+  "imagesBefore": 32,
+  "imagesAfter": 32,
+  "retained": [
+    {
+      "type": "paragraph",
+      "attrs": {
+        "id": "27469f80-4168-47d5-8d28-0e46f01d5e38"
+      },
+      "content": [
+        {
+          "text": "混合结构起点富文本标题核验",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "attrs": {
+        "id": "c2266a04-0256-447e-ac72-f25db93b9844"
+      },
+      "content": [
+        {
+          "text": "混合粗体内容",
+          "type": "text",
+          "marks": [
+            {
+              "type": "bold"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

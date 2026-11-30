@@ -1,0 +1,235 @@
+{
+  "profile": "/tmp/newlevel-storage-profile-athjjY",
+  "records": [
+    {
+      "at": "2026-11-30T14:56:44.718Z",
+      "event": "preconditions",
+      "id": "fa331970-4472-45e4-89eb-577f9f3311d0",
+      "v": 2,
+      "browserPid": [
+        79017
+      ],
+      "screen": {
+        "navigatorOnline": true,
+        "apiProbe": "HTTP 200",
+        "swControlled": true,
+        "status": "已保存到服务器",
+        "editor": "初始在线。",
+        "notices": [],
+        "url": "/p/fa331970-4472-45e4-89eb-577f9f3311d0"
+      }
+    },
+    {
+      "at": "2026-11-30T14:56:45.491Z",
+      "event": "before-reload",
+      "id": "fa331970-4472-45e4-89eb-577f9f3311d0",
+      "navigatorOnline": false,
+      "apiProbe": "TypeError: Failed to fetch",
+      "swControlled": true,
+      "status": "草稿已存本机",
+      "editor": "初始在线。【重启验收：已写本机】",
+      "notices": [
+        "离线模式 · 可继续编辑已访问的页面"
+      ],
+      "url": "/p/fa331970-4472-45e4-89eb-577f9f3311d0",
+      "pgHead": 2,
+      "draft": [
+        {
+          "version": 2,
+          "seq": 1,
+          "session": "eb0d9dba-e69c-4a9b-ad74-a4db87081a00",
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "12d8093a-0334-405b-b175-a67a1fa53cf7"
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "初始在线。【重启验收：已写本机】"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "at": "2026-11-30T14:56:45.877Z",
+      "event": "network-cache-disabled-reload",
+      "id": "fa331970-4472-45e4-89eb-577f9f3311d0",
+      "navigatorOnline": true,
+      "apiProbe": "TypeError: Failed to fetch",
+      "swControlled": true,
+      "status": "草稿已存本机",
+      "editor": "初始在线。【重启验收：已写本机】",
+      "notices": [],
+      "url": "/p/fa331970-4472-45e4-89eb-577f9f3311d0",
+      "pgHead": 2,
+      "draft": [
+        {
+          "version": 2,
+          "seq": 1,
+          "session": "eb0d9dba-e69c-4a9b-ad74-a4db87081a00",
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "12d8093a-0334-405b-b175-a67a1fa53cf7"
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "初始在线。【重启验收：已写本机】"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "at": "2026-11-30T14:56:46.167Z",
+      "event": "真实离线与禁用HTTP缓存重载",
+      "id": "fa331970-4472-45e4-89eb-577f9f3311d0",
+      "passed": true
+    },
+    {
+      "at": "2026-11-30T14:56:47.686Z",
+      "event": "ignoreCache-result",
+      "id": "fa331970-4472-45e4-89eb-577f9f3311d0",
+      "navigatorOnline": false,
+      "apiProbe": "TypeError: Failed to fetch",
+      "swControlled": true,
+      "status": "已保存到服务器",
+      "editor": "初始在线。",
+      "notices": [
+        "离线模式 · 可继续编辑已访问的页面",
+        "此页还有其他编辑会话的草稿。找回其他草稿"
+      ],
+      "url": "/p/fa331970-4472-45e4-89eb-577f9f3311d0"
+    },
+    {
+      "at": "2026-11-30T14:56:47.689Z",
+      "event": "Chromium显式ignoreCache强制重载",
+      "id": "fa331970-4472-45e4-89eb-577f9f3311d0",
+      "passed": false,
+      "error": "AssertionError [ERR_ASSERTION]: 忽略缓存重载后没有打开离线正文",
+      "stack": "AssertionError [ERR_ASSERTION]: 忽略缓存重载后没有打开离线正文\n    at file:///workspace/New_Level/docs/acceptance-2026-11-30/evidence/storage/offline.mjs:74:6\n    at async test (file:///workspace/New_Level/docs/acceptance-2026-11-30/evidence/storage/offline.mjs:44:34)\n    at async file:///workspace/New_Level/docs/acceptance-2026-11-30/evidence/storage/offline.mjs:69:2"
+    },
+    {
+      "at": "2026-11-30T14:56:50.826Z",
+      "event": "browser-restart",
+      "id": "fa331970-4472-45e4-89eb-577f9f3311d0",
+      "oldPid": [
+        79017
+      ],
+      "newPid": [
+        79643
+      ],
+      "screen": {
+        "navigatorOnline": false,
+        "apiProbe": "TypeError: Failed to fetch",
+        "swControlled": true,
+        "status": "已保存到服务器",
+        "editor": "初始在线。",
+        "notices": [
+          "离线模式 · 可继续编辑已访问的页面",
+          "此页还有其他编辑会话的草稿。找回其他草稿"
+        ],
+        "url": "/p/fa331970-4472-45e4-89eb-577f9f3311d0"
+      },
+      "draft": [
+        {
+          "version": 2,
+          "seq": 1,
+          "session": "eb0d9dba-e69c-4a9b-ad74-a4db87081a00",
+          "doc": {
+            "type": "doc",
+            "content": [
+              {
+                "type": "paragraph",
+                "attrs": {
+                  "id": "12d8093a-0334-405b-b175-a67a1fa53cf7"
+                },
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "初始在线。【重启验收：已写本机】"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "pgHead": 2
+    },
+    {
+      "at": "2026-11-30T14:56:50.827Z",
+      "event": "浏览器进程退出后离线恢复",
+      "id": "fa331970-4472-45e4-89eb-577f9f3311d0",
+      "passed": true
+    },
+    {
+      "at": "2026-11-30T14:56:52.303Z",
+      "event": "draft-recovered",
+      "id": "fa331970-4472-45e4-89eb-577f9f3311d0",
+      "originalId": "fa331970-4472-45e4-89eb-577f9f3311d0",
+      "actual": "1132a522-f9e4-41f2-bfc8-0f3507e04116",
+      "version": 1,
+      "doc": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "attrs": {
+              "id": "ea4d9957-ba5d-4833-a056-3cc3a7b90fe9"
+            },
+            "content": [
+              {
+                "text": "初始在线。【重启验收：已写本机】",
+                "type": "text"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "at": "2026-11-30T14:56:52.304Z",
+      "event": "找回草稿后恢复到服务器",
+      "id": "fa331970-4472-45e4-89eb-577f9f3311d0",
+      "passed": true
+    },
+    {
+      "at": "2026-11-30T14:56:59.417Z",
+      "event": "quota-failure",
+      "id": "fa331970-4472-45e4-89eb-577f9f3311d0",
+      "mode": "写入故障注入 DOMException QuotaExceededError",
+      "qid": "fe7b1dcb-f743-42d4-a0ba-50e4fc9d2d08",
+      "status": "本地保存失败",
+      "notices": [
+        "离线模式 · 可继续编辑已访问的页面",
+        "本机存储失败，请立即下载草稿下载草稿"
+      ],
+      "download": "浏览器草稿配额验收.草稿.json",
+      "bytes": 98531,
+      "sha256": "62cfd5d0966a0f54d0cd38741bbdeb3c24d7a906061dfe9cbcc43bb941c4377f",
+      "pgHead": 1
+    },
+    {
+      "at": "2026-11-30T14:56:59.437Z",
+      "event": "IndexedDB配额故障与应急草稿下载",
+      "id": "fa331970-4472-45e4-89eb-577f9f3311d0",
+      "passed": true
+    }
+  ]
+}

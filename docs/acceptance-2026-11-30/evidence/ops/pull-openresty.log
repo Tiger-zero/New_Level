@@ -1,0 +1,21 @@
+alpine: Pulling from openresty/openresty
+7b229517ed22: Pulling fs layer
+68be3e677fd8: Pulling fs layer
+3525b5c115ba: Pulling fs layer
+0555e481e543: Pulling fs layer
+0555e481e543: Waiting
+3525b5c115ba: Verifying Checksum
+3525b5c115ba: Download complete
+7b229517ed22: Verifying Checksum
+7b229517ed22: Download complete
+0555e481e543: Verifying Checksum
+0555e481e543: Download complete
+7b229517ed22: Pull complete
+68be3e677fd8: Verifying Checksum
+68be3e677fd8: Download complete
+68be3e677fd8: Pull complete
+3525b5c115ba: Pull complete
+0555e481e543: Pull complete
+Digest: sha256:67f5110f14e1f51038f0adc19505a01b6868588692d22e291ccb3dd1dfcbeb04
+Status: Downloaded newer image for openresty/openresty:alpine
+docker.io/openresty/openresty:alpine

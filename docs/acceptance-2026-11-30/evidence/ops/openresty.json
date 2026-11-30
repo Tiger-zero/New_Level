@@ -1,0 +1,22 @@
+{
+  "at": "2026-11-30T14:54:54.648Z",
+  "origin": "https://localhost:18933",
+  "tls": "local SAN certificate trusted using NODE_EXTRA_CA_CERTS; validation on",
+  "server": "openresty/1.31.9.1",
+  "version": "",
+  "health": 200,
+  "shell": 200,
+  "login": 200,
+  "cookies": {
+    "secure": true,
+    "httpOnly": true,
+    "sameSite": "strict"
+  },
+  "doc": {
+    "status": 200,
+    "title": "风管机组装手册（恢复验收）",
+    "version": 2
+  },
+  "asset": 200,
+  "invalidOrigin": 403
+}

@@ -1,0 +1,387 @@
+{
+  "baseline": "253a16e",
+  "suite": "块编辑实际入口",
+  "started": "2026-11-30T14:56:25.627Z",
+  "browser": "156.0.8078.79",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "source": {
+    "id": "d4df94c3-203d-46cd-8113-e4eb3c18eb72",
+    "version": 1,
+    "hash": "17fa192b02bc4f2a65daf373d2418e7c26f3ea83f0b9db906ae587193ab9e62c",
+    "han": 50000,
+    "headings": 100,
+    "images": 30
+  },
+  "copy": {
+    "id": "2c35e38f-62c0-434a-81b3-698c366ab0c1",
+    "hash": "2273c985ec1f77e3ddec32abbe8a4d8297f48fbb8c6732226eb5cff099fe2743",
+    "remappedBlockIds": 441,
+    "assetIds": [
+      "fd197eab-786e-4bd2-a374-2f4463553fba",
+      "acbf59b7-0ff3-4ade-8b5d-bf4e4396c674",
+      "c8f15e95-6fc7-4973-bc84-76ebba5bf0e7",
+      "413dbee3-ee0f-47cf-aae4-402f762b6649",
+      "2ffb7d53-aa64-44c6-9d2d-910322dcc9b6",
+      "621e55cb-07c2-4e27-beef-6c20eb0a2bb3",
+      "e036214a-19f9-4140-801a-769c1a6c565a",
+      "5b0427fe-476e-40e7-9619-16688364cb18",
+      "851786d1-ba49-4105-8049-97036a0c847b",
+      "4fed2776-a37b-4e18-9d4d-987420e160d7",
+      "eda22783-8773-4f2e-883c-a5942c4c94b1",
+      "c4fa4a73-6f55-44d1-b37a-624c5fae0c74",
+      "7f42efa0-6649-4479-bd24-3bae34ade4c2",
+      "d2734ae6-26a3-4ad3-af62-1f7fdcece4ef",
+      "c147d3a5-c7fc-4c60-b2af-8bcf5c675333",
+      "231dba5b-3745-40fb-a845-26da876e3bca",
+      "8cb9524c-b605-43ee-8055-fe33fc0812ae",
+      "f6853448-8328-4f6a-a578-4da3a6396a5d",
+      "bae0a9ac-7caf-4ae9-922d-58ad4d6b80a7",
+      "b406f838-f4dd-414f-bf73-d96e58006b8b",
+      "a1c6e339-a7a7-49be-8fc3-8cb25dbd490d",
+      "f0414b99-c6e6-4c7a-80c7-0c14c37fa516",
+      "08ad2365-c276-41d3-bf91-cecaab850d62",
+      "96e621b7-aa58-483a-ac83-e0a2e16bae11",
+      "47bddf81-5d4f-4f31-aa5b-398843129eb8",
+      "f7146eff-40b2-4e62-9c94-dd2d76c10606",
+      "49cc3b35-ec81-4cec-b5cd-b69cc230c887",
+      "d70b16ed-b602-4ff4-8272-6495057f07dd",
+      "2714fb16-a2f8-4894-8d87-ce75f99b7749",
+      "72911482-b7bd-4952-9a66-7d910f29dbd6"
+    ],
+    "fixture": "正文原样，块 UUID 重分配，附件与原手册共享"
+  },
+  "tests": [
+    {
+      "name": "加号菜单插入正文",
+      "observed": {
+        "label": "正文",
+        "type": "paragraph",
+        "id": "f81bc006-e43c-473b-b9c0-a2c61c3fa60f",
+        "level": null,
+        "text": "验收正文字符",
+        "version": 2
+      },
+      "status": "通过"
+    },
+    {
+      "name": "加号菜单插入一级标题",
+      "observed": {
+        "label": "一级标题",
+        "type": "heading",
+        "id": "c3bb8d76-6da8-407c-9030-9a2c8466877b",
+        "level": 1,
+        "text": "验收一级标题字符",
+        "version": 3
+      },
+      "status": "通过"
+    },
+    {
+      "name": "加号菜单插入二级标题",
+      "observed": {
+        "label": "二级标题",
+        "type": "heading",
+        "id": "14922a78-f6e8-4147-ad67-0db929dc77ac",
+        "level": 2,
+        "text": "验收二级标题字符",
+        "version": 4
+      },
+      "status": "通过"
+    },
+    {
+      "name": "加号菜单插入三级标题",
+      "observed": {
+        "label": "三级标题",
+        "type": "heading",
+        "id": "a4ff1f26-0d19-45f8-958b-756b4fe4fa74",
+        "level": 3,
+        "text": "验收三级标题字符",
+        "version": 5
+      },
+      "status": "通过"
+    },
+    {
+      "name": "加号菜单插入四级标题",
+      "observed": {
+        "label": "四级标题",
+        "type": "heading",
+        "id": "f73b30f3-a038-495a-a222-06c00e9aaeaa",
+        "level": 4,
+        "text": "验收四级标题字符",
+        "version": 6
+      },
+      "status": "通过"
+    },
+    {
+      "name": "加号菜单插入五级标题",
+      "observed": {
+        "label": "五级标题",
+        "type": "heading",
+        "id": "61e889bc-139f-492e-a35b-dfef9dd7d54d",
+        "level": 5,
+        "text": "验收五级标题字符",
+        "version": 7
+      },
+      "status": "通过"
+    },
+    {
+      "name": "加号菜单插入六级标题",
+      "observed": {
+        "label": "六级标题",
+        "type": "heading",
+        "id": "890c6eb0-8858-4bf1-8be6-d34695134663",
+        "level": 6,
+        "text": "验收六级标题字符",
+        "version": 8
+      },
+      "status": "通过"
+    },
+    {
+      "name": "加号菜单插入无序列表",
+      "observed": {
+        "label": "无序列表",
+        "type": "bulletList",
+        "id": "44ab698b-14c8-4c2e-888b-017d25aeea82",
+        "level": null,
+        "text": "验收无序列表字符",
+        "version": 9
+      },
+      "status": "通过"
+    },
+    {
+      "name": "加号菜单插入有序列表",
+      "observed": {
+        "label": "有序列表",
+        "type": "orderedList",
+        "id": "49168d72-cdb9-43f5-aec7-8ef1f280694c",
+        "level": null,
+        "text": "验收有序列表字符",
+        "version": 10
+      },
+      "status": "通过"
+    },
+    {
+      "name": "加号菜单插入待办列表",
+      "observed": {
+        "label": "待办列表",
+        "type": "taskList",
+        "id": "aa61e8e1-e72d-4673-a3c1-42412a4b4364",
+        "level": null,
+        "text": "验收待办列表字符",
+        "version": 11
+      },
+      "status": "通过"
+    },
+    {
+      "name": "加号菜单插入引用",
+      "observed": {
+        "label": "引用",
+        "type": "blockquote",
+        "id": "3200d875-db78-4daf-a847-dd60f62a1da9",
+        "level": null,
+        "text": "验收引用字符",
+        "version": 12
+      },
+      "status": "通过"
+    },
+    {
+      "name": "加号菜单插入代码块",
+      "observed": {
+        "label": "代码块",
+        "type": "codeBlock",
+        "id": "804977f6-03ad-43bf-8426-eae9936e44ef",
+        "level": null,
+        "text": "验收代码块字符",
+        "version": 13
+      },
+      "status": "通过"
+    },
+    {
+      "name": "待办复选框保存勾选状态",
+      "observed": {
+        "checked": true,
+        "version": 14
+      },
+      "status": "通过"
+    },
+    {
+      "name": "工具栏插入普通表格；单元格输入、增删行列",
+      "observed": {
+        "id": "d2fbaaa6-73d9-41bc-9909-93a4c86654dc",
+        "shapes": [
+          [
+            3,
+            3
+          ],
+          [
+            4,
+            3
+          ],
+          [
+            4,
+            4
+          ],
+          [
+            3,
+            4
+          ],
+          [
+            3,
+            3
+          ]
+        ],
+        "version": 15,
+        "cell": "表格末格验收"
+      },
+      "status": "通过"
+    },
+    {
+      "name": "工具栏插图；真实文件选择、上传与浏览器解码",
+      "observed": {
+        "src": "/api/assets/32dfeb29-3c7c-4708-99c2-be9560f02040",
+        "dimensions": [
+          640,
+          272
+        ],
+        "version": 16,
+        "sha256": "3f2be0bcb5208c658eed2708ec6e6a066e7d1875de44ff1d11fab92d6bd45372"
+      },
+      "status": "通过"
+    },
+    {
+      "name": "加号菜单插入附件；上传中断后刷新重试、下载逐字节比对",
+      "observed": {
+        "href": "/api/assets/8a1ace20-bf11-448c-b154-4d7bad3fa6f3",
+        "readable": true,
+        "sha256": "84cec68bfa2290a610181ff2e51674492373887e780683fa79c1841ac5672c11",
+        "version": 17
+      },
+      "status": "通过"
+    },
+    {
+      "name": "段首 / 键盘与搜索；方向键、回车、Esc，工具栏插入菜单",
+      "observed": {
+        "begin": "T\n正文",
+        "down": "H1\n一级标题",
+        "searchResults": [
+          "H1一级标题",
+          "H2二级标题",
+          "H3三级标题"
+        ],
+        "afterEnter": "H2",
+        "toolbar": "工具栏→插入→引用",
+        "version": 18
+      },
+      "status": "通过"
+    },
+    {
+      "name": "选区浮动工具栏；选中文字、加粗、斜体、新增链接",
+      "observed": {
+        "id": "af9c5c6f-d4ae-479b-849a-348fc0d0db06",
+        "selectedText": "浮动选",
+        "marks": [
+          {
+            "type": "link",
+            "attrs": {
+              "rel": "noopener noreferrer",
+              "href": "/p/d4df94c3-203d-46cd-8113-e4eb3c18eb72",
+              "class": null,
+              "title": null,
+              "target": null
+            }
+          },
+          {
+            "type": "bold"
+          },
+          {
+            "type": "italic"
+          }
+        ]
+      },
+      "status": "通过"
+    },
+    {
+      "name": "块菜单复制链接、创建副本、删除；移除再撤销恢复原 ID",
+      "observed": {
+        "original": "47138dfe-edc7-441c-9a67-162a86fb9d50",
+        "duplicate": "70a720ed-b67e-421a-84ee-793175560438",
+        "href": "http://127.0.0.1:18121/p/2c35e38f-62c0-434a-81b3-698c366ab0c1#b-47138dfe-edc7-441c-9a67-162a86fb9d50",
+        "version": 21
+      },
+      "status": "通过"
+    },
+    {
+      "name": "真实拖动；插入线几何、移动原 ID、撤销/重做",
+      "observed": {
+        "from": "2947fd6f-26cc-4541-a4de-6175097b5efb",
+        "to": "09c7f331-71d3-4812-b747-4f4bbc1aae2a",
+        "previousIndex": 2,
+        "newIndex": 3,
+        "targetRect": {
+          "x": 332,
+          "y": 380.5,
+          "width": 800,
+          "height": 29.59375
+        },
+        "lineRect": {
+          "x": 332,
+          "y": 410.09375,
+          "width": 800,
+          "height": 3
+        },
+        "errorPx": 0
+      },
+      "status": "通过"
+    },
+    {
+      "name": "系统剪贴板粘贴多行中文文本",
+      "observed": {
+        "version": 22,
+        "paragraphs": [
+          "纯文本起点第一行剪贴板",
+          "第二行剪贴板"
+        ]
+      },
+      "status": "通过"
+    },
+    {
+      "name": "系统剪贴板粘贴图像文件",
+      "observed": {
+        "before": 31,
+        "after": 32,
+        "newAsset": {
+          "id": "03dd3176-4897-4442-88ce-9f661f097164",
+          "alt": "image.png",
+          "src": "/api/assets/d08b2315-c146-4dcc-90d3-d956e1264bca",
+          "title": null,
+          "width": 640,
+          "height": 272,
+          "assetId": "d08b2315-c146-4dcc-90d3-d956e1264bca"
+        }
+      },
+      "status": "通过"
+    },
+    {
+      "name": "系统剪贴板 HTML 与文字；标题、粗体及已托管图片",
+      "status": "失败",
+      "error": "AssertionError [ERR_ASSERTION]: 已托管图片未随 HTML 粘贴进入正文；实际片段见 clipboard-html-server-fragments.json",
+      "screenshot": "failure-23.png"
+    },
+    {
+      "name": "系统剪贴板同时含 HTML、纯文字与本地图片文件",
+      "status": "失败",
+      "error": "AssertionError [ERR_ASSERTION]: 剪贴板发布 text/html+text/plain+image/png；保存后文本说明存在=false，图片 32 → 33，版本 25",
+      "screenshot": "failure-24.png"
+    }
+  ],
+  "finished": "2026-11-30T14:56:57.159Z",
+  "endState": {
+    "id": "2c35e38f-62c0-434a-81b3-698c366ab0c1",
+    "version": 25,
+    "docSha256": "87c78422297a549346738ecece7853cf080bdad35ec6d678ebd27bcf57bce185",
+    "renderedBlocks": 461,
+    "allIdsUnique": true
+  }
+}

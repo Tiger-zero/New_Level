@@ -1,0 +1,120 @@
+{
+  "copyId": "2c35e38f-62c0-434a-81b3-698c366ab0c1",
+  "source": {
+    "id": "d4df94c3-203d-46cd-8113-e4eb3c18eb72",
+    "version": 1,
+    "hash": "17fa192b02bc4f2a65daf373d2418e7c26f3ea83f0b9db906ae587193ab9e62c",
+    "han": 50000,
+    "headings": 100,
+    "images": 30
+  },
+  "events": [
+    {
+      "operation": "可见编辑区内鼠标跨两段和一张图选择→Ctrl+C→加号创建空段→Ctrl+V",
+      "clipboard": {
+        "types": [
+          "text/plain",
+          "text/html"
+        ],
+        "text": "图文粘贴左侧观察\n\n\n\n图文粘贴右侧观察",
+        "html": "<p data-id=\"13fec8c9-bbf3-418c-a2fa-073e9da737e3\" data-pm-slice=\"1 1 []\">图文粘贴左侧观察</p><img loading=\"lazy\" decoding=\"async\" data-id=\"52e113b6-87d3-447a-85d4-f7c463743505\" src=\"\" alt=\"图文原生联合复制.png\" width=\"640\" height=\"272\" data-asset-id=\"7ac0628c-b12c-444d-92f1-0d643caf33d4\"><p data-id=\"09df2999-a82f-4ff9-914c-d05577f035a9\">图文粘贴右侧观察</p>"
+      },
+      "selected": "图文粘贴左侧观察\n\n图文粘贴右侧观察",
+      "originalIds": [
+        "13fec8c9-bbf3-418c-a2fa-073e9da737e3",
+        "52e113b6-87d3-447a-85d4-f7c463743505",
+        "09df2999-a82f-4ff9-914c-d05577f035a9"
+      ],
+      "sourceSrc": "/api/assets/7ac0628c-b12c-444d-92f1-0d643caf33d4",
+      "photoCountBefore": 1,
+      "photoCountAfter": 2,
+      "contentAfter": [
+        {
+          "tag": "P",
+          "id": "13fec8c9-bbf3-418c-a2fa-073e9da737e3",
+          "text": "图文粘贴左侧观察",
+          "src": null
+        },
+        {
+          "tag": "IMG",
+          "id": "52e113b6-87d3-447a-85d4-f7c463743505",
+          "text": "",
+          "src": "/api/assets/7ac0628c-b12c-444d-92f1-0d643caf33d4"
+        },
+        {
+          "tag": "P",
+          "id": "09df2999-a82f-4ff9-914c-d05577f035a9",
+          "text": "图文粘贴右侧观察",
+          "src": null
+        },
+        {
+          "tag": "P",
+          "id": "cf67fa41-b9c3-40cf-ae15-9a3a5135a73e",
+          "text": "图文粘贴左侧观察",
+          "src": null
+        },
+        {
+          "tag": "IMG",
+          "id": "71cc1ab5-46b3-4e86-ae69-25edc4f2a4a1",
+          "text": "",
+          "src": "/api/assets/7ac0628c-b12c-444d-92f1-0d643caf33d4"
+        },
+        {
+          "tag": "P",
+          "id": "5fed6932-b19a-43e8-b9bf-2435e03095af",
+          "text": "图文粘贴右侧观察",
+          "src": null
+        }
+      ],
+      "passed": true
+    },
+    {
+      "operation": "创建副本后随即删除副本，立即用工具栏撤销；连续三次",
+      "samples": [
+        {
+          "ids": [
+            "e4d3be85-49fd-42d2-b30a-bc2a4abac748",
+            "acde1a31-d513-46aa-80b8-11bcc9486408"
+          ],
+          "afterUndo": [
+            {
+              "tag": "P",
+              "id": "e4d3be85-49fd-42d2-b30a-bc2a4abac748",
+              "text": "快速撤销原文1",
+              "src": null
+            }
+          ]
+        },
+        {
+          "ids": [
+            "d564e390-f12d-498c-bb8f-348ad00e27bd",
+            "0110b6b5-1de7-4f7b-af55-ca2d834f856d"
+          ],
+          "afterUndo": [
+            {
+              "tag": "P",
+              "id": "d564e390-f12d-498c-bb8f-348ad00e27bd",
+              "text": "快速撤销原文2",
+              "src": null
+            }
+          ]
+        },
+        {
+          "ids": [
+            "98b617f2-7b2b-4649-8598-51047f46606f",
+            "e2050464-ef66-4bbb-997b-0a8390caaab9"
+          ],
+          "afterUndo": [
+            {
+              "tag": "P",
+              "id": "98b617f2-7b2b-4649-8598-51047f46606f",
+              "text": "快速撤销原文3",
+              "src": null
+            }
+          ]
+        }
+      ],
+      "allRestoreDeletedDuplicate": false
+    }
+  ]
+}

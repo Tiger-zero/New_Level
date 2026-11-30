@@ -1,0 +1,54 @@
+{
+  "services": [
+    {
+      "Service": "app",
+      "Health": "healthy",
+      "State": "running",
+      "Publishers": [
+        {
+          "URL": "",
+          "TargetPort": 5432,
+          "PublishedPort": 0,
+          "Protocol": "tcp"
+        },
+        {
+          "URL": "127.0.0.1",
+          "TargetPort": 8080,
+          "PublishedPort": 18931,
+          "Protocol": "tcp"
+        }
+      ]
+    },
+    {
+      "Service": "postgres",
+      "Health": "healthy",
+      "State": "running",
+      "Publishers": [
+        {
+          "URL": "",
+          "TargetPort": 5432,
+          "PublishedPort": 0,
+          "Protocol": "tcp"
+        }
+      ]
+    }
+  ],
+  "volumes": [
+    "nlaudit-ops-6f8e4831-src_assets",
+    "nlaudit-ops-6f8e4831-src_backups",
+    "nlaudit-ops-6f8e4831-src_db-auth",
+    "nlaudit-ops-6f8e4831-src_pgdata"
+  ],
+  "tables": {
+    "users": 0,
+    "pages": 0,
+    "page_versions": 0,
+    "assets": 0,
+    "version_assets": 0,
+    "blocks": 0,
+    "schema_migrations": 2
+  },
+  "pg": "PostgreSQL 15.20 (Debian 15.20-1.pgdg12+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit",
+  "locale": "C.utf8",
+  "dbRole": "longdoc superuser=false"
+}

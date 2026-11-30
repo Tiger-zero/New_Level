@@ -1,0 +1,114 @@
+{
+  "version": "PostgreSQL 15.20 (Debian 15.20-1.pgdg12+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit",
+  "locale": "C.utf8",
+  "migrations": [
+    "001_core.sql",
+    "002_sessions.sql"
+  ],
+  "types": {
+    "pages.head_version": "integer",
+    "page_versions.doc": "jsonb",
+    "page_versions.schema_version": "integer"
+  },
+  "indexes": [
+    "CREATE INDEX blocks_page ON public.blocks USING btree (page_id, ordinal)",
+    "CREATE UNIQUE INDEX blocks_pkey ON public.blocks USING btree (id)",
+    "CREATE INDEX blocks_search ON public.blocks USING gin (lower(body) gin_trgm_ops)",
+    "CREATE UNIQUE INDEX page_versions_page_id_request_key_key ON public.page_versions USING btree (page_id, request_key)",
+    "CREATE UNIQUE INDEX page_versions_pkey ON public.page_versions USING btree (page_id, version)",
+    "CREATE UNIQUE INDEX pages_pkey ON public.pages USING btree (id)",
+    "CREATE INDEX pages_search ON public.pages USING gin (lower(title) gin_trgm_ops) WHERE (deleted_at IS NULL)",
+    "CREATE INDEX pages_tree ON public.pages USING btree (owner_id, parent_id, \"position\", id)",
+    "CREATE INDEX version_assets_asset ON public.version_assets USING btree (asset_id)",
+    "CREATE UNIQUE INDEX version_assets_pkey ON public.version_assets USING btree (page_id, version, asset_id)"
+  ],
+  "constraints": [
+    "CHECK ((head_version > 0))",
+    "CHECK (((deleted_at IS NULL) = (delete_batch IS NULL)))",
+    "PRIMARY KEY (id)",
+    "FOREIGN KEY (owner_id) REFERENCES users(id)",
+    "FOREIGN KEY (parent_id) REFERENCES pages(id)",
+    "FOREIGN KEY (id, head_version) REFERENCES page_versions(page_id, version) DEFERRABLE INITIALLY DEFERRED"
+  ],
+  "asset": {
+    "id": "8e8d4c66-88bb-450f-87e2-d2a476c2c4dc",
+    "sha256": "25ae717b62d440766c6d44dc303f592290f5f873dab1e1a7fcf09dd34265cd9b",
+    "size": 81,
+    "name": "装配检查.txt",
+    "mime": "text/plain"
+  },
+  "diskDigest": "25ae717b62d440766c6d44dc303f592290f5f873dab1e1a7fcf09dd34265cd9b  /data/assets/25/ae717b62d440766c6d44dc303f592290f5f873dab1e1a7fcf09dd34265cd9b",
+  "initial": {
+    "pageId": "a52ba631-c2df-4b58-9842-906fc6ba04a7",
+    "headVersion": 1,
+    "versions": [
+      {
+        "version": 1,
+        "key": null,
+        "created": "2026-11-30T14:53:13.836473+00:00",
+        "schema": 1,
+        "doc": {
+          "type": "doc",
+          "content": [
+            {
+              "type": "heading",
+              "attrs": {
+                "id": "e60fd384-2a3a-4c4c-bf89-897823a3b27b",
+                "level": 2
+              },
+              "content": [
+                {
+                  "text": "电控盒安装",
+                  "type": "text"
+                }
+              ]
+            },
+            {
+              "type": "attachment",
+              "attrs": {
+                "id": "a3c51d99-9927-4b30-82b6-db1d050fa7e6",
+                "name": "装配检查.txt",
+                "assetId": "8e8d4c66-88bb-450f-87e2-d2a476c2c4dc"
+              }
+            },
+            {
+              "type": "paragraph",
+              "attrs": {
+                "id": "cb766dab-25a4-49db-a7b0-aad7f8bab74e"
+              },
+              "content": [
+                {
+                  "text": "存储验收原文。",
+                  "type": "text"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "index": [
+      {
+        "id": "e60fd384-2a3a-4c4c-bf89-897823a3b27b",
+        "type": "heading",
+        "text": "电控盒安装"
+      },
+      {
+        "id": "a3c51d99-9927-4b30-82b6-db1d050fa7e6",
+        "type": "attachment",
+        "text": "装配检查.txt"
+      },
+      {
+        "id": "cb766dab-25a4-49db-a7b0-aad7f8bab74e",
+        "type": "paragraph",
+        "text": "存储验收原文。"
+      }
+    ],
+    "references": [
+      [
+        1,
+        "8e8d4c66-88bb-450f-87e2-d2a476c2c4dc"
+      ]
+    ]
+  }
+}

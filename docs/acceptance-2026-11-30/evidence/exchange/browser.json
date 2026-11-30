@@ -1,0 +1,246 @@
+{
+  "run": "718248",
+  "baseURL": "http://127.0.0.1:18122",
+  "ref": "253a16e",
+  "createdAt": "2026-11-30T14:52:22.267Z",
+  "pages": [
+    {
+      "title": "验收交换-718248-风管机组装手册（合成）",
+      "id": "07830377-832d-4038-819b-0fc6f01951e0"
+    },
+    {
+      "title": "验收交换-718248-包外目标",
+      "id": "db952453-0cff-4717-9965-0cf646ae2f77"
+    },
+    {
+      "title": "验收交换-718248-格式与链接",
+      "id": "37049f41-013b-493a-9bf8-9aeb282e66ea"
+    },
+    {
+      "id": "33105926-bf37-40b1-8eb3-f65429da8c2b",
+      "title": "验收交换-718248-图文重导.zip"
+    },
+    {
+      "id": "13d356fc-d10f-41a7-a157-557a0a6b3178",
+      "title": "验收交换-718248-正文重导.md"
+    },
+    {
+      "id": "569ce1e4-d177-423a-962c-276effae3362",
+      "title": "验收交换-718248-缺文件与扩展块.md"
+    }
+  ],
+  "checks": [
+    {
+      "name": "50k 手册实际 UI 导出",
+      "status": "PASS",
+      "details": {
+        "page": "07830377-832d-4038-819b-0fc6f01951e0",
+        "han": 50000,
+        "headings": 100,
+        "images": 30,
+        "sha256": "e156824f1d8184c45c8453a3772c379262657e7f60fe461be83525b2421fdfa9",
+        "bytes": 745862
+      }
+    },
+    {
+      "name": "ZIP 归档结构及字节校验",
+      "status": "PASS",
+      "details": {
+        "files": [
+          "document.json",
+          "assets/cc02aa2d-cffe-453f-94fa-88b1ae3c91dc.png",
+          "assets/d776c0dc-32e3-4ee7-b63b-e35ad09de25f.bin",
+          "document.md",
+          "index.html",
+          "manifest.json"
+        ],
+        "mime": [
+          "image/png",
+          "text/plain"
+        ],
+        "external": [
+          "/p/db952453-0cff-4717-9965-0cf646ae2f77"
+        ],
+        "warnings": [
+          "Markdown 未保留格式：underline",
+          "复杂表格单元格在 Markdown 中已展平。",
+          "包外页面链接需要访问原服务器。"
+        ]
+      }
+    },
+    {
+      "name": "取消预览不创建页",
+      "status": "PASS",
+      "details": {
+        "before": 8,
+        "preview": "新文档标题\n\n11 个顶层块 · 0 个包内附件\n\n电控盒安装 回到章节 / 表内定位 / 跨页 下划线、加粗 引用原句\n文中有未找到目标的块定位链接。\n确认导入\n取消"
+      }
+    },
+    {
+      "name": "ZIP 重新导入、ID、包内外链接与附件",
+      "status": "PASS",
+      "details": {
+        "id": "33105926-bf37-40b1-8eb3-f65429da8c2b",
+        "preview": "新文档标题\n\n11 个顶层块 · 2 个包内附件\n\n电控盒安装 回到章节 / 表内定位 / 跨页 下划线、加粗 引用原句\nMarkdown 未保留格式：underline\n复杂表格单元格在 Markdown 中已展平。\n包外页面链接需要访问原服务器。\n确认导入\n取消",
+        "byteVerified": [
+          "装配图.png",
+          "工艺记录.txt"
+        ]
+      }
+    },
+    {
+      "name": "普通 MD 常用块/语言/待办/有序起始/同库附件",
+      "status": "PASS",
+      "details": {
+        "preview": "新文档标题\n\n11 个顶层块 · 0 个包内附件\n\n电控盒安装 回到章节 / 表内定位 / 跨页 下划线、加粗 引用原句\n文中有未找到目标的块定位链接。\n确认导入\n取消"
+      }
+    },
+    {
+      "name": "普通 Markdown 的嵌套块书签再次定位",
+      "status": "FAIL",
+      "details": {
+        "original": "9b0e30e9-99ed-42d5-a28c-4c501015298b",
+        "href": "#b-9b0e30e9-99ed-42d5-a28c-4c501015298b",
+        "preview": "新文档标题\n\n11 个顶层块 · 0 个包内附件\n\n电控盒安装 回到章节 / 表内定位 / 跨页 下划线、加粗 引用原句\n文中有未找到目标的块定位链接。\n确认导入\n取消"
+      }
+    },
+    {
+      "name": "Markdown 下划线/多段表格降级提示",
+      "status": "PASS",
+      "details": {
+        "warnings": [
+          "Markdown 未保留格式：underline",
+          "复杂表格单元格在 Markdown 中已展平。",
+          "包外页面链接需要访问原服务器。"
+        ]
+      }
+    },
+    {
+      "name": "外部 Markdown 资源/扩展预览",
+      "status": "PASS",
+      "details": {
+        "preview": "新文档标题\n\n4 个顶层块 · 0 个包内附件\n\n安装章 本地图 下载附件 章节\n非本库图片或嵌套行内图片已转为文字或链接。导入本应用的图文 ZIP 可保留附件。\n相对或不支持的链接保留了标签文字，未导入目标。\n原始 HTML 标签已忽略。\n确认导入\n取消",
+        "result": {
+          "type": "doc",
+          "content": [
+            {
+              "type": "heading",
+              "attrs": {
+                "id": "b1aadee1-429c-4c93-af65-83bdc09607e2",
+                "level": 2
+              },
+              "content": [
+                {
+                  "text": "安装章",
+                  "type": "text"
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "attrs": {
+                "id": "3b586828-1e10-47c9-a38d-c67356389027"
+              },
+              "content": [
+                {
+                  "text": "本地图",
+                  "type": "text"
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "attrs": {
+                "id": "2e8df63c-3cfc-4b71-b5fa-a5cab70c20cf"
+              },
+              "content": [
+                {
+                  "text": "下载附件",
+                  "type": "text"
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "attrs": {
+                "id": "e15876d3-a312-4bfd-9d53-906d73c6505e"
+              },
+              "content": [
+                {
+                  "text": "章节",
+                  "type": "text"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "合法 Markdown 加粗行内代码导入",
+      "status": "FAIL",
+      "details": {
+        "status": 400,
+        "message": "行内代码不能同时使用其他格式",
+        "preview": "新文档标题\n\n2 个顶层块 · 0 个包内附件\n\n常用语法 M3\n确认导入\n取消"
+      }
+    },
+    {
+      "name": "缺资产 ZIP 在确认之前拦截",
+      "status": "PASS",
+      "details": {
+        "error": "附件路径、格式或清单无效。"
+      }
+    }
+  ],
+  "browser": "156.0.8078.79",
+  "mdRoundtrip": {
+    "nodes": [
+      "heading",
+      "paragraph",
+      "paragraph",
+      "blockquote",
+      "codeBlock",
+      "orderedList",
+      "bulletList",
+      "taskList",
+      "image",
+      "attachment",
+      "table"
+    ],
+    "topAnchor": "#b-064370f5-78ff-44bf-934f-d424e1ee9054",
+    "nestedAnchor": "#b-9b0e30e9-99ed-42d5-a28c-4c501015298b",
+    "allIds": [
+      "064370f5-78ff-44bf-934f-d424e1ee9054",
+      "3e11dd90-3e49-48d0-b8b9-b8951074b761",
+      "a58bc7e2-ebb8-46ff-8975-e72289db73f4",
+      "4a8792ef-d839-41cc-9c17-6be05e5a148d",
+      "76e380a4-7bc4-42d3-8886-a52ea894ef70",
+      "1ed55f57-5362-49ec-9bd8-fb0c4207925f",
+      "ac989c2f-bd5c-4711-af2f-712191ada002",
+      "ab622ae3-3826-4816-821f-44a00a0eb79c",
+      "d5ab1225-1ea2-46ac-b737-48bc7bc14cb4",
+      "bb2a6ec3-2543-419e-af82-5485833c7f1e",
+      "187ec84c-7d02-4a9a-b20a-21b8c4320b70",
+      "b8a37ef7-2ff1-466b-ab29-87b35acfb99d",
+      "075767cf-b104-4868-8aaa-2e799e049ba4",
+      "544a3815-68d1-4f8e-a00f-595e86473d6c",
+      "448de105-2f1f-49d8-91aa-18f3bda1f264",
+      "08eea46b-bc04-4385-8188-93b934f2e979",
+      "3b6741ab-bbfe-47aa-910f-183239367bc7",
+      "7b8d8499-fac8-4c0e-b985-3ac49845399e",
+      "51235289-6515-4736-9343-231e2f8bc07b",
+      "121375e1-8b2e-4a0a-b052-2a0732532044",
+      "f30c8ed8-ea83-4788-af55-665ea61ec59a",
+      "7ac28863-337a-443a-8bd5-e426c9d1a184",
+      "098f9f81-2c3c-4d07-9bbe-e6a4f0158893",
+      "99cf7a31-d082-4f1b-b241-f097200c7540",
+      "c61bac2a-25ed-40d0-b884-d3b557c425b0",
+      "c8860a46-925f-4cb7-8217-a9443d6eb449",
+      "2d99cfd1-136d-4572-869f-118749f5eeb8",
+      "cd970c22-de2a-48e2-a89c-010bce6467b5"
+    ],
+    "preview": "新文档标题\n\n11 个顶层块 · 0 个包内附件\n\n电控盒安装 回到章节 / 表内定位 / 跨页 下划线、加粗 引用原句\n文中有未找到目标的块定位链接。\n确认导入\n取消"
+  },
+  "finishedAt": "2026-11-30T14:52:28.548Z"
+}

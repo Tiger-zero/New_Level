@@ -1,0 +1,1657 @@
+{
+  "environment": {
+    "start": "2026-11-30T14:56:06.445Z",
+    "commit": "253a16e34e3e813d1f397fcc86cb8577185c245b",
+    "browser": "156.0.8078.79",
+    "origin": "http://127.0.0.1:18121",
+    "main": "d4df94c3-203d-46cd-8113-e4eb3c18eb72",
+    "sourceVersion": 6,
+    "desktop": {
+      "width": 1440,
+      "height": 900
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844,
+      "touch": true,
+      "isMobile": true
+    },
+    "unit": "CSS px，原点为 viewport 左上角",
+    "copy": {
+      "id": "d86d48bb-5326-4096-b36f-7601a7ba4fb2",
+      "title": "布局验收副本 · 风管机组装手册 · 超长页面名称用于检查左侧树的省略显示以及手机页面正文换行与横向滚动边界",
+      "addedTableId": "2d89a58e-9175-4aeb-bc16-1a769371920a",
+      "columns": 20,
+      "colWidth": 130,
+      "baseline": 1
+    },
+    "mainVersionAfter": 6,
+    "copyVersionAfter": 2,
+    "end": "2026-11-30T14:56:14.544Z"
+  },
+  "records": [
+    {
+      "name": "桌面默认三栏、页面名、阅读区宽度和边距",
+      "status": "通过",
+      "evidence": {
+        "geometry": {
+          "left": {
+            "x": 0,
+            "y": 0,
+            "width": 244,
+            "height": 900
+          },
+          "main": {
+            "x": 244,
+            "y": 0,
+            "width": 1196,
+            "height": 900
+          },
+          "prose": {
+            "x": 332,
+            "y": 211.6,
+            "width": 800,
+            "height": 44188.8
+          },
+          "outline": {
+            "x": 1220,
+            "y": 150.6,
+            "width": 208,
+            "height": 800
+          },
+          "top": {
+            "x": 244,
+            "y": 0,
+            "width": 1196,
+            "height": 51
+          },
+          "heading": {
+            "x": 332,
+            "y": 93,
+            "width": 800,
+            "height": 47.6
+          },
+          "editor": {
+            "x": 332,
+            "y": 211.6,
+            "width": 800,
+            "height": 44188.8
+          },
+          "scroller": {
+            "x": 244,
+            "y": 51,
+            "width": 1196,
+            "height": 849
+          },
+          "viewport": {
+            "width": 1440,
+            "height": 900,
+            "documentWidth": 1440
+          }
+        },
+        "title": "风管机组装手册",
+        "separations": {
+          "leftToText": 88,
+          "textToOutline": 88
+        }
+      },
+      "images": [
+        "01-desktop.png"
+      ]
+    },
+    {
+      "name": "顶栏面包屑、保存状态、历史与更多",
+      "status": "通过",
+      "evidence": {
+        "crumb": "工作区\n/\n装配技术资料 /\n风管机组装手册",
+        "saved": "已保存到服务器",
+        "top": {
+          "x": 244,
+          "y": 0,
+          "width": 1196,
+          "height": 51
+        },
+        "more": {
+          "x": 1392,
+          "y": 10,
+          "width": 30,
+          "height": 30
+        },
+        "history": {
+          "x": 1326,
+          "y": 10,
+          "width": 30,
+          "height": 30
+        },
+        "versions": 6,
+        "actions": [
+          "新建页面",
+          "重命名",
+          "导入与导出",
+          "宽版正文",
+          "工作区设置"
+        ]
+      },
+      "images": []
+    },
+    {
+      "name": "宽版正文、居中与恢复默认宽度",
+      "status": "通过",
+      "evidence": {
+        "default": {
+          "left": {
+            "x": 0,
+            "y": 0,
+            "width": 244,
+            "height": 900
+          },
+          "main": {
+            "x": 244,
+            "y": 0,
+            "width": 1356,
+            "height": 900
+          },
+          "prose": {
+            "x": 412,
+            "y": 215.3,
+            "width": 800,
+            "height": 44188.8
+          },
+          "outline": {
+            "x": 1380,
+            "y": 154.3,
+            "width": 208,
+            "height": 800
+          },
+          "top": {
+            "x": 244,
+            "y": 0,
+            "width": 1356,
+            "height": 51
+          },
+          "heading": {
+            "x": 412,
+            "y": 93,
+            "width": 800,
+            "height": 51.3
+          },
+          "editor": {
+            "x": 412,
+            "y": 215.3,
+            "width": 800,
+            "height": 44188.8
+          },
+          "scroller": {
+            "x": 244,
+            "y": 51,
+            "width": 1356,
+            "height": 849
+          },
+          "viewport": {
+            "width": 1600,
+            "height": 900,
+            "documentWidth": 1600
+          }
+        },
+        "wide": {
+          "left": {
+            "x": 0,
+            "y": 0,
+            "width": 244,
+            "height": 900
+          },
+          "main": {
+            "x": 244,
+            "y": 0,
+            "width": 1356,
+            "height": 900
+          },
+          "prose": {
+            "x": 324,
+            "y": 215.3,
+            "width": 976,
+            "height": 42531.5
+          },
+          "outline": {
+            "x": 1380,
+            "y": 154.3,
+            "width": 208,
+            "height": 800
+          },
+          "top": {
+            "x": 244,
+            "y": 0,
+            "width": 1356,
+            "height": 51
+          },
+          "heading": {
+            "x": 324,
+            "y": 93,
+            "width": 976,
+            "height": 51.3
+          },
+          "editor": {
+            "x": 324,
+            "y": 215.3,
+            "width": 976,
+            "height": 42531.5
+          },
+          "scroller": {
+            "x": 244,
+            "y": 51,
+            "width": 1356,
+            "height": 849
+          },
+          "viewport": {
+            "width": 1600,
+            "height": 900,
+            "documentWidth": 1600
+          }
+        },
+        "restored": {
+          "left": {
+            "x": 0,
+            "y": 0,
+            "width": 244,
+            "height": 900
+          },
+          "main": {
+            "x": 244,
+            "y": 0,
+            "width": 1356,
+            "height": 900
+          },
+          "prose": {
+            "x": 412,
+            "y": 215.3,
+            "width": 800,
+            "height": 44188.8
+          },
+          "outline": {
+            "x": 1380,
+            "y": 154.3,
+            "width": 208,
+            "height": 800
+          },
+          "top": {
+            "x": 244,
+            "y": 0,
+            "width": 1356,
+            "height": 51
+          },
+          "heading": {
+            "x": 412,
+            "y": 93,
+            "width": 800,
+            "height": 51.3
+          },
+          "editor": {
+            "x": 412,
+            "y": 215.3,
+            "width": 800,
+            "height": 44188.8
+          },
+          "scroller": {
+            "x": 244,
+            "y": 51,
+            "width": 1356,
+            "height": 849
+          },
+          "viewport": {
+            "width": 1600,
+            "height": 900,
+            "documentWidth": 1600
+          }
+        }
+      },
+      "images": [
+        "02-wide.png"
+      ]
+    },
+    {
+      "name": "左树顶底入口、当前页与悬停行内入口",
+      "status": "通过",
+      "evidence": {
+        "controls": {
+          "搜索工作区": {
+            "x": 14,
+            "y": 69,
+            "width": 215,
+            "height": 34
+          },
+          "新建页面": {
+            "x": 14,
+            "y": 110,
+            "width": 215,
+            "height": 34
+          },
+          "设置": {
+            "x": 13,
+            "y": 857,
+            "width": 217,
+            "height": 33
+          },
+          "回收站": {
+            "x": 13,
+            "y": 824,
+            "width": 217,
+            "height": 33
+          }
+        },
+        "active": "风管机组装手册",
+        "activeBg": "rgb(227, 233, 223)",
+        "before": false,
+        "hover": true,
+        "add": {
+          "x": 184,
+          "y": 302.5,
+          "width": 23,
+          "height": 23
+        },
+        "menu": [
+          "重命名",
+          "移动到…",
+          "上移",
+          "下移",
+          "移到回收站"
+        ]
+      },
+      "images": [
+        "03-tree-actions.png"
+      ]
+    },
+    {
+      "name": "左树展开状态及最近文档",
+      "status": "通过",
+      "evidence": {
+        "recent": [
+          "风管机组装手册"
+        ],
+        "stillCollapsed": true,
+        "current": "风管机组装手册"
+      },
+      "images": []
+    },
+    {
+      "name": "大纲源与层级缩进",
+      "status": "通过",
+      "evidence": {
+        "total": 100,
+        "level2": {
+          "id": "c30828f2-0fa4-4b16-a991-a867d04ee4fa",
+          "text": "电控盒安装",
+          "indent": 9
+        },
+        "level3": {
+          "id": "1507a6a0-9d68-4678-a945-d88a3c9a234e",
+          "text": "接线记录",
+          "indent": 18
+        },
+        "inDocOrder": true
+      },
+      "images": []
+    },
+    {
+      "name": "大纲点击定位、正文滚动后更新当前章节",
+      "status": "通过",
+      "evidence": {
+        "clicked": {
+          "target": "1507a6a0-9d68-4678-a945-d88a3c9a234e",
+          "hash": "#b-1507a6a0-9d68-4678-a945-d88a3c9a234e",
+          "at": {
+            "x": 332,
+            "y": 87.2,
+            "width": 800,
+            "height": 27.7
+          },
+          "current": "1507a6a0-9d68-4678-a945-d88a3c9a234e"
+        },
+        "scroll": {
+          "target": "fbc381e5-319d-482f-a65a-4b3783b51da6",
+          "current": "fbc381e5-319d-482f-a65a-4b3783b51da6",
+          "at": {
+            "x": 332,
+            "y": 87.5,
+            "width": 800,
+            "height": 27.7
+          }
+        }
+      },
+      "images": [
+        "04-scroll-current.png"
+      ]
+    },
+    {
+      "name": "折叠后搜索子标题、展开祖先并跳转",
+      "status": "通过",
+      "evidence": {
+        "fold": {
+          "source": "c30828f2-0fa4-4b16-a991-a867d04ee4fa",
+          "sub": "1507a6a0-9d68-4678-a945-d88a3c9a234e",
+          "hidden": true
+        },
+        "query": "接线记录",
+        "result": "风管机组装手册\n接线记录",
+        "after": {
+          "hash": "#b-1507a6a0-9d68-4678-a945-d88a3c9a234e",
+          "at": {
+            "x": 332,
+            "y": 87.2,
+            "width": 800,
+            "height": 27.7
+          },
+          "visible": true
+        }
+      },
+      "images": [
+        "05-search-expanded.png"
+      ]
+    },
+    {
+      "name": "桌面/手机断点和侧栏、中栏宽度",
+      "status": "通过",
+      "evidence": {
+        "byWidth": {
+          "390": {
+            "left": null,
+            "main": {
+              "x": 0,
+              "y": 0,
+              "width": 390,
+              "height": 900
+            },
+            "prose": {
+              "x": 18,
+              "y": -13915.2,
+              "width": 354,
+              "height": 81414
+            },
+            "outline": null,
+            "top": {
+              "x": 0,
+              "y": 0,
+              "width": 390,
+              "height": 45
+            },
+            "heading": {
+              "x": 18,
+              "y": -14009,
+              "width": 354,
+              "height": 33.8
+            },
+            "editor": {
+              "x": 18,
+              "y": -13915.2,
+              "width": 354,
+              "height": 81414
+            },
+            "scroller": {
+              "x": 0,
+              "y": 45,
+              "width": 390,
+              "height": 855
+            },
+            "viewport": {
+              "width": 390,
+              "height": 900,
+              "documentWidth": 390
+            }
+          },
+          "760": {
+            "left": null,
+            "main": {
+              "x": 0,
+              "y": 0,
+              "width": 760,
+              "height": 900
+            },
+            "prose": {
+              "x": 18,
+              "y": -9990.2,
+              "width": 724,
+              "height": 47659.3
+            },
+            "outline": null,
+            "top": {
+              "x": 0,
+              "y": 0,
+              "width": 760,
+              "height": 45
+            },
+            "heading": {
+              "x": 18,
+              "y": -10084,
+              "width": 724,
+              "height": 33.8
+            },
+            "editor": {
+              "x": 18,
+              "y": -9990.2,
+              "width": 724,
+              "height": 47659.3
+            },
+            "scroller": {
+              "x": 0,
+              "y": 45,
+              "width": 760,
+              "height": 855
+            },
+            "viewport": {
+              "width": 760,
+              "height": 900,
+              "documentWidth": 760
+            }
+          },
+          "761": {
+            "left": {
+              "x": 0,
+              "y": 0,
+              "width": 206,
+              "height": 900
+            },
+            "main": {
+              "x": 206,
+              "y": 0,
+              "width": 555,
+              "height": 900
+            },
+            "prose": {
+              "x": 250,
+              "y": -9929.2,
+              "width": 307,
+              "height": 98930.5
+            },
+            "outline": {
+              "x": 581,
+              "y": 67,
+              "width": 168,
+              "height": 800
+            },
+            "top": {
+              "x": 206,
+              "y": 0,
+              "width": 555,
+              "height": 51
+            },
+            "heading": {
+              "x": 250,
+              "y": -10063,
+              "width": 307,
+              "height": 33.8
+            },
+            "editor": {
+              "x": 250,
+              "y": -9929.2,
+              "width": 307,
+              "height": 98930.5
+            },
+            "scroller": {
+              "x": 206,
+              "y": 51,
+              "width": 555,
+              "height": 849
+            },
+            "viewport": {
+              "width": 761,
+              "height": 900,
+              "documentWidth": 761
+            }
+          },
+          "1000": {
+            "left": {
+              "x": 0,
+              "y": 0,
+              "width": 206,
+              "height": 900
+            },
+            "main": {
+              "x": 206,
+              "y": 0,
+              "width": 794,
+              "height": 900
+            },
+            "prose": {
+              "x": 250,
+              "y": -7135.2,
+              "width": 546,
+              "height": 64096.3
+            },
+            "outline": {
+              "x": 820,
+              "y": 67,
+              "width": 168,
+              "height": 800
+            },
+            "top": {
+              "x": 206,
+              "y": 0,
+              "width": 794,
+              "height": 51
+            },
+            "heading": {
+              "x": 250,
+              "y": -7240,
+              "width": 546,
+              "height": 33.8
+            },
+            "editor": {
+              "x": 250,
+              "y": -7135.2,
+              "width": 546,
+              "height": 64096.3
+            },
+            "scroller": {
+              "x": 206,
+              "y": 51,
+              "width": 794,
+              "height": 849
+            },
+            "viewport": {
+              "width": 1000,
+              "height": 900,
+              "documentWidth": 1000
+            }
+          },
+          "1001": {
+            "left": {
+              "x": 0,
+              "y": 0,
+              "width": 244,
+              "height": 900
+            },
+            "main": {
+              "x": 244,
+              "y": 0,
+              "width": 757,
+              "height": 900
+            },
+            "prose": {
+              "x": 294,
+              "y": -7135.2,
+              "width": 436.9,
+              "height": 74599.9
+            },
+            "outline": {
+              "x": 781,
+              "y": 67,
+              "width": 208,
+              "height": 800
+            },
+            "top": {
+              "x": 244,
+              "y": 0,
+              "width": 757,
+              "height": 51
+            },
+            "heading": {
+              "x": 294,
+              "y": -7240,
+              "width": 436.9,
+              "height": 33.8
+            },
+            "editor": {
+              "x": 294,
+              "y": -7135.2,
+              "width": 436.9,
+              "height": 74599.9
+            },
+            "scroller": {
+              "x": 244,
+              "y": 51,
+              "width": 757,
+              "height": 849
+            },
+            "viewport": {
+              "width": 1001,
+              "height": 900,
+              "documentWidth": 1001
+            }
+          },
+          "1280": {
+            "left": {
+              "x": 0,
+              "y": 0,
+              "width": 244,
+              "height": 900
+            },
+            "main": {
+              "x": 244,
+              "y": 0,
+              "width": 1036,
+              "height": 900
+            },
+            "prose": {
+              "x": 308,
+              "y": -6940.7,
+              "width": 688,
+              "height": 55970.1
+            },
+            "outline": {
+              "x": 1060,
+              "y": 67,
+              "width": 208,
+              "height": 800
+            },
+            "top": {
+              "x": 244,
+              "y": 0,
+              "width": 1036,
+              "height": 51
+            },
+            "heading": {
+              "x": 308,
+              "y": -7054,
+              "width": 688,
+              "height": 42.3
+            },
+            "editor": {
+              "x": 308,
+              "y": -6940.7,
+              "width": 688,
+              "height": 55970.1
+            },
+            "scroller": {
+              "x": 244,
+              "y": 51,
+              "width": 1036,
+              "height": 849
+            },
+            "viewport": {
+              "width": 1280,
+              "height": 900,
+              "documentWidth": 1280
+            }
+          }
+        }
+      },
+      "images": []
+    },
+    {
+      "name": "手机点击页面树抽屉、当前页、触屏搜索",
+      "status": "通过",
+      "evidence": {
+        "default": {
+          "left": null,
+          "main": {
+            "x": 0,
+            "y": 0,
+            "width": 390,
+            "height": 844
+          },
+          "prose": {
+            "x": 18,
+            "y": 164.8,
+            "width": 354,
+            "height": 78856.6
+          },
+          "outline": null,
+          "top": {
+            "x": 0,
+            "y": 0,
+            "width": 390,
+            "height": 45
+          },
+          "heading": {
+            "x": 18,
+            "y": 71,
+            "width": 354,
+            "height": 33.8
+          },
+          "editor": {
+            "x": 18,
+            "y": 164.8,
+            "width": 354,
+            "height": 78856.6
+          },
+          "scroller": {
+            "x": 0,
+            "y": 45,
+            "width": 390,
+            "height": 799
+          },
+          "viewport": {
+            "width": 390,
+            "height": 844,
+            "documentWidth": 390
+          }
+        },
+        "contentEditable": "false",
+        "drawer": {
+          "x": 0,
+          "y": 0,
+          "width": 290,
+          "height": 844
+        },
+        "current": "风管机组装手册",
+        "closed": true,
+        "search": {
+          "hash": "#b-1507a6a0-9d68-4678-a945-d88a3c9a234e",
+          "at": {
+            "x": 18,
+            "y": 81.2,
+            "width": 354,
+            "height": 26
+          }
+        }
+      },
+      "images": [
+        "06-mobile-tree.png"
+      ]
+    },
+    {
+      "name": "手机触屏打开大纲、跳转及自动收起",
+      "status": "通过",
+      "evidence": {
+        "drawer": {
+          "x": 95,
+          "y": 0,
+          "width": 295,
+          "height": 844
+        },
+        "closed": true,
+        "hash": "#b-c30828f2-0fa4-4b16-a991-a867d04ee4fa",
+        "at": {
+          "x": 18,
+          "y": 81.3,
+          "width": 354,
+          "height": 31.8
+        }
+      },
+      "images": [
+        "07-mobile-outline.png"
+      ]
+    },
+    {
+      "name": "长页名省略、完整提示与最近页切换",
+      "status": "通过",
+      "evidence": {
+        "name": "布局验收副本 · 风管机组装手册 · 超长页面名称用于检查左侧树的省略显示以及手机页面正文换行与横向滚动边界",
+        "clip": {
+          "width": 163,
+          "content": 662,
+          "mode": "ellipsis",
+          "wrap": "nowrap"
+        },
+        "header": "布局验收副本 · 风管机组装手册 · 超长页面名称用于检查左侧树的省略显示以及手机页面正文换行与横向滚动边界",
+        "recent": [
+          "布局验收副本 · 风管机组装手册 · 超长页面名称用于检查左侧树的省略显示以及手机页面正文换行与横向滚动边界",
+          "风管机组装手册"
+        ]
+      },
+      "images": [
+        "08-long-title.png"
+      ]
+    },
+    {
+      "name": "收放左树保持光标、可见编辑位置和输入",
+      "status": "通过",
+      "evidence": {
+        "before": {
+          "block": "b82d85cc-4544-447e-afec-f9018a37659f",
+          "offset": 11,
+          "editorFocused": true,
+          "scrollTop": 22198,
+          "blockTop": 87.46875
+        },
+        "closed": {
+          "block": "b82d85cc-4544-447e-afec-f9018a37659f",
+          "offset": 11,
+          "editorFocused": true,
+          "scrollTop": 22198,
+          "blockTop": 87.46875
+        },
+        "after": {
+          "block": "b82d85cc-4544-447e-afec-f9018a37659f",
+          "offset": 11,
+          "editorFocused": true,
+          "scrollTop": 22198,
+          "blockTop": 87.46875
+        },
+        "typed": "（收放左栏后续写验证）"
+      },
+      "images": []
+    },
+    {
+      "name": "F8 专注模式隐藏双栏、恢复状态并续写",
+      "status": "通过",
+      "evidence": {
+        "before": {
+          "block": "b82d85cc-4544-447e-afec-f9018a37659f",
+          "offset": 22,
+          "editorFocused": true,
+          "scrollTop": 22198,
+          "blockTop": 87.46875
+        },
+        "focus": {
+          "left": null,
+          "main": {
+            "x": 0,
+            "y": 0,
+            "width": 1440,
+            "height": 900
+          },
+          "prose": {
+            "x": 320,
+            "y": -21891.1,
+            "width": 800,
+            "height": 44334.4
+          },
+          "outline": null,
+          "top": {
+            "x": 0,
+            "y": 0,
+            "width": 1440,
+            "height": 51
+          },
+          "heading": {
+            "x": 320,
+            "y": -22105,
+            "width": 800,
+            "height": 142.9
+          },
+          "editor": {
+            "x": 320,
+            "y": -21891.1,
+            "width": 800,
+            "height": 44334.4
+          },
+          "scroller": {
+            "x": 0,
+            "y": 51,
+            "width": 1440,
+            "height": 849
+          },
+          "viewport": {
+            "width": 1440,
+            "height": 900,
+            "documentWidth": 1440
+          }
+        },
+        "anchor": {
+          "block": "b82d85cc-4544-447e-afec-f9018a37659f",
+          "offset": 22,
+          "editorFocused": true,
+          "scrollTop": 22198,
+          "blockTop": 87.46875
+        },
+        "exit": {
+          "x": 1359,
+          "y": 10,
+          "width": 30,
+          "height": 30
+        },
+        "after": {
+          "left": {
+            "x": 0,
+            "y": 0,
+            "width": 244,
+            "height": 900
+          },
+          "main": {
+            "x": 244,
+            "y": 0,
+            "width": 1196,
+            "height": 900
+          },
+          "prose": {
+            "x": 332,
+            "y": -21891.1,
+            "width": 800,
+            "height": 44334.4
+          },
+          "outline": {
+            "x": 1220,
+            "y": 67,
+            "width": 208,
+            "height": 800
+          },
+          "top": {
+            "x": 244,
+            "y": 0,
+            "width": 1196,
+            "height": 51
+          },
+          "heading": {
+            "x": 332,
+            "y": -22105,
+            "width": 800,
+            "height": 142.9
+          },
+          "editor": {
+            "x": 332,
+            "y": -21891.1,
+            "width": 800,
+            "height": 44334.4
+          },
+          "scroller": {
+            "x": 244,
+            "y": 51,
+            "width": 1196,
+            "height": 849
+          },
+          "viewport": {
+            "width": 1440,
+            "height": 900,
+            "documentWidth": 1440
+          }
+        },
+        "resume": {
+          "block": "b82d85cc-4544-447e-afec-f9018a37659f",
+          "offset": 22,
+          "editorFocused": true,
+          "scrollTop": 22198,
+          "blockTop": 87.46875
+        },
+        "text": "过滤组件 · 图纸对照（收放左栏后续写验证）（退出专注后续写验证）"
+      },
+      "images": [
+        "09-focus.png"
+      ]
+    },
+    {
+      "name": "独立收起再展开右侧大纲后直接续写",
+      "status": "失败",
+      "evidence": {
+        "before": {
+          "block": "b82d85cc-4544-447e-afec-f9018a37659f",
+          "offset": 33,
+          "editorFocused": true,
+          "scrollTop": 22198,
+          "blockTop": 87.46875
+        },
+        "closed": true,
+        "afterClose": {
+          "block": "b82d85cc-4544-447e-afec-f9018a37659f",
+          "offset": 33,
+          "editorFocused": false,
+          "scrollTop": 22198,
+          "blockTop": 87.46875
+        },
+        "afterOpen": {
+          "block": "b82d85cc-4544-447e-afec-f9018a37659f",
+          "offset": 33,
+          "editorFocused": false,
+          "scrollTop": 0,
+          "blockTop": 22285.46875
+        },
+        "typed": true,
+        "visible": {
+          "x": 332,
+          "y": 872.5,
+          "width": 800,
+          "height": 27.7
+        }
+      },
+      "images": [
+        "issue-15.png"
+      ],
+      "error": "AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:\n\n  assert(e.closed&&e.typed&&e.afterOpen.editorFocused&&visible(e.visible,900))\n"
+    },
+    {
+      "name": "手机长页名换行、页树省略",
+      "status": "通过",
+      "evidence": {
+        "title": {
+          "text": "布局验收副本 · 风管机组装手册 · 超长页面名称用于检查左侧树的省略显示以及手机页面正文换行与横向滚动边界",
+          "width": 354,
+          "scrollWidth": 354,
+          "height": 135,
+          "line": 33.75,
+          "screen": 390
+        },
+        "nav": {
+          "text": "布局验收副本 · 风管机组装手册 · 超长页面名称用于检查左侧树的省略显示以及手机页面正文换行与横向滚动边界",
+          "width": 162,
+          "scrollWidth": 662,
+          "mode": "ellipsis"
+        }
+      },
+      "images": [
+        "10-mobile-title.png"
+      ]
+    },
+    {
+      "name": "手机 20 列宽表，触屏水平滑动应限于表格",
+      "status": "通过",
+      "evidence": {
+        "before": {
+          "ancestors": [
+            {
+              "tag": "TABLE",
+              "class": "",
+              "width": 681,
+              "scrollWidth": 681,
+              "scrollLeft": 0,
+              "x": 18,
+              "y": 5.84375,
+              "height": 877.75,
+              "overflowX": "visible"
+            },
+            {
+              "tag": "DIV",
+              "class": "tableWrapper",
+              "width": 354,
+              "scrollWidth": 681,
+              "scrollLeft": 0,
+              "x": 18,
+              "y": -9.15625,
+              "height": 907.75,
+              "overflowX": "auto"
+            },
+            {
+              "tag": "DIV",
+              "class": "tiptap ProseMirror editor-prose",
+              "width": 354,
+              "scrollWidth": 354,
+              "scrollLeft": 0,
+              "x": 18,
+              "y": -178,
+              "height": 79482.625,
+              "overflowX": "visible"
+            },
+            {
+              "tag": "DIV",
+              "class": "",
+              "width": 354,
+              "scrollWidth": 354,
+              "scrollLeft": 0,
+              "x": 18,
+              "y": -178,
+              "height": 79482.625,
+              "overflowX": "visible"
+            },
+            {
+              "tag": "DIV",
+              "class": "",
+              "width": 354,
+              "scrollWidth": 354,
+              "scrollLeft": 0,
+              "x": 18,
+              "y": -178,
+              "height": 79482.625,
+              "overflowX": "visible"
+            },
+            {
+              "tag": "DIV",
+              "class": "editor-paper",
+              "width": 354,
+              "scrollWidth": 354,
+              "scrollLeft": 0,
+              "x": 18,
+              "y": -178,
+              "height": 79482.625,
+              "overflowX": "visible"
+            },
+            {
+              "tag": "DIV",
+              "class": "editor-work",
+              "width": 390,
+              "scrollWidth": 390,
+              "scrollLeft": 0,
+              "x": 0,
+              "y": -230,
+              "height": 79710.921875,
+              "overflowX": "visible"
+            },
+            {
+              "tag": "DIV",
+              "class": "editor-manuscript is-reading",
+              "width": 390,
+              "scrollWidth": 390,
+              "scrollLeft": 0,
+              "x": 0,
+              "y": -230,
+              "height": 79710.921875,
+              "overflowX": "visible"
+            },
+            {
+              "tag": "MAIN",
+              "class": "ws-document",
+              "width": 390,
+              "scrollWidth": 390,
+              "scrollLeft": 0,
+              "x": 0,
+              "y": 45,
+              "height": 799,
+              "overflowX": "auto"
+            },
+            {
+              "tag": "DIV",
+              "class": "ws-main",
+              "width": 390,
+              "scrollWidth": 390,
+              "scrollLeft": 0,
+              "x": 0,
+              "y": 0,
+              "height": 844,
+              "overflowX": "visible"
+            },
+            {
+              "tag": "DIV",
+              "class": "ws-app ",
+              "width": 390,
+              "scrollWidth": 390,
+              "scrollLeft": 0,
+              "x": 0,
+              "y": 0,
+              "height": 844,
+              "overflowX": "hidden"
+            },
+            {
+              "tag": "DIV",
+              "class": "",
+              "width": 390,
+              "scrollWidth": 390,
+              "scrollLeft": 0,
+              "x": 0,
+              "y": 0,
+              "height": 844,
+              "overflowX": "visible"
+            },
+            {
+              "tag": "BODY",
+              "class": "",
+              "width": 390,
+              "scrollWidth": 390,
+              "scrollLeft": 0,
+              "x": 0,
+              "y": 0,
+              "height": 844,
+              "overflowX": "visible"
+            },
+            {
+              "tag": "HTML",
+              "class": "",
+              "width": 390,
+              "scrollWidth": 390,
+              "scrollLeft": 0,
+              "x": 0,
+              "y": 0,
+              "height": 844,
+              "overflowX": "visible"
+            }
+          ],
+          "cols": [
+            {
+              "x": 18.5,
+              "width": 33,
+              "text": "工序参数 1"
+            },
+            {
+              "x": 52.515625,
+              "width": 33,
+              "text": "工序参数 2"
+            },
+            {
+              "x": 86.53125,
+              "width": 33,
+              "text": "工序参数 3"
+            },
+            {
+              "x": 120.546875,
+              "width": 33,
+              "text": "工序参数 4"
+            },
+            {
+              "x": 154.5625,
+              "width": 33,
+              "text": "工序参数 5"
+            },
+            {
+              "x": 188.578125,
+              "width": 33,
+              "text": "工序参数 6"
+            },
+            {
+              "x": 222.59375,
+              "width": 33,
+              "text": "工序参数 7"
+            },
+            {
+              "x": 256.609375,
+              "width": 33,
+              "text": "工序参数 8"
+            },
+            {
+              "x": 290.625,
+              "width": 33,
+              "text": "工序参数 9"
+            },
+            {
+              "x": 324.640625,
+              "width": 33,
+              "text": "工序参数 10"
+            },
+            {
+              "x": 358.65625,
+              "width": 33,
+              "text": "工序参数 11"
+            },
+            {
+              "x": 392.671875,
+              "width": 33,
+              "text": "工序参数 12"
+            },
+            {
+              "x": 426.6875,
+              "width": 33,
+              "text": "工序参数 13"
+            },
+            {
+              "x": 460.703125,
+              "width": 33,
+              "text": "工序参数 14"
+            },
+            {
+              "x": 494.71875,
+              "width": 33,
+              "text": "工序参数 15"
+            },
+            {
+              "x": 528.734375,
+              "width": 33,
+              "text": "工序参数 16"
+            },
+            {
+              "x": 562.75,
+              "width": 33,
+              "text": "工序参数 17"
+            },
+            {
+              "x": 596.765625,
+              "width": 33,
+              "text": "工序参数 18"
+            },
+            {
+              "x": 630.78125,
+              "width": 33,
+              "text": "工序参数 19"
+            },
+            {
+              "x": 664.796875,
+              "width": 33,
+              "text": "工序参数 20"
+            }
+          ]
+        },
+        "gesture": {
+          "from": [
+            340,
+            90
+          ],
+          "to": [
+            60,
+            90
+          ],
+          "device": "Chromium CDP touch"
+        },
+        "after": {
+          "ancestors": [
+            {
+              "tag": "TABLE",
+              "class": "",
+              "width": 681,
+              "scrollWidth": 681,
+              "scrollLeft": 0,
+              "x": -309,
+              "y": 5.84375,
+              "height": 877.75,
+              "overflowX": "visible"
+            },
+            {
+              "tag": "DIV",
+              "class": "tableWrapper",
+              "width": 354,
+              "scrollWidth": 681,
+              "scrollLeft": 327,
+              "x": 18,
+              "y": -9.15625,
+              "height": 907.75,
+              "overflowX": "auto"
+            },
+            {
+              "tag": "DIV",
+              "class": "tiptap ProseMirror editor-prose",
+              "width": 354,
+              "scrollWidth": 354,
+              "scrollLeft": 0,
+              "x": 18,
+              "y": -178,
+              "height": 79482.625,
+              "overflowX": "visible"
+            },
+            {
+              "tag": "DIV",
+              "class": "",
+              "width": 354,
+              "scrollWidth": 354,
+              "scrollLeft": 0,
+              "x": 18,
+              "y": -178,
+              "height": 79482.625,
+              "overflowX": "visible"
+            },
+            {
+              "tag": "DIV",
+              "class": "",
+              "width": 354,
+              "scrollWidth": 354,
+              "scrollLeft": 0,
+              "x": 18,
+              "y": -178,
+              "height": 79482.625,
+              "overflowX": "visible"
+            },
+            {
+              "tag": "DIV",
+              "class": "editor-paper",
+              "width": 354,
+              "scrollWidth": 354,
+              "scrollLeft": 0,
+              "x": 18,
+              "y": -178,
+              "height": 79482.625,
+              "overflowX": "visible"
+            },
+            {
+              "tag": "DIV",
+              "class": "editor-work",
+              "width": 390,
+              "scrollWidth": 390,
+              "scrollLeft": 0,
+              "x": 0,
+              "y": -230,
+              "height": 79710.921875,
+              "overflowX": "visible"
+            },
+            {
+              "tag": "DIV",
+              "class": "editor-manuscript is-reading",
+              "width": 390,
+              "scrollWidth": 390,
+              "scrollLeft": 0,
+              "x": 0,
+              "y": -230,
+              "height": 79710.921875,
+              "overflowX": "visible"
+            },
+            {
+              "tag": "MAIN",
+              "class": "ws-document",
+              "width": 390,
+              "scrollWidth": 390,
+              "scrollLeft": 0,
+              "x": 0,
+              "y": 45,
+              "height": 799,
+              "overflowX": "auto"
+            },
+            {
+              "tag": "DIV",
+              "class": "ws-main",
+              "width": 390,
+              "scrollWidth": 390,
+              "scrollLeft": 0,
+              "x": 0,
+              "y": 0,
+              "height": 844,
+              "overflowX": "visible"
+            },
+            {
+              "tag": "DIV",
+              "class": "ws-app ",
+              "width": 390,
+              "scrollWidth": 390,
+              "scrollLeft": 0,
+              "x": 0,
+              "y": 0,
+              "height": 844,
+              "overflowX": "hidden"
+            },
+            {
+              "tag": "DIV",
+              "class": "",
+              "width": 390,
+              "scrollWidth": 390,
+              "scrollLeft": 0,
+              "x": 0,
+              "y": 0,
+              "height": 844,
+              "overflowX": "visible"
+            },
+            {
+              "tag": "BODY",
+              "class": "",
+              "width": 390,
+              "scrollWidth": 390,
+              "scrollLeft": 0,
+              "x": 0,
+              "y": 0,
+              "height": 844,
+              "overflowX": "visible"
+            },
+            {
+              "tag": "HTML",
+              "class": "",
+              "width": 390,
+              "scrollWidth": 390,
+              "scrollLeft": 0,
+              "x": 0,
+              "y": 0,
+              "height": 844,
+              "overflowX": "visible"
+            }
+          ],
+          "cols": [
+            {
+              "x": -308.5,
+              "width": 33,
+              "text": "工序参数 1"
+            },
+            {
+              "x": -274.484375,
+              "width": 33,
+              "text": "工序参数 2"
+            },
+            {
+              "x": -240.46875,
+              "width": 33,
+              "text": "工序参数 3"
+            },
+            {
+              "x": -206.453125,
+              "width": 33,
+              "text": "工序参数 4"
+            },
+            {
+              "x": -172.4375,
+              "width": 33,
+              "text": "工序参数 5"
+            },
+            {
+              "x": -138.421875,
+              "width": 33,
+              "text": "工序参数 6"
+            },
+            {
+              "x": -104.40625,
+              "width": 33,
+              "text": "工序参数 7"
+            },
+            {
+              "x": -70.390625,
+              "width": 33,
+              "text": "工序参数 8"
+            },
+            {
+              "x": -36.375,
+              "width": 33,
+              "text": "工序参数 9"
+            },
+            {
+              "x": -2.359375,
+              "width": 33,
+              "text": "工序参数 10"
+            },
+            {
+              "x": 31.65625,
+              "width": 33,
+              "text": "工序参数 11"
+            },
+            {
+              "x": 65.671875,
+              "width": 33,
+              "text": "工序参数 12"
+            },
+            {
+              "x": 99.6875,
+              "width": 33,
+              "text": "工序参数 13"
+            },
+            {
+              "x": 133.703125,
+              "width": 33,
+              "text": "工序参数 14"
+            },
+            {
+              "x": 167.71875,
+              "width": 33,
+              "text": "工序参数 15"
+            },
+            {
+              "x": 201.734375,
+              "width": 33,
+              "text": "工序参数 16"
+            },
+            {
+              "x": 235.75,
+              "width": 33,
+              "text": "工序参数 17"
+            },
+            {
+              "x": 269.765625,
+              "width": 33,
+              "text": "工序参数 18"
+            },
+            {
+              "x": 303.78125,
+              "width": 33,
+              "text": "工序参数 19"
+            },
+            {
+              "x": 337.796875,
+              "width": 33,
+              "text": "工序参数 20"
+            }
+          ]
+        },
+        "tableScrolled": true,
+        "pageMoved": false
+      },
+      "images": [
+        "11-mobile-table-before.png",
+        "12-mobile-table-after.png"
+      ]
+    }
+  ]
+}

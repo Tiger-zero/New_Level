@@ -1,0 +1,11 @@
+{
+  "work": "/tmp/nlaudit-ops-6f8e4831",
+  "checkout": "/tmp/nlaudit-ops-6f8e4831/checkout",
+  "evidence": "/workspace/New_Level/docs/acceptance-2026-11-30/evidence/ops",
+  "source": "nlaudit-ops-6f8e4831-src",
+  "target": "nlaudit-ops-6f8e4831-dst",
+  "sourcePort": "18931",
+  "targetPort": "18932",
+  "git": "253a16e34e3e813d1f397fcc86cb8577185c245b",
+  "started": "2026-11-30T14:49:25.650358+00:00"
+}

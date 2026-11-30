@@ -1,0 +1,7 @@
+Traceback (most recent call last):
+  File "/tmp/nlaudit-ops-6f8e4831/corrupt.py", line 18, in <module>
+    run(['docker','run','--name',bad+'-corrupt-copy','--entrypoint','/bin/bash','-u','0','-v',src+'_backups:/orig:ro','-v',fixture+':/bad',image,'-ec',
+  File "/tmp/nlaudit-ops-6f8e4831/corrupt.py", line 10, in run
+    assert (r.returncode==expected if expected!=1 else r.returncode!=0),(r.returncode,r.stdout,r.stderr)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: (125, '', "docker: Error response from daemon: mkdir /home/dockerd/.local/share/docker/vfs/dir/f0b8794b0c2913497662d26f5c45c5d3ec01459bef98b1a5a89707eee4dc29d4-init/usr/local/etc: no space left on device\n\nRun 'docker run --help' for more information\n")
