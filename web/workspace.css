@@ -507,6 +507,18 @@ button.ws-primary:hover {
   gap: 12px;
   padding: 7px 0;
 }
+.ws-list > .ws-draft {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+.ws-draft > span {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
+.ws-draft small {
+  display: block;
+  margin-top: 4px;
+}
 .ws-results button {
   display: grid;
   gap: 6px;
@@ -527,15 +539,37 @@ button.ws-primary:hover {
 .ws-compare > div {
   min-width: 0;
 }
-.ws-compare pre,
+.ws-dialog:has(.ws-compare) {
+  width: min(900px, calc(100vw - 30px));
+}
 .ws-preview {
-  font: 13px/1.7 inherit;
+  font-size: 14px;
+  line-height: 1.7;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-height: 36vh;
   overflow: auto;
   background: #f8f9f5;
   padding: 10px;
+}
+.ws-preview img {
+  max-width: 100%;
+  height: auto;
+}
+.ws-preview table {
+  border-collapse: collapse;
+}
+.ws-preview th,
+.ws-preview td {
+  min-width: 2em;
+  border: 1px solid #aeb6aa;
+  padding: 2px 5px;
+}
+.ws-preview .tiptap > :first-child {
+  margin-top: 0;
+}
+.ws-compare p {
+  margin: 6px 0;
 }
 .ws-dialog h3 {
   font-size: 14px;

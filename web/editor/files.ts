@@ -1,4 +1,4 @@
-export interface PendingFile { id: string, page: string, file: File, kind: 'image' | 'attachment', anchor?: string }
+export interface PendingFile { id: string, page: string, file: File, kind: 'image' | 'attachment', anchor?: string, placeholder?: string, alt?: string, compareId?: string }
 let connection: Promise<IDBDatabase> | undefined
 function db() {
   if (!connection) connection = new Promise<IDBDatabase>((resolve, reject) => {

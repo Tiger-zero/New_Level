@@ -1,0 +1,200 @@
+{
+  "startedAt": "2026-11-30T15:41:28.987Z",
+  "baseURL": "http://127.0.0.1:18302",
+  "id": "0bdae241-67bd-422e-9e63-b10903af6f3e",
+  "browser": "156.0.8078.79",
+  "input": [
+    {
+      "tag": "H2",
+      "id": "9aaf4e43-64c5-469c-8d7a-536cbbd2d671",
+      "text": "快写标题0",
+      "focused": true,
+      "caretInside": true
+    },
+    {
+      "tag": "H2",
+      "id": "e2b88cb3-d6f3-43fa-82ca-f9d3555ab7fa",
+      "text": "快写标题1",
+      "focused": true,
+      "caretInside": true
+    },
+    {
+      "tag": "H2",
+      "id": "d6a037ba-1ce1-4583-8592-e202a21055a9",
+      "text": "快写标题2",
+      "focused": true,
+      "caretInside": true
+    },
+    {
+      "tag": "H2",
+      "id": "dd57ac31-fbbb-4aaf-ab11-ffc7e230e96a",
+      "text": "快写标题3",
+      "focused": true,
+      "caretInside": true
+    },
+    {
+      "tag": "H2",
+      "id": "75227055-e114-443b-8831-698aa7e496af",
+      "text": "快写标题4",
+      "focused": true,
+      "caretInside": true
+    },
+    {
+      "tag": "H2",
+      "id": "d2449411-180c-4de6-90cf-166d911aa64f",
+      "text": "快写标题5",
+      "focused": true,
+      "caretInside": true
+    },
+    {
+      "tag": "H2",
+      "id": "1779609e-01d0-4fa5-8c9a-fce5f4fbf4f8",
+      "text": "快写标题6",
+      "focused": true,
+      "caretInside": true
+    },
+    {
+      "tag": "H2",
+      "id": "99022825-91cc-47f4-9556-1171db2a1105",
+      "text": "快写标题7",
+      "focused": true,
+      "caretInside": true
+    },
+    {
+      "tag": "H2",
+      "id": "14566e58-b2fc-4fd8-b740-f532f0a845cb",
+      "text": "快写标题8",
+      "focused": true,
+      "caretInside": true
+    },
+    {
+      "tag": "H2",
+      "id": "ad076837-ffe3-4e9b-8f64-e73bea7da8f1",
+      "text": "快写标题9",
+      "focused": true,
+      "caretInside": true
+    },
+    {
+      "tag": "H2",
+      "id": "d7a35117-d1ec-4381-935c-66849024a6fd",
+      "text": "快写标题10",
+      "focused": true,
+      "caretInside": true
+    },
+    {
+      "tag": "H2",
+      "id": "817903bf-1902-449f-b2ca-3dbfd552ce03",
+      "text": "快写标题11",
+      "focused": true,
+      "caretInside": true
+    },
+    {
+      "tag": "H2",
+      "id": "38cc63b4-f60c-4dca-82a8-fecda0076bfe",
+      "text": "快写标题12",
+      "focused": true,
+      "caretInside": true
+    },
+    {
+      "tag": "H2",
+      "id": "99be11f2-ac47-4a5f-ba06-0d1220b9cfc5",
+      "text": "快写标题13",
+      "focused": true,
+      "caretInside": true
+    },
+    {
+      "tag": "H2",
+      "id": "41a6bf1f-7bbf-48c9-b0be-73a51fe06138",
+      "text": "快写标题14",
+      "focused": true,
+      "caretInside": true
+    },
+    {
+      "tag": "H2",
+      "id": "b8ae88f3-ca48-4510-8f15-b02faff5e46d",
+      "text": "快写标题15",
+      "focused": true,
+      "caretInside": true
+    },
+    {
+      "tag": "H2",
+      "id": "7afb3532-5b2e-4880-b764-a381ce5fca52",
+      "text": "快写标题16",
+      "focused": true,
+      "caretInside": true
+    },
+    {
+      "tag": "H2",
+      "id": "a81f0082-9192-4760-b0b7-2ca0449b8e9d",
+      "text": "快写标题17",
+      "focused": true,
+      "caretInside": true
+    },
+    {
+      "tag": "H2",
+      "id": "c9ad2481-ff0e-4f6e-b23e-ba9b34d726ee",
+      "text": "快写标题18",
+      "focused": true,
+      "caretInside": true
+    },
+    {
+      "tag": "H2",
+      "id": "672acc50-53f8-45ad-901a-3ffef72c4a09",
+      "text": "快写标题19",
+      "focused": true,
+      "caretInside": true
+    }
+  ],
+  "persistedHeadings": 20,
+  "version": 2,
+  "outline": {
+    "before": {
+      "focused": true,
+      "block": "292b4e67-140d-4813-ab6f-bb2f17181729",
+      "offset": 11,
+      "scrollTop": 22427,
+      "blockY": 86.5,
+      "text": "过滤组件 · 图纸对照",
+      "toggleY": 0
+    },
+    "closed": {
+      "focused": true,
+      "block": "292b4e67-140d-4813-ab6f-bb2f17181729",
+      "offset": 11,
+      "scrollTop": 22427,
+      "blockY": 86.5,
+      "text": "过滤组件 · 图纸对照",
+      "toggleY": 63
+    },
+    "opened": {
+      "focused": true,
+      "block": "292b4e67-140d-4813-ab6f-bb2f17181729",
+      "offset": 11,
+      "scrollTop": 22427,
+      "blockY": 86.5,
+      "text": "过滤组件 · 图纸对照",
+      "toggleY": 0
+    },
+    "afterTyping": {
+      "focused": true,
+      "block": "292b4e67-140d-4813-ab6f-bb2f17181729",
+      "offset": 21,
+      "scrollTop": 22425,
+      "blockY": 88.5,
+      "text": "过滤组件 · 图纸对照outline-ok",
+      "toggleY": 0
+    }
+  },
+  "mobile": {
+    "visibility": {
+      "opacity": "1",
+      "pointer": "auto",
+      "hasTouch": true,
+      "hit": true,
+      "width": 36,
+      "height": 38
+    },
+    "folded": true,
+    "expanded": true
+  }
+}

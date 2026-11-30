@@ -6,7 +6,7 @@
 .editor-manuscript button {font:inherit;cursor:pointer}
 .editor-manuscript button:disabled {cursor:default;opacity:.35}
 .editor-manuscript button:focus-visible {outline:2px solid #719381;outline-offset:1px}
-.editor-work {min-width:0;padding:0 clamp(24px,5vw,80px) 35vh}
+.editor-work {grid-area:1 / 1;min-width:0;padding:0 clamp(24px,5vw,80px) 35vh}
 .editor-work > * {max-width:800px;margin-inline:auto}
 .editor-toolbar,.editor-table-tools {display:flex;align-items:center;flex-wrap:wrap;gap:2px}
 .editor-toolbar {padding:3px 0 10px;border-bottom:1px solid var(--editor-line);margin-bottom:20px;min-height:35px}
@@ -17,7 +17,7 @@
 .editor-tool,.editor-gutter button,.editor-outline-title button,.editor-modal-title button {height:27px;width:27px}
 .editor-insert,.editor-outline-toggle {height:26px;gap:5px;padding:0 5px;font-size:12px!important}
 .editor-toolbar button:hover,.editor-gutter button:hover,.editor-outline-title button:hover,.editor-float button:hover,.editor-modal-title button:hover,.editor-table-tools button:hover {background:var(--editor-hover);color:#22362a}
-.editor-outline-toggle {margin-left:auto;display:none}
+.editor-outline-toggle {grid-area:1 / 1;justify-self:end;position:sticky;top:12px;z-index:2;margin-right:12px;display:none;background:white}
 .editor-manuscript.outline-closed,.focus-mode .editor-manuscript {grid-template-columns:minmax(0,1fr)}
 .outline-closed .editor-outline,.focus-mode .editor-manuscript .editor-outline,.focus-mode .editor-outline-toggle,.focus-mode .editor-outline-backdrop {display:none}
 .outline-closed .editor-outline-toggle {display:inline-flex}
@@ -109,8 +109,11 @@
  .editor-outline,.outline-closed .editor-outline {display:none}
  .editor-manuscript .editor-outline.is-open {display:block;position:fixed;z-index:42;inset:0 0 0 auto;width:min(82vw,295px);max-height:100dvh;height:100dvh;background:white;margin:0;padding:18px 14px;box-shadow:-5px 0 28px #12261918}
  .editor-outline-backdrop {display:block;position:fixed;inset:0;z-index:41;background:#12231835;border:0}
- .editor-outline-toggle,.outline-closed .editor-outline-toggle {display:inline-flex}
+ .editor-outline-toggle,.outline-closed .editor-outline-toggle {display:inline-flex;float:right}
  .editor-outline-title{font-size:14px}.editor-outline-link {font-size:14px!important;min-height:38px}
+ .editor-outline-actions {position:static;flex:none;background:transparent;opacity:1;pointer-events:auto}
+ .editor-outline-actions button {min-width:36px;min-height:38px}
+ .editor-outline-link {min-width:0}
  .editor-gutter {left:-15px;flex-direction:column;transform:scale(.7);transform-origin:right top}
  .editor-table-tools{margin-top:8px}
  .editor-paper .tiptap{font-size:15px}.editor-prose table{width:max-content;min-width:100%;max-width:100%;table-layout:auto}

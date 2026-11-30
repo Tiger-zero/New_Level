@@ -9,6 +9,7 @@ import {
 } from 'react'
 import Editor from './Editor'
 import Exchange from './Exchange'
+import VersionPreview from './VersionPreview'
 import {
   api,
   copyDoc,
@@ -16,7 +17,6 @@ import {
   list,
   read,
   store,
-  tab,
   uuid,
   Writer,
   type Doc,
@@ -213,6 +213,7 @@ function Workspace({ user, signout }: { user: User; signout: () => void }) {
     [online, setOnline] = useState(navigator.onLine)
   const [mobile, setMobileNav] = useState(false),
     [leftClosed, setLeftClosed] = useState(false),
+    [desktopOutline, setDesktopOutline] = useState(true),
     [focus, setFocus] = useState(false),
     [wide, setWide] = useState(localStorage.getItem('manual-wide') === 'true')
   const [collapsed, setCollapsed] = useState<string[]>(() => readIds(user.id + '/collapsed')),
@@ -242,7 +243,7 @@ function Workspace({ user, signout }: { user: User; signout: () => void }) {
     scrollAnchor.current = null
     const frame = anchor?.element.closest('.ws-document')
     if (anchor && frame) frame.scrollTop += anchor.element.getBoundingClientRect().top - anchor.top
-  }, [leftClosed, focus, wide])
+  }, [leftClosed, desktopOutline, focus, wide])
 
   const actionable = async (fn: () => Promise<void>) => {
     if (busy) return
@@ -251,7 +252,7 @@ function Workspace({ user, signout }: { user: User; signout: () => void }) {
     try {
       await fn()
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(e instanceof TypeError ? '无法连接服务器，请检查网络后重试。' : e instanceof Error ? e.message : String(e))
     } finally {
       setBusy(false)
     }
@@ -278,16 +279,17 @@ function Workspace({ user, signout }: { user: User; signout: () => void }) {
   function repaint() {
     setRevision((v) => v + 1)
   }
-  async function open(id: string, block?: string, mode: 'push' | 'replace' | 'pop' = 'push') {
+  async function open(id: string, block?: string, mode: 'push' | 'replace' | 'pop' = 'push', selectedDraft?: string) {
     const counter = ++request.current
     setLoading(true)
     setMenu('')
     setMobileNav(false)
     setError('')
+    let fromCache = false
     try {
       let w = writers.current.get(id)
       // Clean documents are reloaded when revisited so another tab's saves are visible.
-      if (!w || (!w.dirty && activeRef.current !== w)) {
+      if (!w || selectedDraft || (!w.dirty && activeRef.current !== w)) {
         const key = user.id + '/page/' + id
         let page: Snapshot | undefined
         try {
@@ -296,12 +298,25 @@ function Workspace({ user, signout }: { user: User; signout: () => void }) {
         } catch (e) {
           if (!(e instanceof TypeError)) throw e
           page = await read<Snapshot>(key)
+          fromCache = true
         }
         if (!page) throw new Error('本机还没有这个页面的离线副本')
-        const draft = await read<Draft>(user.id + '/draft/' + id + '/' + tab)
         if (counter !== request.current) return
+        const next = await Writer.open(user, page, selectedDraft)
+        if (counter !== request.current) {
+          next.stop()
+          return
+        }
+        if (selectedDraft) {
+          if (w?.dirty || w?.saving) {
+            next.stop()
+            throw new Error('请先处理当前页的草稿，再选择要接续的版本。')
+          }
+          close()
+        }
         w?.stop()
-        w = new Writer(user, page, draft)
+        w = next
+        w.rememberSession()
         writers.current.set(id, w)
       }
       if (counter !== request.current) return
@@ -325,7 +340,12 @@ function Workspace({ user, signout }: { user: User; signout: () => void }) {
         return next
       })
       const others = await w.others()
-      if (counter === request.current) setDrafts(others)
+      if (counter === request.current) {
+        setDrafts(others)
+        if (fromCache && !w.dirty && (others.length > 1 || others.some(d => !d.lockProtected))) {
+          manage('recover')
+        }
+      }
       w.schedule()
     } catch (e) {
       if (counter === request.current) setError(e instanceof Error ? e.message : String(e))
@@ -688,7 +708,7 @@ function Workspace({ user, signout }: { user: User; signout: () => void }) {
     logout: '退出登录',
     exchange: '导入与导出',
   }
-  const status = active?.status || ''
+  const status = active && !active.dirty && drafts.length ? '有待找回的本机草稿' : active?.status || ''
   return (
     <div
       className={
@@ -877,8 +897,13 @@ function Workspace({ user, signout }: { user: User; signout: () => void }) {
             <Editor
               key={active.page.id + '-' + active.initialKey}
               content={active.initial}
+              desktopOutline={desktopOutline}
+              onDesktopOutlineChange={open => {
+                rememberReadingPosition()
+                setDesktopOutline(open)
+              }}
               initialOutline={active.initialOutline}
-              onChange={(doc) => active.edit(doc)}
+              onChange={(patch) => active.editBlocks(patch)}
               onUpload={upload}
               readOnly={mobileRead}
               jump={jump}
@@ -1038,7 +1063,7 @@ function Workspace({ user, signout }: { user: User; signout: () => void }) {
               </div>
               {preview && (
                 <>
-                  <pre className="ws-preview">{plain(preview.doc)}</pre>
+                  <VersionPreview key={preview.version} doc={preview.doc} />
                   <button
                     disabled={busy || active.dirty || active.saving}
                     onClick={() =>
@@ -1067,11 +1092,16 @@ function Workspace({ user, signout }: { user: User; signout: () => void }) {
               <div className="ws-compare">
                 <div>
                   <h3>本机草稿</h3>
-                  <pre>{plain(active.doc)}</pre>
+                  <VersionPreview doc={active.doc} />
                 </div>
                 <div>
                   <h3>服务器 v{active.conflict.version}</h3>
-                  <pre>{plain(active.conflict.doc)}</pre>
+                  <p>在下方编辑服务器正文，可从本机草稿复制需要保留的内容。</p>
+                  <VersionPreview
+                    key={active.conflict.version}
+                    doc={active.conflict.doc}
+                    onMerge={doc => { active.applyMerge(doc); close() }}
+                  />
                 </div>
               </div>
               <footer>
@@ -1089,10 +1119,17 @@ function Workspace({ user, signout }: { user: User; signout: () => void }) {
           {modal.type === 'recover' && active && (
             <div className="ws-list">
               {drafts.map((d) => (
-                <div key={d.session}>
+                <div className="ws-draft" key={d.session}>
                   <span>
                     {new Date(d.at).toLocaleString('zh-CN')} · v{d.version}
+                    <small>{plain(d.doc).slice(-160)}</small>
                   </span>
+                  <button
+                    disabled={busy || active.dirty || active.saving}
+                    onClick={() => actionable(() => open(active.page.id, undefined, 'replace', d.session))}
+                  >
+                    在原页继续编辑
+                  </button>
                   <button
                     disabled={busy}
                     onClick={() =>

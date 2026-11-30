@@ -1,20 +1,23 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { EditorContent, useEditor, type Editor as TiptapEditor } from '@tiptap/react'
-import { Fragment } from '@tiptap/pm/model'
+import { Fragment, type Node as PMNode } from '@tiptap/pm/model'
+import { uuid, type BlockEdit } from './data'
 import { closeHistory } from '@tiptap/pm/history'
 import { TextSelection } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { manuscriptExtensions, validHref } from './editor/schema'
-import { applyFold, blockOffset, chapters, duplicateFragment, moveRange, moveSection, pendingKey, type Chapter } from './editor/sections'
+import { applyFold, blockOffset, chapters, duplicateFragment, editedTextBlock, moveRange, moveSection, pendingKey, type Chapter } from './editor/sections'
 import { storedFiles, storeFile, type PendingFile } from './editor/files'
+import { pasteMedia, samePicture, type PasteFile } from './editor/clipboard'
 import Outline from './editor/Outline'
 import { Icon } from './editor/icons'
 import './editor/editor.css'
 
 interface Props {
+  desktopOutline: boolean, onDesktopOutlineChange: (open: boolean) => void,
   initialOutline?: {id:string, level:number, text:string}[],
   content: any, readOnly?: boolean, jump?: {id: string, seq: number},
-  onChange: (json: any) => void, onUpload: (file: File) => Promise<{id: string, name: string, mime: string}>
+  onChange: (patch: BlockEdit) => void, onUpload: (file: File) => Promise<{id: string, name: string, mime: string}>
 }
 interface Point { x: number, y: number }
 interface Menu extends Point { kind: 'slash' | 'plus' | 'toolbar', query: string, start: number, selected: number, anchor?: string }
@@ -42,6 +45,17 @@ function Button({label, icon, onClick, disabled = false}: {label: string, icon: 
 function equalOutline(a: Chapter[], b: Chapter[]) {
   return a.length === b.length && a.every((s,i) => s.id === b[i].id && s.title === b[i].title && s.level === b[i].level && s.parent === b[i].parent)
 }
+// ProseMirror shares the unchanged nodes between document states. Use the
+// final state (including plugin-appended ID changes) for persistence.
+function changedBlocks(before: PMNode, after: PMNode) {
+  let from = 0, oldEnd = before.childCount, newEnd = after.childCount
+  while (from < oldEnd && from < newEnd && before.child(from) === after.child(from)) from++
+  while (oldEnd > from && newEnd > from && before.child(oldEnd - 1) === after.child(newEnd - 1)) {
+    oldEnd--
+    newEnd--
+  }
+  return { from, oldEnd, newEnd }
+}
 function currentBlock(view: EditorView) {
   const { $from } = view.state.selection
   const pos = $from.depth ? $from.before(1) : $from.pos
@@ -65,7 +79,6 @@ export default function Editor(props: Props) {
   const [folded, setFolded] = useState<Set<string>>(readFolds)
   const [active, setActive] = useState('')
   const [moving, setMoving] = useState<string | null>(null)
-  const [desktopOutline, setDesktopOutline] = useState(true)
   const [mobileOutline, setMobileOutline] = useState(false)
   const [gutter, setGutter] = useState<Gutter | null>(null)
   const [blockMenu, setBlockMenu] = useState<(Point & { id: string }) | null>(null)
@@ -88,9 +101,9 @@ export default function Editor(props: Props) {
   const composing = useRef(false)
   const readOnly = !!props.readOnly
   const actions = useRef<{
-    update:(e:TiptapEditor, changed:boolean)=>void, key:(e:KeyboardEvent, v:EditorView)=>boolean,
-    fileDrop:(files:File[], pos:number)=>void,
-  }>({update:()=>{},key:()=>false,fileDrop:()=>{}})
+    update:(e:TiptapEditor)=>void, key:(e:KeyboardEvent, v:EditorView)=>boolean,
+    fileDrop:(files:File[], pos:number)=>void, pasteFiles:(files:PasteFile[])=>void,
+  }>({update:()=>{},key:()=>false,fileDrop:()=>{},pasteFiles:()=>{}})
   const editor = useEditor({
     extensions: manuscriptExtensions,
     content: props.content ?? {type:'doc', content:[{type:'paragraph'}]},
@@ -104,10 +117,8 @@ export default function Editor(props: Props) {
         compositionend: () => { composing.current = false; return false },
       },
       handlePaste(view,e) {
-        const files = Array.from(e.clipboardData?.files || [])
-        if (!files.length || propsRef.current.readOnly) return false
-        actions.current.fileDrop(files,view.state.selection.from)
-        return true
+        if (propsRef.current.readOnly) return false
+        return pasteMedia(view,e,items=>actions.current.pasteFiles(items),setNotice)
       },
       handleDrop(view,e) {
         const files = Array.from(e.dataTransfer?.files || [])
@@ -116,9 +127,35 @@ export default function Editor(props: Props) {
         return true
       },
     },
-    onFocus({editor}) { actions.current.update(editor,false) },
-    onTransaction({editor,transaction}) { actions.current.update(editor,transaction.docChanged) },
-    onUpdate({editor}) { if (!propsRef.current.readOnly) propsRef.current.onChange(editor.getJSON()) },
+    onFocus({editor}) { actions.current.update(editor) },
+    onTransaction({editor}) { actions.current.update(editor) },
+    onUpdate({editor, transaction}) {
+      const before = transaction.before, after = editor.state.doc
+      const local = transaction.doc === after ? editedTextBlock(transaction) : undefined
+      const {from, oldEnd, newEnd} = local === undefined
+        ? changedBlocks(before, after)
+        : {from:local, oldEnd:local + 1, newEnd:local + 1}
+      if (oldEnd === from && newEnd === from) return
+      const blocks = []
+      let headings = false
+      for (let i = from; i < oldEnd; i++) headings ||= before.child(i).type.name === 'heading'
+      for (let i = from; i < newEnd; i++) {
+        const block = after.child(i)
+        blocks.push(block.toJSON())
+        headings ||= block.type.name === 'heading'
+      }
+      if (headings) {
+        if (local !== undefined) {
+          const heading = after.child(local)
+          setOutline(old => old.map(c => c.id === heading.attrs.id
+            ? {...c, title:heading.textContent || '未命名章节'} : c))
+        } else {
+          const next = chapters(after)
+          setOutline(old => equalOutline(old,next) ? old : next)
+        }
+      }
+      if (!propsRef.current.readOnly) propsRef.current.onChange({from, removed: oldEnd - from, blocks})
+    },
   })
   function showGutter(view: EditorView, pos: number) {
     const node = view.state.doc.nodeAt(pos)
@@ -128,13 +165,9 @@ export default function Editor(props: Props) {
     const top = rect.top-shell.current.getBoundingClientRect().top + Math.min(8,Math.max(0,(rect.height-24)/2))
     setGutter(old => old && old.id === node.attrs.id && Math.abs(old.top-top)<1 ? old : {id:node.attrs.id,top})
   }
-  function refreshSelection(ed:TiptapEditor, changed:boolean) {
+  function refreshSelection(ed:TiptapEditor) {
     if (ed.isDestroyed) return
     const {view,state} = ed
-    if (changed) {
-      const next = chapters(state.doc)
-      setOutline(old => equalOutline(old,next) ? old : next)
-    }
     if (readOnly || composing.current || view.composing) return
     if (!view.hasFocus()) return
     const {$from,from,to,empty} = state.selection
@@ -249,7 +282,41 @@ export default function Editor(props: Props) {
     fileKind.current=kind; uploadAt.current=at
     if (uploader.current) { uploader.current.accept = kind==='image' ? 'image/png,image/jpeg,image/webp,image/gif,image/avif' : ''; uploader.current.click() }
   }
-  async function sendFile(p:PendingFile, current:TiptapEditor) {
+  function markerRange(p:PendingFile, view:EditorView) {
+    const pos = p.placeholder ? blockOffset(view.state.doc,p.placeholder) : null
+    if (pos === null) return null
+    const node = view.state.doc.nodeAt(pos)!
+    const intact = node.type.name === 'paragraph' && node.textContent === '待上传：'+p.alt
+    return {from:intact ? pos : pos + node.nodeSize, to:pos + node.nodeSize}
+  }
+  async function removePending(p:PendingFile) {
+    await storeFile(p,true)
+    setFiles(old=>old.filter(item=>item.id!==p.id))
+  }
+  async function sendFile(p:PendingFile, current:TiptapEditor, retry=false) {
+    const {view} = current
+    const active = () => alive.current && !current.isDestroyed && p.page === pageKey()
+    function comparedSource() {
+      const pos = p.compareId ? blockOffset(view.state.doc,p.compareId) : null
+      return pos !== null ? view.state.doc.nodeAt(pos)?.attrs.src : null
+    }
+    const existing = p.placeholder ? blockOffset(view.state.doc,p.placeholder) : null
+    const inserted = existing === null ? null : view.state.doc.nodeAt(existing)
+    if (inserted && ['image','attachment'].includes(inserted.type.name)) {
+      await removePending(p)
+      return
+    }
+    const src = comparedSource()
+    if (src && await samePicture(p.file,src)) {
+      if (!active()) return
+      if (comparedSource() === src) {
+        const marker = markerRange(p,view)
+        if (marker && marker.from < marker.to) current.commands.deleteRange(marker)
+        await removePending(p)
+        return
+      }
+    }
+    if (!active()) return
     const asset = await propsRef.current.onUpload(p.file)
     const isImage = p.kind === 'image' && /^image\/(png|jpeg|webp|gif|avif)$/i.test(asset.mime)
     let dimensions: {width:number, height:number} | undefined
@@ -260,19 +327,23 @@ export default function Editor(props: Props) {
         bitmap.close()
       } catch { /* Some browsers can display formats their bitmap decoder cannot open. */ }
     }
-    if (!alive.current || current.isDestroyed || p.page!==pageKey()) return
-    const {view} = current, anchor = p.anchor ? blockOffset(view.state.doc,p.anchor) : null
+    if (!active()) return
+    const anchor = p.anchor ? blockOffset(view.state.doc,p.anchor) : null
     const pos = pendingKey.getState(view.state)?.get(p.id) ?? (anchor!==null ? anchor+(view.state.doc.nodeAt(anchor)?.nodeSize||0) : view.state.doc.content.size)
-    const node=isImage ? {type:'image',attrs:{src:'/api/assets/'+asset.id,assetId:asset.id,alt:asset.name,...dimensions}} : {type:'attachment',attrs:{assetId:asset.id,name:asset.name}}
-    if (!current.commands.insertContentAt(pos,node)) throw new Error('插入文件失败，请重试。')
+    const marker = markerRange(p,view)
+    const id = marker && marker.from < marker.to ? p.placeholder : uuid()
+    const node=isImage ? {type:'image',attrs:{id,src:'/api/assets/'+asset.id,assetId:asset.id,alt:p.alt || asset.name,...dimensions}} : {type:'attachment',attrs:{id,assetId:asset.id,name:asset.name}}
+    if (p.placeholder && !marker && !retry) throw new Error('待上传位置已移除，可在光标处重试。')
+    const range = marker ?? (p.placeholder && retry ? view.state.selection.from : pos)
+    if (!current.commands.insertContentAt(range,node,{updateSelection:false})) throw new Error('插入文件失败，请重试。')
     view.dispatch(view.state.tr.setMeta(pendingKey,{id:p.id}))
-    await storeFile(p,true)
-    setFiles(old=>old.filter(item=>item.id!==p.id))
+    await removePending(p)
   }
-  async function queueFiles(input:File[], pos:number, kind?:'image'|'attachment') {
+  async function queueFiles(input:File[], pos:number, kind?:'image'|'attachment', pasted?: PasteFile[]) {
     if (!editor || readOnly || !input.length) return
-    const entries = input.map(file => ({
-      page:pageKey(), id:crypto.randomUUID(), file, kind:kind ?? (file.type.startsWith('image/') ? 'image' as const : 'attachment' as const),
+    const entries = input.map((file,i) => ({
+      placeholder:pasted?.[i].placeholder, alt:pasted?.[i].alt, compareId:pasted?.[i].compareId,
+      page:pageKey(), id:uuid(), file, kind:kind ?? (file.type.startsWith('image/') ? 'image' as const : 'attachment' as const),
       anchor:currentBlock(editor.view).node?.attrs.id,
     }))
     let ownsUpload = false
@@ -290,12 +361,13 @@ export default function Editor(props: Props) {
       if (alive.current) setNotice('文件尚未插入。'+(err instanceof Error ? err.message : '请重试上传。'))
     } finally { if (ownsUpload) { busy.current=false; if (alive.current) setUploading('') } }
   }
+  actions.current.pasteFiles=items=>queueFiles(items.map(item=>item.file),editor?.state.selection.from ?? 0,undefined,items)
   actions.current.fileDrop=queueFiles
   function choose(key:string) {
     if (!editor) return
     const m=menuRef.current
     setMenu(null); setFloating(null); setBlockMenu(null)
-    let chain=editor.chain().focus()
+    let chain=editor.chain()
     if (m?.kind==='slash') chain=chain.deleteRange({from:m.start,to:editor.state.selection.from})
     if (m?.kind==='plus' && m.anchor) {
       const pos=blockOffset(editor.state.doc,m.anchor)
@@ -314,8 +386,12 @@ export default function Editor(props: Props) {
       case 'quote': success=chain.toggleBlockquote().run(); break
       case 'code': success=chain.toggleCodeBlock().run(); break
       case 'table': success=chain.insertTable({rows:3,cols:3,withHeaderRow:true}).run(); break
-      case 'image': case 'file': chain.run(); openFiles(key==='image' ? 'image':'attachment',editor.state.selection.from); break
+      case 'image': case 'file':
+        chain.run(); editor.view.focus(); openFiles(key==='image' ? 'image':'attachment',editor.state.selection.from); return
     }
+    // The palette input is still focused until React removes it. Deliver the next
+    // input to the committed ProseMirror selection in this event, before the next frame.
+    editor.view.focus()
     if (!success) setNotice('这个位置无法插入所选内容块。')
   }
   actions.current.key = (event, view) => {
@@ -384,11 +460,23 @@ export default function Editor(props: Props) {
     setBlockMenu(null)
     if (action==='link') {
       navigator.clipboard?.writeText(location.origin+location.pathname+'#b-'+encodeURIComponent(blockMenu.id)).then(()=>setNotice('已复制块链接。'),()=>setNotice('复制失败，请检查浏览器权限。'))
-    } else if (action==='copy') {
-      editor.view.dispatch(closeHistory(editor.state.tr).insert(pos+node.nodeSize,duplicateFragment(Fragment.from(node))))
-    } else if (action==='delete') editor.chain().focus().deleteRange({from:pos,to:pos+node.nodeSize}).run()
-    else if (action==='move') setMoving(blockMenu.id)
+    } else if (action==='copy' || action==='delete') {
+      const tr = closeHistory(editor.state.tr)
+      if (action==='copy') tr.insert(pos+node.nodeSize, duplicateFragment(Fragment.from(node)))
+      else tr.deleteRange(pos, pos+node.nodeSize)
+      editor.view.dispatch(tr)
+      editor.view.dispatch(closeHistory(editor.state.tr))
+      editor.view.focus()
+    } else if (action==='move') setMoving(blockMenu.id)
     else if (action==='fold') fold(blockMenu.id)
+  }
+  function toggleOutline(open: boolean) {
+    if (matchMedia('(max-width: 760px)').matches) {
+      setMobileOutline(open)
+      return
+    }
+    props.onDesktopOutlineChange(open)
+    if (editor?.isEditable) editor.view.focus()
   }
   const openLink=()=>{ setLink(String(editor?.getAttributes('link').href||'')); setFloating(null) }
   const formatTools=(float=false)=><>
@@ -397,7 +485,8 @@ export default function Editor(props: Props) {
     <Button label={float?'选区链接':'插入链接'} icon="link" onClick={openLink}/>
   </>
   const isHeadingMenu=blockMenu && outline.find(c=>c.id===blockMenu.id)
-  return <div className={'editor-manuscript'+(desktopOutline?'':' outline-closed')+(readOnly?' is-reading':'')}>
+  return <div className={'editor-manuscript'+(props.desktopOutline?'':' outline-closed')+(readOnly?' is-reading':'')}>
+    <button className="editor-outline-toggle" aria-label="显示大纲" title="显示大纲" onMouseDown={e => e.preventDefault()} onClick={() => toggleOutline(true)}><Icon name="outline"/>大纲</button>
     <div className="editor-work">
       <div className="editor-toolbar" role="toolbar" aria-label="正文工具栏">
         {!readOnly && <>
@@ -406,7 +495,6 @@ export default function Editor(props: Props) {
           <Button label="插入图片" icon="image" onClick={()=>choose('image')}/><Button label="插入表格" icon="table" onClick={()=>choose('table')}/>
           <i/><Button label="撤销" icon="undo" onClick={()=>editor?.chain().focus().undo().run()}/><Button label="重做" icon="redo" onClick={()=>editor?.chain().focus().redo().run()}/>
         </>}
-        <button className="editor-outline-toggle" aria-label="显示大纲" title="显示大纲" onClick={()=>{setDesktopOutline(true);setMobileOutline(true)}}><Icon name="outline"/>大纲</button>
       </div>
       {!readOnly && editor?.isActive('table') && <div className="editor-table-tools" role="toolbar" aria-label="表格工具">
         <button onMouseDown={e=>e.preventDefault()} onClick={()=>editor.chain().focus().addRowAfter().run()}>增加一行</button>
@@ -418,8 +506,12 @@ export default function Editor(props: Props) {
       {files.length>0 && <div className="editor-uploads">{files.map(p=><div key={p.id}><Icon name="attach"/><span>{p.file.name}</span>{uploading===p.id?'上传中…':<><span>待上传</span><button disabled={!!uploading||readOnly} onClick={async()=>{
         if (!editor||busy.current) return
         busy.current=true;setUploading(p.id)
-        try {await sendFile(p,editor)} catch(e) {setNotice(String(e))} finally {busy.current=false;setUploading('')}
-      }}>重试</button><button disabled={!!uploading||readOnly} onClick={async()=>{try{await storeFile(p,true);setFiles(old=>old.filter(f=>f.id!==p.id))}catch(e){setNotice(String(e))}}}>移除</button></>}</div>)}</div>}
+        try {await sendFile(p,editor,true)} catch(e) {setNotice(String(e))} finally {busy.current=false;setUploading('')}
+      }}>重试</button><button disabled={!!uploading||readOnly} onClick={async()=>{try{await removePending(p)
+        if (editor && !editor.isDestroyed) {
+          const marker = markerRange(p,editor.view)
+          if (marker && marker.from < marker.to) editor.commands.deleteRange(marker)
+        }}catch(e){setNotice(String(e))}}}>移除</button></>}</div>)}</div>}
       <div className="editor-paper" ref={shell} onMouseMove={e=>{if (!readOnly && !blockMenu && !drag.current && editor) {const b=hit(e.target);if (b) showGutter(editor.view,b.pos)}}}
         onDragOverCapture={e=>dropAt(e,false)} onDropCapture={e=>dropAt(e,true)}>
         {gutter && !readOnly && <div className="editor-gutter" style={{top:gutter.top}}>
@@ -439,7 +531,7 @@ export default function Editor(props: Props) {
       </div>
     </div>
     <Outline items={outline} active={active} folded={folded} readOnly={readOnly} open={mobileOutline} moving={moving} setMoving={setMoving}
-      onClose={()=>{setDesktopOutline(false);setMobileOutline(false)}} onJump={id=>jumpTo(id,true)} onMove={move} onFold={fold}/>
+      onClose={() => toggleOutline(false)} onJump={id=>jumpTo(id,true)} onMove={move} onFold={fold}/>
     <input ref={uploader} type="file" hidden multiple aria-label="选择上传文件" onChange={e=>{const files=Array.from(e.target.files||[]);e.target.value='';void queueFiles(files,uploadAt.current??editor?.state.selection.from??1,fileKind.current)}}/>
     {blockMenu && <div role="menu" className="editor-popup editor-block-menu" style={place(blockMenu.x,blockMenu.y,isHeadingMenu?196:134,182)} onKeyDown={e=>{if (e.key==='Escape')setBlockMenu(null)}}>
       <button role="menuitem" onClick={()=>blockAction('copy')}>创建块副本</button><button role="menuitem" onClick={()=>blockAction('link')}>复制块链接</button>

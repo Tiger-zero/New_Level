@@ -1,0 +1,35 @@
+{
+  "id": "b6b60e8d-18e5-49d0-a286-71e16b4e0470",
+  "origin": "http://127.0.0.1:18308",
+  "blocks": 431,
+  "writes": [
+    {
+      "kind": "checkpoint",
+      "seq": 0,
+      "blocks": 431,
+      "jsonUnits": 107206
+    },
+    {
+      "kind": "patch",
+      "seq": 1,
+      "blocks": 1,
+      "jsonUnits": 272
+    },
+    {
+      "kind": "patch",
+      "seq": 2,
+      "blocks": 1,
+      "jsonUnits": 273
+    },
+    {
+      "kind": "patch",
+      "seq": 3,
+      "blocks": 1,
+      "jsonUnits": 274
+    }
+  ],
+  "offlineReload": true,
+  "recoveredAfterWriteFailure": true,
+  "finalVersion": 2,
+  "preservedOtherBlocks": 430
+}

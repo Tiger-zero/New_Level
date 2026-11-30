@@ -1,0 +1,32 @@
+{
+  "instance": "http://127.0.0.1:18927",
+  "browser": "156.0.8078.79",
+  "completed": "2026-11-30T15:34:37.400Z",
+  "mixed": {
+    "fixtureSha256": "76ed9129a3073625fb17ae0b1c704f17ed18f95225ac6c36eeb50f6073f1846e",
+    "bytes": 26,
+    "page": "696ef8eb-a329-4114-a02b-0002925d9afe",
+    "status": 201,
+    "preview": "新文档标题\n\n2 个顶层块 · 0 个包内附件\n\n常用语法 M3\n行内代码已保留，代码上的其他格式或链接已移除。\n确认导入\n取消",
+    "reopenedCode": {
+      "text": "M3",
+      "type": "text",
+      "marks": [
+        {
+          "type": "code"
+        }
+      ]
+    }
+  },
+  "manual": {
+    "fixtureSha256": "e156824f1d8184c45c8453a3772c379262657e7f60fe461be83525b2421fdfa9",
+    "zipPage": "46060004-4d40-4bd8-b805-ea38f1405e42",
+    "markdownPage": "44674775-be35-406d-b761-fb8c858afb2c",
+    "markdownStatus": 201,
+    "markdownBytes": 188389,
+    "textSha256": "c9bf14d3f7b9dbe78030295ffa59fd0ff43b95f3d131fc642c4edfa452395b7f",
+    "han": 50000,
+    "headings": 100,
+    "imagesVerifiedInOrder": 30
+  }
+}

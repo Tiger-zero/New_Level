@@ -1,5 +1,6 @@
 import test, {after} from 'node:test'
 import assert from 'node:assert/strict'
+import {inspectDoc} from '../server/db.mjs'
 import {createServer} from 'vite'
 import {unzipSync,zipSync,strToU8,strFromU8} from 'fflate'
 
@@ -29,6 +30,16 @@ test('Markdown 导入保留 GFM 表格、待办、代码和嵌套正文，原始
   const anchored=readMarkdown(writeMarkdown(linked,undefined,undefined,true).markdown).doc
   assert.equal(anchored.content[1].content[0].marks[0].attrs.href,'#b-'+anchored.content[0].attrs.id)
   assert.deepEqual(again.content[1].content[0].marks,[{type:'bold'}])
+})
+test('格式嵌套中的行内代码在预览时降级，正文满足建页校验',()=>{
+  const {doc,warnings}=readMarkdown('**前 `M3` 后** 与 [`链接`](https://example.org)')
+  assert.doesNotThrow(()=>inspectDoc(doc))
+  assert.deepEqual(doc.content[0].content.filter(n=>n.marks?.[0].type==='code').map(n=>n.text),['M3','链接'])
+  assert.equal(textOf(doc),'前 M3 后 与 链接')
+  assert.deepEqual(doc.content[0].content[0].marks,[{type:'bold'}])
+  assert.deepEqual(doc.content[0].content[2].marks,[{type:'bold'}])
+  assert.ok(warnings.some(w=>w.includes('行内代码')))
+  assert.deepEqual(readMarkdown('`M3`').warnings,[])
 })
 test('引用式链接和图片、混合待办和空文件均可导入',()=>{
   const aid=id()

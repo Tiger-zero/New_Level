@@ -47,7 +47,10 @@ export function readMarkdown(input: string) {
     const n = reference(input)
     const text = (s: string): DocNode[] => s ? [{type:'text', text:s, ...(marks.length ? {marks} : {})}] : []
     if (n.type === 'text') return text(n.value)
-    if (n.type === 'inlineCode') return [{type:'text', text:n.value, marks:[...(marks||[]), {type:'code'}]}]
+    if (n.type === 'inlineCode') {
+      if (marks.length) warnings.add('行内代码已保留，代码上的其他格式或链接已移除。')
+      return [{type:'text', text:n.value, marks:[{type:'code'}]}]
+    }
     if (n.type === 'break') return [{type:'hardBreak'}]
     if (n.type === 'html') { warnings.add('原始 HTML 标签已忽略。'); return [] }
     if (n.type === 'image') {
@@ -57,7 +60,7 @@ export function readMarkdown(input: string) {
     }
     const markType = ({emphasis:'italic',strong:'bold',delete:'strike'} as Record<string,string>)[n.type]
     let next = marks
-    if (markType) next = [...marks, {type:markType}]
+    if (markType && !marks.some(mark => mark.type === markType)) next = [...marks, {type:markType}]
     if (n.type === 'link') {
       const href = safeLink(n.url)
       if (href) next = [...marks, {type:'link',attrs:{href}}]

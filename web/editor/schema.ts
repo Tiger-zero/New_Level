@@ -17,12 +17,23 @@ export function validHref(href: string): boolean {
   try { new URL(href); return true } catch { return false }
 }
 
-const assetPath = /^\/api\/assets\/([\w-]+)$/
+const assetPath = new RegExp('^/api/assets/(' + uuid + ')$', 'i')
+export function hostedImage(src: string | null): string | null {
+  if (!src) return null
+  try {
+    const url = new URL(src, location.href)
+    return url.origin === location.origin ? assetPath.exec(url.pathname)?.[1] ?? null : null
+  } catch { return null }
+}
 const ManuscriptImage = Image.extend({
   addAttributes() {
-    return { ...this.parent?.(), assetId: { default: null, parseHTML: el => el.getAttribute('data-asset-id') || assetPath.exec(el.getAttribute('src') || '')?.[1], renderHTML: attrs => ({ 'data-asset-id': attrs.assetId }) } }
+    return {
+      ...this.parent?.(),
+      src: { default: null, parseHTML: el => '/api/assets/' + hostedImage(el.getAttribute('src')) },
+      assetId: { default: null, parseHTML: el => hostedImage(el.getAttribute('src')), renderHTML: attrs => ({ 'data-asset-id': attrs.assetId }) },
+    }
   },
-  parseHTML() { return [{ tag: 'img[src]', getAttrs: el => assetPath.test(el.getAttribute('src') || '') ? {} : false }] },
+  parseHTML() { return [{ tag: 'img[src]', getAttrs: el => hostedImage(el.getAttribute('src')) ? {} : false }] },
 }).configure({ HTMLAttributes: { loading: 'lazy', decoding: 'async' } })
 
 const Attachment = Node.create({

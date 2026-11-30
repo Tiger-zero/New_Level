@@ -1,7 +1,8 @@
 import type { Node as DocNode } from '@tiptap/pm/model'
 import { Fragment } from '@tiptap/pm/model'
 import { closeHistory } from '@tiptap/pm/history'
-import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
+import { Plugin, PluginKey, TextSelection, type Transaction } from '@tiptap/pm/state'
+import { ReplaceStep } from '@tiptap/pm/transform'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 
 export interface Chapter {
@@ -67,6 +68,16 @@ export function moveRange(view: EditorView, from: number, to: number, dest: numb
   return true
 }
 
+// Plain typing, IME commits and deletions contained within one text block.
+export function editedTextBlock(tr: Transaction): number | undefined {
+  const step = tr.steps[0]
+  if (tr.steps.length !== 1 || !(step instanceof ReplaceStep)) return
+  const from = tr.before.resolve(step.from)
+  if (!from.parent.isTextblock || !from.sameParent(tr.before.resolve(step.to))) return
+  if (step.slice.openStart || step.slice.openEnd || step.slice.content.content.some(n => !n.isInline)) return
+  return from.index(0)
+}
+
 const foldKey = new PluginKey<{ ids: Set<string>, decorations: DecorationSet }>('chapter-fold')
 
 function foldDecorations(doc: DocNode, ids: Set<string>) {
@@ -92,6 +103,8 @@ export function foldPlugin() {
       apply(tr, old) {
         const ids = tr.getMeta(foldKey) as Set<string> | undefined
         if (!ids && !tr.docChanged) return old
+        if (!ids && old.ids.size && editedTextBlock(tr) !== undefined)
+          return { ids: old.ids, decorations: old.decorations.map(tr.mapping, tr.doc) }
         return { ids: ids ?? old.ids, decorations: foldDecorations(tr.doc, ids ?? old.ids) }
       },
     },

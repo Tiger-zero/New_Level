@@ -1,0 +1,128 @@
+{
+  "origin": "http://127.0.0.1:18304",
+  "browser": "156.0.8078.79",
+  "undo": [
+    {
+      "copied": [
+        "d0bfc629-8686-4c9d-a018-103a9e598fbc",
+        "2244e04d-638e-4664-8794-9f10488ceebf"
+      ],
+      "deleted": [
+        "d0bfc629-8686-4c9d-a018-103a9e598fbc"
+      ],
+      "undone": [
+        "d0bfc629-8686-4c9d-a018-103a9e598fbc",
+        "2244e04d-638e-4664-8794-9f10488ceebf"
+      ],
+      "redone": [
+        "d0bfc629-8686-4c9d-a018-103a9e598fbc"
+      ]
+    },
+    {
+      "copied": [
+        "d0bfc629-8686-4c9d-a018-103a9e598fbc",
+        "d40af0f1-993b-4bf1-8d63-756753894c24"
+      ],
+      "deleted": [
+        "d0bfc629-8686-4c9d-a018-103a9e598fbc"
+      ],
+      "undone": [
+        "d0bfc629-8686-4c9d-a018-103a9e598fbc",
+        "d40af0f1-993b-4bf1-8d63-756753894c24"
+      ],
+      "redone": [
+        "d0bfc629-8686-4c9d-a018-103a9e598fbc"
+      ]
+    },
+    {
+      "copied": [
+        "d0bfc629-8686-4c9d-a018-103a9e598fbc",
+        "03b76220-b341-4209-986c-cc41a1976dbf"
+      ],
+      "deleted": [
+        "d0bfc629-8686-4c9d-a018-103a9e598fbc"
+      ],
+      "undone": [
+        "d0bfc629-8686-4c9d-a018-103a9e598fbc",
+        "03b76220-b341-4209-986c-cc41a1976dbf"
+      ],
+      "redone": [
+        "d0bfc629-8686-4c9d-a018-103a9e598fbc"
+      ]
+    }
+  ],
+  "undoSavedVersion": 2,
+  "compare": [
+    {
+      "image": "9b2127f2-139a-4065-873e-96dc593f43d9",
+      "width": 640,
+      "columnsPerRow": [
+        1,
+        1
+      ],
+      "cells": [
+        "甲",
+        "乙"
+      ]
+    },
+    {
+      "image": "d221ddf9-9b4b-49f1-bed6-a5718fd48639",
+      "width": 640,
+      "columnsPerRow": [
+        2
+      ],
+      "cells": [
+        "甲",
+        "乙"
+      ]
+    }
+  ],
+  "merged": {
+    "page": "b8a97098-3f98-46cb-b52b-814406df4fc2",
+    "version": 3,
+    "text": "相同图注本机说明",
+    "image": "d221ddf9-9b4b-49f1-bed6-a5718fd48639"
+  },
+  "history": [
+    {
+      "version": 1,
+      "image": "9b2127f2-139a-4065-873e-96dc593f43d9",
+      "width": 640,
+      "columnsPerRow": [
+        1,
+        1
+      ],
+      "cells": [
+        "甲",
+        "乙"
+      ],
+      "text": "相同图注"
+    },
+    {
+      "version": 2,
+      "image": "d221ddf9-9b4b-49f1-bed6-a5718fd48639",
+      "width": 640,
+      "columnsPerRow": [
+        2
+      ],
+      "cells": [
+        "甲",
+        "乙"
+      ],
+      "text": "相同图注"
+    },
+    {
+      "version": 3,
+      "image": "d221ddf9-9b4b-49f1-bed6-a5718fd48639",
+      "width": 640,
+      "columnsPerRow": [
+        2
+      ],
+      "cells": [
+        "甲",
+        "乙"
+      ],
+      "text": "相同图注本机说明"
+    }
+  ]
+}

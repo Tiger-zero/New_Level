@@ -1,0 +1,26 @@
+
+> new-level@0.1.0 test
+> node --test tests/*.test.mjs
+
+▶ PostgreSQL page API
+  ✔ concurrent saves, idempotent replay, restore and Chinese search (121.145385ms)
+  ✔ malformed content rejected before head version or block indexes change (104.216573ms)
+  ✔ asset owner, hash, historical reference and atomic index rebuild (78.013718ms)
+  ✔ tree operations and soft deletion preserve pre-deleted descendants (70.240657ms)
+✔ PostgreSQL page API (1969.397817ms)
+✔ move and undo an entire chapter with nested headings, a figure and table as one change (5.24263ms)
+✔ reject illegal destinations and preserve preamble and separate parent chapters (0.328477ms)
+✔ chapter fold is local decoration state and nested blocks remain addressable (5.43157ms)
+✔ duplicate assigns new persistent IDs and remaps links inside copied content only (20.871553ms)
+✔ Markdown 导入保留 GFM 表格、待办、代码和嵌套正文，原始 HTML 不进入编辑器 (43.187811ms)
+✔ 格式嵌套中的行内代码在预览时降级，正文满足建页校验 (3.946469ms)
+✔ 引用式链接和图片、混合待办和空文件均可导入 (7.84673ms)
+✔ ZIP 离线资源、HTML 转义、哈希及重新导入时的块和附件映射 (50.67583ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 13
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2224.915763

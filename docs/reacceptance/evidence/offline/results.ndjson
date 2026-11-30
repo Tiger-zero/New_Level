@@ -1,0 +1,13 @@
+{"event":"普通离线刷新","id":"af493dde-b57a-4115-af21-841dc15dfc62","content":"服务器原文。断网输入。","status":"草稿已存本机","headVersion":1}
+{"event":"禁 HTTP 缓存重载","id":"af493dde-b57a-4115-af21-841dc15dfc62","content":"服务器原文。断网输入。","status":"草稿已存本机","headVersion":1}
+{"event":"强制重载","id":"af493dde-b57a-4115-af21-841dc15dfc62","content":"服务器原文。断网输入。","status":"草稿已存本机","headVersion":1}
+{"event":"新浏览器进程，同一配置目录","id":"af493dde-b57a-4115-af21-841dc15dfc62","content":"服务器原文。断网输入。","status":"草稿已存本机","headVersion":1}
+{"event":"在原页离线接续","id":"af493dde-b57a-4115-af21-841dc15dfc62","content":"服务器原文。断网输入。重启后继续。","status":"草稿已存本机","headVersion":1}
+{"event":"活跃会话隔离","otherTabStatus":"有待找回的本机草稿"}
+{"event":"第二窗口独立离线草稿","id":"af493dde-b57a-4115-af21-841dc15dfc62","content":"服务器原文。另一窗口的文字。","status":"草稿已存本机","headVersion":1}
+{"event":"进程重启后从两份草稿选择原页接续","id":"af493dde-b57a-4115-af21-841dc15dfc62","content":"服务器原文。断网输入。重启后继续。","status":"草稿已存本机","headVersion":1}
+{"event":"刷新后保留所选会话","id":"af493dde-b57a-4115-af21-841dc15dfc62","content":"服务器原文。断网输入。重启后继续。","status":"草稿已存本机","headVersion":1}
+{"event":"复网原页保存","id":"af493dde-b57a-4115-af21-841dc15dfc62","version":3,"versions":[3,2,1],"snapshots":["服务器原文。","服务器原文。断网输入。","服务器原文。断网输入。重启后继续。"],"content":"服务器原文。断网输入。重启后继续。"}
+{"event":"历史恢复响应丢失后重试","message":"无法连接服务器，请检查网络后重试。","version":4,"content":"服务器原文。"}
+{"event":"保留旧会话，选择升级前的整篇草稿续写","id":"ba25b20b-1b99-4552-ab5a-c45360095e30","content":"旧版整篇草稿。","status":"草稿已存本机","headVersion":1}
+{"event":"配额故障后成功写入并刷新","id":"ba25b20b-1b99-4552-ab5a-c45360095e30","content":"旧版整篇草稿。配额故障。再次写入。","status":"草稿已存本机","headVersion":1}

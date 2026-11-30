@@ -1,0 +1,54 @@
+{
+  "runId": "131fe8e1-f9d5-4bd5-8d9a-604b778585fa",
+  "pageId": "0e8d16fe-8fcc-4607-826b-5f0cf4d2f958",
+  "url": "http://127.0.0.1:18308",
+  "createdAt": "2026-11-30T15:40:06.386Z",
+  "chromium": "156.0.8078.79",
+  "sample": {
+    "type": "synthetic",
+    "characters": 50000,
+    "headings": 100,
+    "images": 30,
+    "imageBytes": 138420
+  },
+  "results": [
+    {
+      "name": "open-cold-warm",
+      "passed": true,
+      "detail": {
+        "cold": {
+          "n": 10,
+          "medianMs": 401.9,
+          "p95Ms": 424.3,
+          "maxMs": 424.3
+        },
+        "warm": {
+          "n": 10,
+          "medianMs": 216.9,
+          "p95Ms": 249.5,
+          "maxMs": 249.5
+        }
+      }
+    },
+    {
+      "name": "chapter-jumps",
+      "passed": true,
+      "detail": {
+        "n": 100,
+        "medianMs": 12.4,
+        "p95Ms": 13.5,
+        "maxMs": 21.5
+      }
+    },
+    {
+      "name": "input-latency",
+      "passed": true,
+      "detail": {
+        "n": 80,
+        "medianMs": 27.1,
+        "p95Ms": 27.7,
+        "maxMs": 29.7
+      }
+    }
+  ]
+}

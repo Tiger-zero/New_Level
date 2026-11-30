@@ -44,7 +44,7 @@ export default function Outline(p: OutlineProps) {
   return <>
     {p.open && <button className="editor-outline-backdrop" aria-label="收起目录" onClick={p.onClose}/>}
     <aside className={'editor-outline' + (p.open ? ' is-open' : '')} aria-label="页内大纲">
-      <div className="editor-outline-title"><span><Icon name="outline"/>文档大纲</span><button type="button" title="收起大纲" aria-label="收起大纲" onClick={p.onClose}><Icon name="panel"/></button></div>
+      <div className="editor-outline-title"><span><Icon name="outline"/>文档大纲</span><button type="button" title="收起大纲" aria-label="收起大纲" onMouseDown={e => e.preventDefault()} onClick={p.onClose}><Icon name="panel"/></button></div>
       {!p.items.length && <p className="editor-outline-empty">添加标题后将在这里显示。</p>}
       <nav>{p.items.map(c => {
         if (c.parent && (p.folded.has(c.parent) || hidden.has(c.parent))) { hidden.add(c.id); return null }

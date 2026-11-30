@@ -1,4 +1,9 @@
 export type Doc = { type: 'doc'; content: any[] }
+// Replace one contiguous range of top-level blocks. Unchanged JSON nodes are immutable.
+export type BlockEdit = { from: number; removed: number; blocks: any[] }
+function applyEdit(doc: Doc, patch: BlockEdit): Doc {
+  return { ...doc, content: doc.content.slice(0, patch.from).concat(patch.blocks, doc.content.slice(patch.from + patch.removed)) }
+}
 export type Page = {
   id: string
   title: string
@@ -52,7 +57,39 @@ function db() {
     })
   return opened
 }
+// The original string key holds a complete, backwards-readable checkpoint.
+// Numeric sequence numbers sort compound keys in replay order in IndexedDB.
+function patchKeys(key: string) {
+  return IDBKeyRange.bound([key, 0], [key, Infinity])
+}
+async function loadDrafts(range: IDBKeyRange): Promise<Draft[]> {
+  const database = await db()
+  return new Promise((resolve, reject) => {
+    const tx = database.transaction('items')
+    const items = tx.objectStore('items')
+    const drafts: Draft[] = []
+    const scan = items.openCursor(range)
+    scan.onsuccess = () => {
+      const cursor = scan.result
+      if (!cursor) return
+      const draft: Draft = cursor.value
+      const journal = items.getAll(patchKeys(String(cursor.key)))
+      journal.onsuccess = () => {
+        for (const entry of journal.result) {
+          draft.doc = applyEdit(draft.doc, entry.patch)
+          draft.seq = entry.seq
+          draft.at = entry.at
+        }
+        drafts.push(draft)
+        cursor.continue()
+      }
+    }
+    tx.oncomplete = () => resolve(drafts)
+    tx.onabort = () => reject(tx.error || new Error('读取草稿失败'))
+  })
+}
 export async function read<T>(key: string): Promise<T | undefined> {
+  if (key.includes('/draft/')) return (await loadDrafts(IDBKeyRange.only(key)))[0] as T | undefined
   const database = await db()
   return new Promise((resolve, reject) => {
     const req = database.transaction('items').objectStore('items').get(key)
@@ -61,6 +98,7 @@ export async function read<T>(key: string): Promise<T | undefined> {
   })
 }
 export async function list<T>(prefix: string): Promise<T[]> {
+  if (prefix.includes('/draft/')) return await loadDrafts(IDBKeyRange.bound(prefix, prefix + '\uffff')) as T[]
   const database = await db()
   return new Promise((resolve, reject) => {
     const req = database
@@ -71,12 +109,22 @@ export async function list<T>(prefix: string): Promise<T[]> {
     req.onerror = () => reject(req.error)
   })
 }
-export async function store(entries: [string, any][]) {
+export async function store(entries: [IDBValidKey, any][]) {
   const database = await db()
   return new Promise<void>((resolve, reject) => {
     const tx = database.transaction('items', 'readwrite')
     const items = tx.objectStore('items')
-    for (const [key, value] of entries) value === undefined ? items.delete(key) : items.put(value, key)
+    try {
+      for (const [key, value] of entries) {
+        if (typeof key === 'string' && key.includes('/draft/')) items.delete(patchKeys(key))
+        if (value === undefined) items.delete(key)
+        else items.put(value, key)
+      }
+    } catch (error) {
+      tx.abort()
+      reject(error)
+      return
+    }
     tx.oncomplete = () => resolve()
     tx.onabort = () => reject(tx.error || new Error('本机存储不可用'))
     tx.onerror = () => reject(tx.error)
@@ -87,6 +135,17 @@ const tabKey = 'manual-tab'
 export const tab = nav?.type === 'reload' ? sessionStorage.getItem(tabKey) || uuid() : uuid()
 sessionStorage.setItem(tabKey, tab)
 
+// A live writer owns its draft until the document closes. The browser also releases
+// this lock on a process exit, when sessionStorage may no longer identify the tab.
+async function lockDraft(key: string): Promise<(() => void) | undefined> {
+  return new Promise((resolve, reject) => {
+    navigator.locks.request('manual-workspace/' + key, { ifAvailable: true }, (lock) => {
+      if (!lock) return resolve(undefined)
+      return new Promise<void>((release) => resolve(release))
+    }).catch(reject)
+  })
+}
+
 interface Pending {
   baseVersion: number
   key: string
@@ -94,6 +153,7 @@ interface Pending {
   seq: number
 }
 export interface Draft {
+  lockProtected?: boolean
   doc: Doc
   version: number
   seq: number
@@ -104,7 +164,7 @@ export interface Draft {
 }
 type Conflict = { doc: Doc; version: number }
 export class Writer {
-  readonly initialKey = uuid()
+  initialKey = uuid()
   doc: Doc
   initialOutline?: Snapshot['outline']
   initial: Doc
@@ -119,13 +179,65 @@ export class Writer {
   saving = false
   private timer?: ReturnType<typeof setTimeout>
   private stopped = false
+  private writes = Promise.resolve()
   private key: string
   private draftPrefix: string
   onUpdate: () => void = () => {}
+  static async open(user: User, page: Snapshot, selected?: string): Promise<Writer> {
+    const prefix = user.id + '/draft/' + page.id + '/'
+    // A window opened from another tab can inherit its sessionStorage. Without
+    // exclusive locks, only a reload can safely reuse that window's selection.
+    const remembered = navigator.locks || nav?.type === 'reload' ? sessionStorage.getItem(prefix) : null
+    const own = remembered || tab
+    const candidates = await list<Draft>(prefix)
+    const preferred = candidates.find((d) => d.session === (selected || own))
+      || (!selected && candidates.length === 1 ? candidates[0] : undefined)
+    if (selected && !preferred) throw new Error('此草稿已在另一窗口处理，请重新打开页面。')
+    // An older client (or a browser without Web Locks) may be actively writing a
+    // draft without holding a lock. Only copy those across sessions by explicit choice.
+    const canAdopt = preferred && (preferred.session === own || (navigator.locks && preferred.lockProtected))
+    if (canAdopt) {
+      const release = navigator.locks ? await lockDraft(prefix + preferred.session) : () => {}
+      if (release) {
+        try {
+          const draft = await read<Draft>(prefix + preferred.session)
+          if (draft) return new Writer(user, page, draft, preferred.session, release)
+          if (selected) throw new Error('此草稿已在另一窗口处理，请重新打开页面。')
+        } catch (error) {
+          release()
+          throw error
+        }
+        release()
+      } else if (selected) {
+        throw new Error('另一窗口正在编辑此草稿，请关闭该窗口后继续，或将草稿另存为新页。')
+      }
+    }
+    let session = uuid()
+    let release = navigator.locks ? await lockDraft(prefix + session) : () => {}
+    while (!release) {
+      session = uuid()
+      release = await lockDraft(prefix + session)
+    }
+    try {
+      let copy: Draft | undefined
+      if (selected) {
+        const draft = await read<Draft>(prefix + selected)
+        if (!draft) throw new Error('此草稿已在另一窗口处理，请重新打开页面。')
+        copy = { ...draft, session, lockProtected: !!navigator.locks }
+        await store([[prefix + session, copy]])
+      }
+      return new Writer(user, page, copy, session, release)
+    } catch (error) {
+      release()
+      throw error
+    }
+  }
   constructor(
     public user: User,
     public page: Snapshot,
-    draft?: Draft,
+    draft: Draft | undefined,
+    private session: string,
+    private release: () => void,
   ) {
     this.doc = this.initial = draft?.doc || page.doc
     this.version = draft?.version ?? page.version
@@ -134,10 +246,13 @@ export class Writer {
     this.dirty = !!draft
     this.status = draft ? '草稿已存本机' : '已保存到服务器'
     this.draftPrefix = user.id + '/draft/' + page.id + '/'
-    this.key = this.draftPrefix + tab
+    this.key = this.draftPrefix + session
+  }
+  rememberSession() {
+    sessionStorage.setItem(this.draftPrefix, this.session)
   }
   async others() {
-    return (await list<Draft>(this.draftPrefix)).filter((x) => x.session !== tab).sort((a, b) => b.at - a.at)
+    return (await list<Draft>(this.draftPrefix)).filter((x) => x.session !== this.session).sort((a, b) => b.at - a.at)
   }
   private draft(): Draft {
     return {
@@ -146,32 +261,65 @@ export class Writer {
       seq: this.seq,
       pending: this.pending,
       at: Date.now(),
-      session: tab,
+      session: this.session,
+      lockProtected: !!navigator.locks,
       title: this.page.title,
     }
   }
-  private async write(entries: [string, any][]) {
-    try {
-      await store(entries)
-      this.storageError = ''
-    } catch {
-      this.storageError = '本机存储失败，请立即下载草稿'
-      this.onUpdate()
-    }
+  private write(entries: [IDBValidKey, any][], fallback?: Draft) {
+    // A skipped patch would invalidate subsequent offsets. Repair the entire
+    // checkpoint after any failed write, even when later edits were already queued.
+    this.writes = this.writes.then(async () => {
+      try {
+        await store(this.storageError && fallback ? [[this.key, fallback]] : entries)
+        this.storageError = ''
+      } catch {
+        this.storageError = '本机存储失败，请立即下载草稿'
+        this.onUpdate()
+      }
+    })
+    return this.writes
   }
-  edit(doc: Doc) {
+  editBlocks(patch: BlockEdit) {
+    this.edit(applyEdit(this.doc, patch), patch)
+  }
+  edit(doc: Doc, patch?: BlockEdit) {
     if (this.stopped) return
+    const base = !this.dirty ? this.draft() : undefined
     this.doc = doc
     this.seq++
     this.dirty = true
+    const snapshot = this.draft()
     const seq = this.seq
     this.status = this.conflict ? '保存版本冲突' : '正在写入本机'
-    void this.write([[this.key, this.draft()]]).then(() => {
+    this.onUpdate()
+    const entries: [IDBValidKey, any][] = []
+    // Bound offline replay time. Starting a draft pins its own base in the same
+    // transaction so another tab refreshing the page cache cannot change it.
+    if (patch && seq % 128 !== 0) {
+      if (base) entries.push([this.key, base])
+      entries.push([[this.key, seq], {seq, at: snapshot.at, patch}])
+    } else entries.push([this.key, snapshot])
+    void this.write(entries, snapshot).then(() => {
       if (this.dirty && this.seq === seq && !this.saving && !this.conflict)
         this.status = this.storageError ? '本地保存失败' : '草稿已存本机'
       this.onUpdate()
     })
     this.schedule()
+  }
+  applyMerge(doc: Doc) {
+    const latest = this.conflict
+    if (!latest) return
+    this.version = latest.version
+    this.page = { ...this.page, ...latest, outline: undefined }
+    this.pending = undefined
+    this.conflict = undefined
+    this.error = ''
+    this.initial = doc
+    this.initialOutline = undefined
+    this.initialKey = uuid()
+    this.edit(doc)
+    this.onUpdate()
   }
   schedule(delay = 650) {
     clearTimeout(this.timer)
@@ -181,6 +329,9 @@ export class Writer {
     clearTimeout(this.timer)
     if (!this.dirty || this.saving || this.stopped || this.conflict) return
     if (!navigator.onLine) {
+      const seq = this.seq
+      await this.writes
+      if (this.stopped || this.seq !== seq || this.saving || !this.dirty) return
       this.status = this.storageError ? '本地保存失败' : '草稿已存本机'
       this.onUpdate()
       return
@@ -224,18 +375,22 @@ export class Writer {
       }
     } finally {
       this.saving = false
+      if (this.stopped) void this.writes.then(this.release)
       this.onUpdate()
       if (confirmed && this.dirty) this.schedule(50)
     }
   }
   stop() {
     this.stopped = true
+    if (!this.saving) void this.writes.then(this.release)
     clearTimeout(this.timer)
     this.onUpdate = () => {}
   }
   async discard() {
+    const deletion = this.writes.then(() => store([[this.key, undefined]]))
+    this.writes = deletion.catch(() => {})
     this.stop()
-    await store([[this.key, undefined]])
+    await deletion
   }
 }
 export function copyDoc(doc: Doc, sourcePage?: string): Doc {

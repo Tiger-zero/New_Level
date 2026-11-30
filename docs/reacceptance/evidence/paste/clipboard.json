@@ -1,0 +1,454 @@
+{
+  "origin": "http://127.0.0.1:18301",
+  "chromium": "156.0.8078.79",
+  "sourceSha256": "3f2be0bcb5208c658eed2708ec6e6a066e7d1875de44ff1d11fab92d6bd45372",
+  "tests": [
+    {
+      "name": "已托管图片、标题与粗体",
+      "pageId": "802462a3-2d14-45e4-a8d1-44de7e9b7239",
+      "version": 2,
+      "blocks": [
+        [
+          "paragraph",
+          null,
+          "混合结构起点",
+          []
+        ],
+        [
+          "heading",
+          3,
+          "富文本标题核验",
+          []
+        ],
+        [
+          "paragraph",
+          null,
+          "混合粗体内容",
+          [
+            "bold"
+          ]
+        ],
+        [
+          "image",
+          "/api/assets/33b41dc0-701b-4ea3-af83-772404d9cbb4",
+          "混合内图核验"
+        ]
+      ],
+      "images": [
+        {
+          "src": "/api/assets/33b41dc0-701b-4ea3-af83-772404d9cbb4",
+          "sha256": "3f2be0bcb5208c658eed2708ec6e6a066e7d1875de44ff1d11fab92d6bd45372"
+        }
+      ],
+      "dom": [
+        {
+          "id": "14b06f4f-f110-46ff-8e8d-95bb3b1d12be",
+          "type": "P",
+          "text": "混合结构起点",
+          "src": null
+        },
+        {
+          "id": "4947997a-d5b3-443a-80a7-0f83681b5913",
+          "type": "H3",
+          "text": "富文本标题核验",
+          "src": null
+        },
+        {
+          "id": "e63f8d19-a871-4434-848e-fcee5bcae5ab",
+          "type": "P",
+          "text": "混合粗体内容",
+          "src": null
+        },
+        {
+          "id": "0f0196ec-a6dd-4e06-b806-1a4d5b57c8cf",
+          "type": "IMG",
+          "text": "",
+          "src": "/api/assets/33b41dc0-701b-4ea3-af83-772404d9cbb4"
+        }
+      ]
+    },
+    {
+      "name": "三种系统剪贴板格式",
+      "pageId": "1767d662-93df-4803-b6d3-0f0e4d1c11ca",
+      "version": 2,
+      "blocks": [
+        [
+          "paragraph",
+          null,
+          "多类型起点",
+          []
+        ],
+        [
+          "paragraph",
+          null,
+          "多类型配图说明",
+          []
+        ],
+        [
+          "image",
+          "/api/assets/33b41dc0-701b-4ea3-af83-772404d9cbb4",
+          "多类型原图"
+        ]
+      ],
+      "images": [
+        {
+          "src": "/api/assets/33b41dc0-701b-4ea3-af83-772404d9cbb4",
+          "sha256": "3f2be0bcb5208c658eed2708ec6e6a066e7d1875de44ff1d11fab92d6bd45372"
+        }
+      ],
+      "dom": [
+        {
+          "id": "5681c01a-3d7e-4a26-b167-43b645354404",
+          "type": "P",
+          "text": "多类型起点",
+          "src": null
+        },
+        {
+          "id": "0d55d457-5d79-4048-88a1-bf2d36836492",
+          "type": "P",
+          "text": "多类型配图说明",
+          "src": null
+        },
+        {
+          "id": "2ca0bdbc-2e40-4e77-bc31-482d703bdab6",
+          "type": "IMG",
+          "text": "",
+          "src": "/api/assets/33b41dc0-701b-4ea3-af83-772404d9cbb4"
+        }
+      ]
+    },
+    {
+      "name": "站内原生复制",
+      "pageId": "ef22a13d-afb1-4954-94d1-962d45c21839",
+      "version": 2,
+      "blocks": [
+        [
+          "paragraph",
+          null,
+          "多类型起点",
+          []
+        ],
+        [
+          "paragraph",
+          null,
+          "多类型配图说明",
+          []
+        ],
+        [
+          "image",
+          "/api/assets/33b41dc0-701b-4ea3-af83-772404d9cbb4",
+          "多类型原图"
+        ]
+      ],
+      "images": [
+        {
+          "src": "/api/assets/33b41dc0-701b-4ea3-af83-772404d9cbb4",
+          "sha256": "3f2be0bcb5208c658eed2708ec6e6a066e7d1875de44ff1d11fab92d6bd45372"
+        }
+      ],
+      "dom": [
+        {
+          "id": "1d7a11ad-9b4d-4c59-bff3-26f26ced0376",
+          "type": "P",
+          "text": "多类型起点",
+          "src": null
+        },
+        {
+          "id": "5ca7dcba-f895-4aa5-b168-7b2221995fca",
+          "type": "P",
+          "text": "多类型配图说明",
+          "src": null
+        },
+        {
+          "id": "9c2f236f-eb25-4964-a12f-a1e11167cc3f",
+          "type": "IMG",
+          "text": "",
+          "src": "/api/assets/33b41dc0-701b-4ea3-af83-772404d9cbb4"
+        }
+      ]
+    },
+    {
+      "name": "同项中两张不同的图片均保留",
+      "pageId": "ad8fe5ed-a109-4416-ad3d-c40519ff32cd",
+      "version": 2,
+      "blocks": [
+        [
+          "paragraph",
+          null,
+          "多类型配图说明",
+          []
+        ],
+        [
+          "image",
+          "/api/assets/33b41dc0-701b-4ea3-af83-772404d9cbb4",
+          "多类型原图"
+        ],
+        [
+          "image",
+          "/api/assets/8a89afcd-a664-488d-b8df-e618828fffdf",
+          "image.png"
+        ]
+      ],
+      "images": [
+        {
+          "src": "/api/assets/33b41dc0-701b-4ea3-af83-772404d9cbb4",
+          "sha256": "3f2be0bcb5208c658eed2708ec6e6a066e7d1875de44ff1d11fab92d6bd45372"
+        },
+        {
+          "src": "/api/assets/8a89afcd-a664-488d-b8df-e618828fffdf",
+          "sha256": "59ac8e4ea8f10275f66dce64e79fbf47bc2552539974b7661e67f25d0df4e7e9"
+        }
+      ],
+      "dom": [
+        {
+          "id": "fa9bba64-2136-4957-8ec2-0f36fefdc517",
+          "type": "P",
+          "text": "多类型配图说明",
+          "src": null
+        },
+        {
+          "id": "4a9d9799-eb8d-4c37-b004-7497fbedc898",
+          "type": "IMG",
+          "text": "",
+          "src": "/api/assets/33b41dc0-701b-4ea3-af83-772404d9cbb4"
+        },
+        {
+          "id": "11ab0873-3908-4fb5-b085-a654c76a9a68",
+          "type": "IMG",
+          "text": "",
+          "src": "/api/assets/8a89afcd-a664-488d-b8df-e618828fffdf"
+        }
+      ]
+    },
+    {
+      "name": "只有纯文字格式包含的说明",
+      "pageId": "ef9e16cd-a7d4-4a0b-999d-245fd5f40ac0",
+      "version": 2,
+      "blocks": [
+        [
+          "image",
+          "/api/assets/33b41dc0-701b-4ea3-af83-772404d9cbb4",
+          "原图"
+        ],
+        [
+          "paragraph",
+          null,
+          "只有纯文字格式包含的说明",
+          []
+        ]
+      ],
+      "images": [
+        {
+          "src": "/api/assets/33b41dc0-701b-4ea3-af83-772404d9cbb4",
+          "sha256": "3f2be0bcb5208c658eed2708ec6e6a066e7d1875de44ff1d11fab92d6bd45372"
+        }
+      ],
+      "dom": [
+        {
+          "id": "d5eb9763-f089-412f-a0ee-b66cc69b2425",
+          "type": "IMG",
+          "text": "",
+          "src": "/api/assets/33b41dc0-701b-4ea3-af83-772404d9cbb4"
+        },
+        {
+          "id": "16f8360b-0ba5-427a-894c-921900f1c860",
+          "type": "P",
+          "text": "只有纯文字格式包含的说明",
+          "src": null
+        }
+      ]
+    },
+    {
+      "name": "外部图片没有文件时保留原图链接和说明",
+      "pageId": "405fb96a-0af0-4e99-b984-de2c35f039ae",
+      "version": 2,
+      "blocks": [
+        [
+          "paragraph",
+          null,
+          "原图说明",
+          []
+        ],
+        [
+          "paragraph",
+          null,
+          "[外部图片：尺寸图]",
+          [
+            "link"
+          ]
+        ]
+      ],
+      "images": [],
+      "dom": [
+        {
+          "id": "0b1b5ae5-4876-4e6f-836f-0eaee8d1fb05",
+          "type": "P",
+          "text": "原图说明",
+          "src": null
+        },
+        {
+          "id": "6bb5b6b6-d2b9-4eac-9ae1-fd8fdb530527",
+          "type": "P",
+          "text": "[外部图片：尺寸图]",
+          "src": null
+        }
+      ]
+    },
+    {
+      "name": "上传失败后图前图后及待传位置",
+      "pageId": "cfeff761-cbde-4ade-8db4-4f3d0d04edc2",
+      "version": 2,
+      "blocks": [
+        [
+          "paragraph",
+          null,
+          "图前",
+          []
+        ],
+        [
+          "paragraph",
+          null,
+          "待上传：图注",
+          []
+        ],
+        [
+          "paragraph",
+          null,
+          "图后",
+          []
+        ]
+      ],
+      "images": [],
+      "dom": [
+        {
+          "id": "b681adbb-990e-43b6-9835-8a0ed0bd5504",
+          "type": "P",
+          "text": "图前",
+          "src": null
+        },
+        {
+          "id": "39a517b9-e2b8-4566-bf34-91dc56bf2e1d",
+          "type": "P",
+          "text": "待上传：图注",
+          "src": null
+        },
+        {
+          "id": "3d66937f-bbc9-4379-91fb-07d11fbbc0f3",
+          "type": "P",
+          "text": "图后",
+          "src": null
+        }
+      ]
+    },
+    {
+      "name": "刷新后在原位重试上传",
+      "pageId": "cfeff761-cbde-4ade-8db4-4f3d0d04edc2",
+      "version": 3,
+      "blocks": [
+        [
+          "paragraph",
+          null,
+          "图前",
+          []
+        ],
+        [
+          "image",
+          "/api/assets/8b6ee7e3-e001-4e70-bc9d-55dd28a1498e",
+          "图注"
+        ],
+        [
+          "paragraph",
+          null,
+          "图后",
+          []
+        ]
+      ],
+      "images": [
+        {
+          "src": "/api/assets/8b6ee7e3-e001-4e70-bc9d-55dd28a1498e",
+          "sha256": "a2770496c6668e54db3eef9f66a3edccbbaeefcd65ded291ceab1b1d8d668155"
+        }
+      ],
+      "dom": [
+        {
+          "id": "b681adbb-990e-43b6-9835-8a0ed0bd5504",
+          "type": "P",
+          "text": "图前",
+          "src": null
+        },
+        {
+          "id": "39a517b9-e2b8-4566-bf34-91dc56bf2e1d",
+          "type": "IMG",
+          "text": "",
+          "src": "/api/assets/8b6ee7e3-e001-4e70-bc9d-55dd28a1498e"
+        },
+        {
+          "id": "3d66937f-bbc9-4379-91fb-07d11fbbc0f3",
+          "type": "P",
+          "text": "图后",
+          "src": null
+        }
+      ]
+    },
+    {
+      "name": "仅纯文本",
+      "pageId": "4101c79b-5268-41b4-bdb7-13e7c1190571",
+      "version": 2,
+      "blocks": [
+        [
+          "paragraph",
+          null,
+          "第一行剪贴板",
+          []
+        ],
+        [
+          "paragraph",
+          null,
+          "第二行剪贴板",
+          []
+        ]
+      ],
+      "images": [],
+      "dom": [
+        {
+          "id": "66eec473-334e-40ca-ad2f-0c4768c85302",
+          "type": "P",
+          "text": "第一行剪贴板",
+          "src": null
+        },
+        {
+          "id": "3210ddfc-ae48-47ed-ac9d-5f826174c151",
+          "type": "P",
+          "text": "第二行剪贴板",
+          "src": null
+        }
+      ]
+    },
+    {
+      "name": "仅 PNG",
+      "pageId": "d9b1e613-6973-4669-920f-87dc27c62f0b",
+      "version": 2,
+      "blocks": [
+        [
+          "image",
+          "/api/assets/82a08f7d-414e-4c95-9263-6fee0b13ef33",
+          "image.png"
+        ]
+      ],
+      "images": [
+        {
+          "src": "/api/assets/82a08f7d-414e-4c95-9263-6fee0b13ef33",
+          "sha256": "a2770496c6668e54db3eef9f66a3edccbbaeefcd65ded291ceab1b1d8d668155"
+        }
+      ],
+      "dom": [
+        {
+          "id": "6c09f16c-7068-49d7-bab1-5fc443481112",
+          "type": "IMG",
+          "text": "",
+          "src": "/api/assets/82a08f7d-414e-4c95-9263-6fee0b13ef33"
+        }
+      ]
+    }
+  ]
+}
