@@ -1,0 +1,149 @@
+import type { Node as DocNode } from '@tiptap/pm/model'
+import { Fragment } from '@tiptap/pm/model'
+import { closeHistory } from '@tiptap/pm/history'
+import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
+import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
+
+export interface Chapter {
+  id: string
+  title: string
+  level: number
+  parent: string | null
+  start: number
+  end: number
+}
+
+// Only a heading directly under the document starts a chapter. Table cells,
+// blockquotes and list items may contain headings without ending a chapter.
+export function chapters(doc: DocNode): Chapter[] {
+  const result: Chapter[] = []
+  const ancestors: Chapter[] = []
+  doc.forEach((node, start) => {
+    if (node.type.name !== 'heading') return
+    const level = Number(node.attrs.level)
+    while (ancestors.length && ancestors[ancestors.length - 1].level >= level) {
+      ancestors.pop()!.end = start
+    }
+    const item = {
+      id: String(node.attrs.id || ''), title: node.textContent || '未命名章节',
+      level, parent: ancestors.at(-1)?.id ?? null, start, end: doc.content.size,
+    }
+    ancestors.push(item)
+    result.push(item)
+  })
+  return result
+}
+
+export function blockOffset(doc: DocNode, id: string): number | null {
+  let found: number | null = null
+  doc.descendants((node, pos) => {
+    if (found !== null) return false
+    if (node.attrs.id === id) { found = pos; return false }
+    return true
+  })
+  return found
+}
+
+export function moveSection(view: EditorView, sourceId: string, targetId: string, after: boolean): boolean {
+  const index = chapters(view.state.doc)
+  const source = index.find(s => s.id === sourceId)
+  const target = index.find(s => s.id === targetId)
+  if (!source || !target || target.id === source.id || target.level !== source.level || target.parent !== source.parent) return false
+  return moveRange(view, source.start, source.end, after ? target.end : target.start)
+}
+
+export function moveRange(view: EditorView, from: number, to: number, dest: number): boolean {
+  if (dest >= from && dest <= to) return false
+  const { state } = view
+  const moved = state.doc.content.cut(from, to)
+  const tr = closeHistory(state.tr)
+  tr.delete(from, to)
+  const position = dest > to ? dest - (to - from) : dest
+  tr.insert(position, moved)
+  tr.setSelection(TextSelection.near(tr.doc.resolve(position + 1)))
+  view.dispatch(tr)
+  // Both boundaries matter: subsequent typing must not join the move.
+  view.dispatch(closeHistory(view.state.tr))
+  return true
+}
+
+const foldKey = new PluginKey<{ ids: Set<string>, decorations: DecorationSet }>('chapter-fold')
+
+function foldDecorations(doc: DocNode, ids: Set<string>) {
+  if (!ids.size) return DecorationSet.empty
+  const marks: Decoration[] = []
+  let hiddenTo = -1
+  const ranges = new Map(chapters(doc).map(s => [s.start, s.end]))
+  doc.forEach((node, pos) => {
+    if (pos < hiddenTo) marks.push(Decoration.node(pos, pos + node.nodeSize, { class: 'editor-fold-hidden' }))
+    if (ids.has(node.attrs.id) && ranges.has(pos)) {
+      hiddenTo = Math.max(hiddenTo, ranges.get(pos)!)
+      marks.push(Decoration.node(pos, pos + node.nodeSize, { 'data-folded': 'true' }))
+    }
+  })
+  return DecorationSet.create(doc, marks)
+}
+
+export function foldPlugin() {
+  return new Plugin({
+    key: foldKey,
+    state: {
+      init: () => ({ ids: new Set<string>(), decorations: DecorationSet.empty }),
+      apply(tr, old) {
+        const ids = tr.getMeta(foldKey) as Set<string> | undefined
+        if (!ids && !tr.docChanged) return old
+        return { ids: ids ?? old.ids, decorations: foldDecorations(tr.doc, ids ?? old.ids) }
+      },
+    },
+    props: { decorations(state) { return foldKey.getState(state)?.decorations } },
+  })
+}
+export function applyFold(view: EditorView, ids: Set<string>) {
+  view.dispatch(view.state.tr.setMeta(foldKey, ids))
+}
+
+export const pendingKey = new PluginKey<Map<string, number>>('upload-positions')
+export function uploadPositions() {
+  return new Plugin({
+    key: pendingKey,
+    state: {
+      init: () => new Map<string, number>(),
+      apply(tr, old) {
+        const change = tr.getMeta(pendingKey) as { id: string, pos?: number } | undefined
+        if (!tr.docChanged && !change) return old
+        const next = new Map<string, number>()
+        for (const [id, pos] of old) next.set(id, tr.mapping.map(pos))
+        if (change?.pos !== undefined) next.set(change.id, change.pos)
+        else if (change) next.delete(change.id)
+        return next
+      },
+    },
+  })
+}
+
+// Used for duplicating a block, including links between nodes in the copy.
+export function duplicateFragment(fragment: Fragment) {
+  const ids = new Map<string, string>()
+  fragment.descendants(node => {
+    if (node.attrs.id) ids.set(node.attrs.id, crypto.randomUUID())
+  })
+  function copy(content: Fragment): Fragment {
+    const nodes: DocNode[] = []
+    content.forEach(node => {
+      const marks = node.marks.map(mark => {
+        if (mark.type.name !== 'link') return mark
+        const href = String(mark.attrs.href || '')
+        const hash = href.lastIndexOf('#b-')
+        if (hash < 0) return mark
+        const id = ids.get(href.slice(hash + 3))
+        return id ? mark.type.create({ ...mark.attrs, href: href.slice(0, hash + 3) + id }) : mark
+      })
+      nodes.push(node.isText ? node.mark(marks) : node.type.create(
+        node.attrs.id ? { ...node.attrs, id: ids.get(node.attrs.id) } : node.attrs,
+        copy(node.content), marks,
+      ))
+    })
+    return Fragment.from(nodes)
+  }
+  return copy(fragment)
+}

@@ -1,0 +1,206 @@
+import { fromMarkdown } from 'mdast-util-from-markdown'
+import { gfmFromMarkdown, gfmToMarkdown } from 'mdast-util-gfm'
+import { gfm } from 'micromark-extension-gfm'
+import { toMarkdown } from 'mdast-util-to-markdown'
+
+export type DocNode = {
+  type: string
+  text?: string
+  attrs?: Record<string, any>
+  marks?: { type: string, attrs?: Record<string, any> }[]
+  content?: DocNode[]
+}
+type Md = { type: string, children?: Md[], [key: string]: any }
+const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
+export const isId = (v: unknown): v is string => typeof v === 'string' && uuid.test(v)
+const localAsset = /^\/api\/assets\/([a-f\d-]+)$/i
+export function assetId(node: DocNode) {
+  const id = node.attrs?.assetId || localAsset.exec(node.attrs?.src || '')?.[1]
+  return isId(id) ? id : null
+}
+export function safeLink(value: unknown): string | null {
+  if (typeof value !== 'string' || /[\x00-\x20\\]/.test(value)) return null
+  if (/^https?:\/\//i.test(value) || /^mailto:[^/]/i.test(value) || /^#b-[a-f\d-]+$/i.test(value) || /^\/p\/[a-f\d-]+(?:#b-[a-f\d-]+)?$/i.test(value) || localAsset.test(value)) return value
+  return null
+}
+const txt = (value: string): Md => ({type:'text', value})
+const paragraph = (content: DocNode[] = []): DocNode => ({type:'paragraph', attrs:{id:crypto.randomUUID()}, ...(content.length ? {content} : {})})
+export function textOf(n: DocNode): string {
+  if (n.type === 'hardBreak') return '\n'
+  return n.text ?? (n.content || []).map(textOf).join('')
+}
+export function readMarkdown(input: string) {
+  const warnings = new Set<string>()
+  const ast = fromMarkdown(input.replace(/^\uFEFF/, ''), {extensions:[gfm()], mdastExtensions:[gfmFromMarkdown()]}) as Md
+  const defs = new Map<string, Md>()
+  function gatherDefs(n: Md) {
+    if (n.type === 'definition' && !defs.has(n.identifier)) defs.set(n.identifier, n)
+    n.children?.forEach(gatherDefs)
+  }
+  gatherDefs(ast)
+  function reference(n: Md): Md {
+    if (n.type !== 'linkReference' && n.type !== 'imageReference') return n
+    const def = defs.get(n.identifier)
+    return {...n, type:n.type === 'imageReference' ? 'image' : 'link', url:def?.url, title:def?.title}
+  }
+  function inline(input: Md, marks: DocNode['marks'] = []): DocNode[] {
+    const n = reference(input)
+    const text = (s: string): DocNode[] => s ? [{type:'text', text:s, ...(marks.length ? {marks} : {})}] : []
+    if (n.type === 'text') return text(n.value)
+    if (n.type === 'inlineCode') return [{type:'text', text:n.value, marks:[...(marks||[]), {type:'code'}]}]
+    if (n.type === 'break') return [{type:'hardBreak'}]
+    if (n.type === 'html') { warnings.add('原始 HTML 标签已忽略。'); return [] }
+    if (n.type === 'image') {
+      warnings.add('非本库图片或嵌套行内图片已转为文字或链接。导入本应用的图文 ZIP 可保留附件。')
+      const href = safeLink(n.url)
+      return inline(txt(n.alt || n.url || '图片'), href ? [...marks, {type:'link',attrs:{href}}] : marks)
+    }
+    const markType = ({emphasis:'italic',strong:'bold',delete:'strike'} as Record<string,string>)[n.type]
+    let next = marks
+    if (markType) next = [...marks, {type:markType}]
+    if (n.type === 'link') {
+      const href = safeLink(n.url)
+      if (href) next = [...marks, {type:'link',attrs:{href}}]
+      else warnings.add('相对或不支持的链接保留了标签文字，未导入目标。')
+    }
+    return (n.children || []).flatMap(child => inline(child, next))
+  }
+  function block(type: string, content: DocNode[], attrs = {}): DocNode {
+    return {type, attrs:{...attrs,id:crypto.randomUUID()}, ...(content.length ? {content} : {})}
+  }
+  function blocks(n: Md): DocNode[] {
+    const c = n.children || []
+    switch (n.type) {
+      case 'paragraph': {
+        const result: DocNode[] = []
+        let inlines: DocNode[] = []
+        for (const child of c) {
+          const v = reference(child)
+          const id = localAsset.exec(v.url || '')?.[1]
+          if (v.type === 'image' && isId(id)) {
+            if (inlines.length) result.push(paragraph(inlines))
+            inlines = []
+            result.push(block('image', [], {assetId:id,src:v.url,alt:v.alt || '',title:v.title || null}))
+          } else if (v.type === 'link' && c.length === 1 && isId(id)) {
+            result.push(block('attachment', [], {assetId:id, name:inline(v).map(textOf).join('') || '附件'}))
+          } else inlines.push(...inline(v))
+        }
+        if (inlines.length || !result.length) result.push(paragraph(inlines))
+        return result
+      }
+      case 'heading': return [block('heading',c.flatMap(v=>inline(v)),{level:n.depth})]
+      case 'code': return [block('codeBlock',n.value ? [{type:'text',text:n.value}] : [],{language:n.lang || null})]
+      case 'blockquote': return [block('blockquote',c.length ? c.flatMap(blocks) : [paragraph()])]
+      case 'list': {
+        // Mixed checklists are split into consecutive lists so plain items stay plain.
+        const result: DocNode[] = []
+        c.forEach((item,index) => {
+          const task = typeof item.checked === 'boolean'
+          const type = task ? 'taskList' : n.ordered ? 'orderedList' : 'bulletList'
+          let list = result.at(-1)
+          if (list?.type !== type) { list = block(type,[],n.ordered && !task ? {start:(n.start ?? 1)+index} : {}); list.content=[]; result.push(list) }
+          const children = (item.children || []).flatMap(blocks)
+          if (children[0]?.type !== 'paragraph') children.unshift(paragraph())
+          list.content!.push(block(task ? 'taskItem' : 'listItem',children,task ? {checked:item.checked} : {}))
+        })
+        return result
+      }
+      case 'table': {
+        const width = Math.max(...c.map(row=>(row.children || []).length))
+        return [block('table',c.map((row,i)=>block('tableRow', Array.from({length:width},(_,j)=>block(i===0 ? 'tableHeader' : 'tableCell',[paragraph((row.children?.[j]?.children || []).flatMap(v=>inline(v)))])))))]
+      }
+      case 'thematicBreak': return [block('horizontalRule',[])]
+      case 'definition': return []
+      case 'html': warnings.add('原始 HTML 标签已忽略。'); return []
+      default: warnings.add('以下 Markdown 扩展已降级或省略：'+n.type); return c.flatMap(blocks)
+    }
+  }
+  const content: DocNode[] = []
+  const anchors = new Map<string,string>()
+  let previousAnchor: string | undefined
+  for (const item of ast.children || []) {
+    const rawHtml = item.type === 'html' ? item.value :
+      item.type === 'paragraph' && item.children?.every(v=>v.type === 'html') ? item.children.map(v=>v.value).join('') : ''
+    const match = /^<a id="b-([a-f\d-]+)"><\/a>$/i.exec(rawHtml.trim())
+    if (match && isId(match[1])) {
+      previousAnchor = match[1]
+      continue
+    }
+    const nodes = blocks(item)
+    if (previousAnchor && nodes[0]?.attrs?.id) anchors.set(previousAnchor,nodes[0].attrs.id)
+    previousAnchor = undefined
+    content.push(...nodes)
+  }
+  function remap(n: DocNode) {
+    for (const m of n.marks || []) {
+      const href = m.attrs?.href
+      if (m.type === 'link' && typeof href === 'string' && href.startsWith('#b-')) {
+        const mapped = anchors.get(href.slice(3))
+        if (mapped) m.attrs = {href:'#b-'+mapped}
+        else warnings.add('文中有未找到目标的块定位链接。')
+      }
+    }
+    n.content?.forEach(remap)
+  }
+  content.forEach(remap)
+  return {doc: {type:'doc',content:content.length ? content : [paragraph()]} as DocNode, warnings:[...warnings]}
+}
+export type Resolver = (n: DocNode) => string
+export type Links = (href: string) => string | null
+export const appAsset: Resolver = n => assetId(n) ? '/api/assets/'+assetId(n) : ''
+export function writeMarkdown(doc: DocNode, resolve: Resolver = appAsset, link: Links = safeLink, anchors = false) {
+  const warnings = new Set<string>()
+  function inline(n: DocNode): Md[] {
+    if (n.type === 'hardBreak') return [{type:'break'}]
+    if (n.type !== 'text') return []
+    let result: Md = txt(n.text || '')
+    if (n.marks?.some(m=>m.type==='code')) result = {type:'inlineCode',value:n.text || ''}
+    for (const m of n.marks || []) {
+      if (m.type === 'code') continue
+      const type = ({bold:'strong',italic:'emphasis',strike:'delete'} as Record<string,string>)[m.type]
+      if (type) result = {type,children:[result]}
+      else if (m.type === 'link') {
+        const url = link(String(m.attrs?.href || ''))
+        if (url) result = {type:'link',url,children:[result]}
+      } else warnings.add('Markdown 未保留格式：'+m.type)
+    }
+    return [result]
+  }
+  function asListItem(n: DocNode): Md {
+    return {type:'listItem',checked:n.type==='taskItem' ? !!n.attrs?.checked : null, children:(n.content || []).map(one)}
+  }
+  function one(n: DocNode): Md {
+    const c = n.content || []
+    switch(n.type) {
+      case 'heading': return {type:'heading',depth:n.attrs?.level || 1,children:c.flatMap(inline)}
+      case 'codeBlock': return {type:'code',lang:n.attrs?.language || null,value:textOf(n)}
+      case 'blockquote': return {type:'blockquote',children:c.map(one)}
+      case 'bulletList': case 'orderedList': case 'taskList': return {type:'list',ordered:n.type==='orderedList',start:n.attrs?.start || 1,children:c.map(asListItem)}
+      case 'image': case 'attachment': {
+        const url = resolve(n)
+        if (!url) warnings.add('缺失附件路径。')
+        const name = n.attrs?.alt || n.attrs?.name || (n.type==='image'?'图片':'附件')
+        const children = url ? [n.type==='image' ? {type:'image',url,alt:name,title:n.attrs?.title || null} : {type:'link',url,children:[txt(name)]}] : [txt(name)]
+        return {type:'paragraph',children}
+      }
+      case 'table':
+        if (c.some((row,index)=>(row.content || []).some(cell=>cell.type !== (index ? 'tableCell' : 'tableHeader'))))
+          warnings.add('GFM 表格将首行作为表头，其他行作为正文。')
+        return {type:'table',children:c.map(row=>({type:'tableRow',children:(row.content || []).map(cell=>{
+        const simple = cell.content?.length===1 && cell.content[0].type==='paragraph' && !(Number(cell.attrs?.colspan)>1 || Number(cell.attrs?.rowspan)>1)
+        if (!simple) warnings.add('复杂表格单元格在 Markdown 中已展平。')
+        return {type:'tableCell',children:simple ? (cell.content![0].content || []).flatMap(inline) : [txt((cell.content||[]).map(textOf).join(' '))]}
+      })}))}
+      case 'horizontalRule': return {type:'thematicBreak'}
+      default:
+        if (n.type!=='paragraph') warnings.add('Markdown 未保留块类型：'+n.type)
+        return {type:'paragraph',children:n.type==='paragraph' ? c.flatMap(inline) : [txt(textOf(n))]}
+    }
+  }
+  const children: Md[] = []
+  for (const n of doc.content || []) {
+    if (anchors && isId(n.attrs?.id)) children.push({type:'html',value:'<a id="b-'+n.attrs.id+'"></a>'})
+    children.push(one(n))
+  }
+  return {markdown:toMarkdown({type:'root',children} as any,{extensions:[gfmToMarkdown()],bullet:'-', fences:true}),warnings:[...warnings]}
+}

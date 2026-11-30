@@ -1,0 +1,439 @@
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { EditorContent, useEditor, type Editor as TiptapEditor } from '@tiptap/react'
+import { Fragment } from '@tiptap/pm/model'
+import { closeHistory } from '@tiptap/pm/history'
+import { TextSelection } from '@tiptap/pm/state'
+import type { EditorView } from '@tiptap/pm/view'
+import { manuscriptExtensions } from './editor/schema'
+import { applyFold, blockOffset, chapters, duplicateFragment, moveRange, moveSection, pendingKey, type Chapter } from './editor/sections'
+import { storedFiles, storeFile, type PendingFile } from './editor/files'
+import Outline from './editor/Outline'
+import { Icon } from './editor/icons'
+import './editor/editor.css'
+
+interface Props {
+  initialOutline?: {id:string, level:number, text:string}[],
+  content: any, readOnly?: boolean, jump?: {id: string, seq: number},
+  onChange: (json: any) => void, onUpload: (file: File) => Promise<{id: string, name: string, mime: string}>
+}
+interface Point { x: number, y: number }
+interface Menu extends Point { kind: 'slash' | 'plus' | 'toolbar', query: string, start: number, selected: number, anchor?: string }
+interface Gutter { id: string, top: number }
+const choices = [
+  ['p','正文','T','段落 paragraph text'], ['h1','一级标题','H1','heading title 标题1 biaoti'],
+  ['h2','二级标题','H2','heading title 标题2 biaoti'], ['h3','三级标题','H3','heading title 标题3 biaoti'],
+  ['h4','四级标题','H4','heading title 标题4'], ['h5','五级标题','H5','heading title 标题5'], ['h6','六级标题','H6','heading title 标题6'],
+  ['bullet','无序列表','•','bullet list liebiao'], ['ordered','有序列表','1.','ordered list liebiao'],
+  ['task','待办列表','☑','task todo 任务清单 daiban'], ['quote','引用','❝','quote yinyong'],
+  ['code','代码块','<>','code daima'], ['image','图片','▧','image tupian photo'],
+  ['file','附件','⌑','attachment file fujian'], ['table','普通表格','▦','table biaoge'],
+]
+const filterChoices = (query: string) => choices.filter(c => c.join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+const pageKey = () => location.pathname
+function readFolds(): Set<string> {
+  try { return new Set(JSON.parse(localStorage.getItem('folds:'+pageKey()) || '[]')) } catch { return new Set() }
+}
+function place(x: number,y: number,height: number,width: number): CSSProperties {
+  return {left: Math.max(6,Math.min(innerWidth-width-6,x)), top: Math.max(6, Math.min(innerHeight-height-6,y))}
+}
+function Button({label, icon, onClick, disabled = false}: {label: string, icon: string, onClick: () => void, disabled?: boolean}) {
+  return <button type="button" className="editor-tool" aria-label={label} title={label} disabled={disabled} onMouseDown={e => e.preventDefault()} onClick={onClick}><Icon name={icon}/></button>
+}
+function equalOutline(a: Chapter[], b: Chapter[]) {
+  return a.length === b.length && a.every((s,i) => s.id === b[i].id && s.title === b[i].title && s.level === b[i].level && s.parent === b[i].parent)
+}
+function currentBlock(view: EditorView) {
+  const { $from } = view.state.selection
+  const pos = $from.depth ? $from.before(1) : $from.pos
+  return {pos, node: view.state.doc.nodeAt(pos)}
+}
+
+export default function Editor(props: Props) {
+  const propsRef = useRef(props)
+  propsRef.current = props
+  const shell = useRef<HTMLDivElement>(null)
+  const uploader = useRef<HTMLInputElement>(null)
+  const [outline, setOutline] = useState<Chapter[]>(() => {
+    const parents: Chapter[] = []
+    return (props.initialOutline || []).map(h => {
+      while (parents.length && parents[parents.length - 1].level >= h.level) parents.pop()
+      const entry = {id:h.id,title:h.text || '未命名章节',level:h.level,parent:parents.at(-1)?.id ?? null,start:0,end:0}
+      parents.push(entry)
+      return entry
+    })
+  })
+  const [folded, setFolded] = useState<Set<string>>(readFolds)
+  const [active, setActive] = useState('')
+  const [moving, setMoving] = useState<string | null>(null)
+  const [desktopOutline, setDesktopOutline] = useState(true)
+  const [mobileOutline, setMobileOutline] = useState(false)
+  const [gutter, setGutter] = useState<Gutter | null>(null)
+  const [blockMenu, setBlockMenu] = useState<(Point & { id: string }) | null>(null)
+  const [menu, reactSetMenu] = useState<Menu | null>(null)
+  const menuRef = useRef<Menu | null>(null)
+  const setMenu = (value: Menu | null) => { menuRef.current = value; reactSetMenu(value) }
+  const [floating, setFloating] = useState<Point | null>(null)
+  const [link, setLink] = useState<string | null>(null)
+  const [notice, setNotice] = useState('')
+  const [files, setFiles] = useState<PendingFile[]>([])
+  const [uploading, setUploading] = useState('')
+  const busy = useRef(false)
+  const drag = useRef('')
+  const [line, setLine] = useState<number | null>(null)
+  const dropPosition = useRef(0)
+  const fileKind = useRef<'image' | 'attachment'>('attachment')
+  const uploadAt = useRef<number | null>(null)
+  const dismissedSlash = useRef('')
+  const alive = useRef(true)
+  const composing = useRef(false)
+  const readOnly = !!props.readOnly
+  const actions = useRef<{
+    update:(e:TiptapEditor, changed:boolean)=>void, key:(e:KeyboardEvent, v:EditorView)=>boolean,
+    fileDrop:(files:File[], pos:number)=>void,
+  }>({update:()=>{},key:()=>false,fileDrop:()=>{}})
+  const editor = useEditor({
+    extensions: manuscriptExtensions,
+    content: props.content ?? {type:'doc', content:[{type:'paragraph'}]},
+    editable: !readOnly,
+    shouldRerenderOnTransaction: false,
+    editorProps: {
+      attributes: { class:'editor-prose', lang:'zh-CN', 'aria-label':'文档正文', role:'textbox', 'aria-multiline':'true', spellcheck:'false' },
+      handleKeyDown: (view, e) => actions.current.key(e,view),
+      handleDOMEvents: {
+        compositionstart: () => { composing.current = true; setMenu(null); setFloating(null); return false },
+        compositionend: () => { composing.current = false; return false },
+      },
+      handlePaste(view,e) {
+        const files = Array.from(e.clipboardData?.files || [])
+        if (!files.length || propsRef.current.readOnly) return false
+        actions.current.fileDrop(files,view.state.selection.from)
+        return true
+      },
+      handleDrop(view,e) {
+        const files = Array.from(e.dataTransfer?.files || [])
+        if (!files.length || propsRef.current.readOnly) return false
+        actions.current.fileDrop(files,view.posAtCoords({left:e.clientX,top:e.clientY})?.pos ?? view.state.selection.from)
+        return true
+      },
+    },
+    onTransaction({editor,transaction}) { actions.current.update(editor,transaction.docChanged) },
+    onUpdate({editor}) { if (!propsRef.current.readOnly) propsRef.current.onChange(editor.getJSON()) },
+  })
+  function showGutter(view: EditorView, pos: number) {
+    const node = view.state.doc.nodeAt(pos)
+    const dom = view.nodeDOM(pos)
+    if (!node?.attrs.id || !(dom instanceof HTMLElement) || !shell.current) return
+    const rect = dom.getBoundingClientRect()
+    const top = rect.top-shell.current.getBoundingClientRect().top + Math.min(8,Math.max(0,(rect.height-24)/2))
+    setGutter(old => old && old.id === node.attrs.id && Math.abs(old.top-top)<1 ? old : {id:node.attrs.id,top})
+  }
+  function refreshSelection(ed:TiptapEditor, changed:boolean) {
+    if (ed.isDestroyed) return
+    const {view,state} = ed
+    if (changed) {
+      const next = chapters(state.doc)
+      setOutline(old => equalOutline(old,next) ? old : next)
+    }
+    if (readOnly || composing.current || view.composing) return
+    if (!view.hasFocus()) return
+    const {$from,from,to,empty} = state.selection
+    showGutter(view,currentBlock(view).pos)
+    if (empty || !($from.parent.isTextblock)) setFloating(null)
+    else {
+      const at = view.coordsAtPos(from), end = view.coordsAtPos(to)
+      setFloating({x: (at.left+end.left)/2-65,y:at.top-41})
+    }
+    const typed = $from.parent.type.name === 'paragraph' && empty ? $from.parent.textBetween(0,$from.parentOffset) : ''
+    const signature = $from.start()+':'+typed
+    if (/^\/[^/\s]{0,32}$/.test(typed) && typed.length === $from.parent.content.size && dismissedSlash.current !== signature) {
+      const rect = view.coordsAtPos(from), q = typed.slice(1), old = menuRef.current
+      setMenu({kind:'slash',x:rect.left-4,y:rect.bottom+5,query:q,start:from-typed.length,selected:old?.kind==='slash' && old.query===q ? old.selected : 0})
+    } else if (menuRef.current?.kind === 'slash') setMenu(null)
+    if (!typed.startsWith('/')) dismissedSlash.current = ''
+  }
+  actions.current.update = refreshSelection
+  useEffect(() => {
+    alive.current = true
+    if (!editor) return
+    const initial = chapters(editor.state.doc)
+    setOutline(cached => equalOutline(cached,initial) ? cached : initial)
+    applyFold(editor.view,readFolds())
+    const page = pageKey()
+    storedFiles(page).then(restored => { if (alive.current && pageKey()===page) setFiles(restored) }).catch(()=>{})
+    return () => { alive.current=false }
+  },[editor])
+  useEffect(() => { editor?.setEditable(!readOnly,false) },[editor,readOnly])
+  const saveFolds = (ids:Set<string>) => {
+    setFolded(ids)
+    if (editor) applyFold(editor.view,ids)
+    try { localStorage.setItem('folds:'+pageKey(),JSON.stringify([...ids])) } catch { /* Folding remains available for this session. */ }
+  }
+  function jumpTo(id:string, writeHash:boolean, focus = true) {
+    if (!editor || editor.isDestroyed) return
+    const {view} = editor, pos = blockOffset(view.state.doc,id)
+    if (pos === null) { setNotice('这个内容块已移除。'); return }
+    const next = readFolds()
+    for (const c of chapters(view.state.doc)) if (c.start < pos && c.end > pos) next.delete(c.id)
+    if (next.size !== folded.size || [...next].some(item => !folded.has(item))) saveFolds(next)
+    if (focus && !readOnly) {
+      const node = view.state.doc.nodeAt(pos)
+      const caret = node?.isTextblock ? pos+1+node.content.size : pos
+      view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(caret))))
+      view.dom.focus({preventScroll:true})
+    }
+    const dom = view.nodeDOM(pos)
+    if (dom instanceof Element) dom.scrollIntoView({block:'start',behavior:'instant'})
+    setActive(id)
+    if (writeHash) history.replaceState(history.state,'',location.pathname+location.search+'#b-'+encodeURIComponent(id))
+    setMobileOutline(false)
+  }
+  const jumpFn = useRef(jumpTo)
+  jumpFn.current = jumpTo
+  useEffect(() => {
+    if (!editor) return
+    const follow = () => {
+      const hash = location.hash.slice(1)
+      if (hash.startsWith('b-')) jumpFn.current(hash.slice(2),false,false)
+    }
+    const frame = requestAnimationFrame(follow)
+    window.addEventListener('hashchange',follow)
+    return () => { cancelAnimationFrame(frame); window.removeEventListener('hashchange',follow) }
+  },[editor])
+  useEffect(() => { if (editor && props.jump?.id) jumpFn.current(props.jump.id,true) },[editor,props.jump?.seq,props.jump?.id])
+  useEffect(() => {
+    if (!editor) return
+    const headings = Array.from(editor.view.dom.querySelectorAll<HTMLElement>(':scope > :is(h1,h2,h3,h4,h5,h6)[data-id]'))
+    let frame = 0
+    let scrollRoot:HTMLElement|null = editor.view.dom.parentElement
+    while (scrollRoot && !/(auto|scroll)/.test(getComputedStyle(scrollRoot).overflowY)) scrollRoot=scrollRoot.parentElement
+    const scan = () => {
+      frame=0
+      const line = (scrollRoot?.getBoundingClientRect().top ?? 0)+100
+      let id = ''
+      for (const h of headings) {
+        if (!h.isConnected || h.classList.contains('editor-fold-hidden')) continue
+        if (h.getBoundingClientRect().top > line) { if (!id) id=h.dataset.id||''; break }
+        id = h.dataset.id || ''
+      }
+      setActive(id)
+    }
+    const scroll = (event:Event) => {
+      if (event.target instanceof Element && event.target.closest('.editor-outline,.editor-popup')) return
+      if (!frame) frame=requestAnimationFrame(scan)
+      if (menuRef.current?.kind!=='slash') setMenu(null)
+      setFloating(null); setBlockMenu(null)
+    }
+    scan()
+    document.addEventListener('scroll',scroll,true); window.addEventListener('resize',scroll)
+    return () => { document.removeEventListener('scroll',scroll,true); window.removeEventListener('resize',scroll); cancelAnimationFrame(frame) }
+  },[editor,outline,folded])
+  useEffect(() => {
+    const click=(e:PointerEvent) => {
+      if (e.target instanceof Element && !e.target.closest('.editor-popup,.editor-gutter,.editor-toolbar,.editor-float,.editor-modal,.editor-prose')) {
+        setMenu(null); setBlockMenu(null); setFloating(null)
+      }
+    }
+    document.addEventListener('pointerdown',click)
+    return ()=>document.removeEventListener('pointerdown',click)
+  },[])
+  function fold(id:string) {
+    const ids = new Set(folded)
+    if (!ids.delete(id)) { jumpTo(id,false,false); ids.add(id) }
+    saveFolds(ids)
+  }
+  function move(source:string,target:string,after:boolean) {
+    if (editor && moveSection(editor.view,source,target,after)) jumpTo(source,true)
+  }
+  function openFiles(kind:'image'|'attachment',at:number) {
+    fileKind.current=kind; uploadAt.current=at
+    if (uploader.current) { uploader.current.accept = kind==='image' ? 'image/png,image/jpeg,image/webp,image/gif,image/avif' : ''; uploader.current.click() }
+  }
+  async function sendFile(p:PendingFile, current:TiptapEditor) {
+    const asset = await propsRef.current.onUpload(p.file)
+    if (!alive.current || current.isDestroyed || p.page!==pageKey()) return
+    const {view} = current, anchor = p.anchor ? blockOffset(view.state.doc,p.anchor) : null
+    const pos = pendingKey.getState(view.state)?.get(p.id) ?? (anchor!==null ? anchor+(view.state.doc.nodeAt(anchor)?.nodeSize||0) : view.state.doc.content.size)
+    const isImage=p.kind==='image' && /^image\/(png|jpeg|webp|gif|avif)$/i.test(asset.mime)
+    const node=isImage ? {type:'image',attrs:{src:'/api/assets/'+asset.id,assetId:asset.id,alt:asset.name}} : {type:'attachment',attrs:{assetId:asset.id,name:asset.name}}
+    if (!current.commands.insertContentAt(pos,node)) throw new Error('插入文件失败，请重试。')
+    view.dispatch(view.state.tr.setMeta(pendingKey,{id:p.id}))
+    await storeFile(p,true)
+    setFiles(old=>old.filter(item=>item.id!==p.id))
+  }
+  async function queueFiles(input:File[], pos:number, kind?:'image'|'attachment') {
+    if (!editor || readOnly || !input.length) return
+    const entries = input.map(file => ({
+      page:pageKey(), id:crypto.randomUUID(), file, kind:kind ?? (file.type.startsWith('image/') ? 'image' as const : 'attachment' as const),
+      anchor:currentBlock(editor.view).node?.attrs.id,
+    }))
+    try {
+      for (const p of entries) {
+        editor.view.dispatch(editor.state.tr.setMeta(pendingKey,{id:p.id,pos}))
+        await storeFile(p)
+        if (!alive.current || editor.isDestroyed) return
+        setFiles(old=>[...old,p])
+      }
+      if (busy.current) return
+      busy.current=true
+      for (const p of entries) { setUploading(p.id); await sendFile(p,editor); if (!alive.current || editor.isDestroyed) break }
+    } catch(err) {
+      if (alive.current) setNotice('文件尚未插入。'+(err instanceof Error ? err.message : '请重试上传。'))
+    } finally { busy.current=false; if (alive.current) setUploading('') }
+  }
+  actions.current.fileDrop=queueFiles
+  function choose(key:string) {
+    if (!editor) return
+    const m=menuRef.current
+    setMenu(null); setFloating(null); setBlockMenu(null)
+    let chain=editor.chain().focus()
+    if (m?.kind==='slash') chain=chain.deleteRange({from:m.start,to:editor.state.selection.from})
+    if (m?.kind==='plus' && m.anchor) {
+      const pos=blockOffset(editor.state.doc,m.anchor)
+      if (pos!==null) {
+        const end=pos+editor.state.doc.nodeAt(pos)!.nodeSize
+        chain=chain.insertContentAt(end,{type:'paragraph'}).setTextSelection(end+1)
+      }
+    }
+    let success=true
+    if (/^h[1-6]$/.test(key)) success=chain.setHeading({level:+key[1] as 1|2|3|4|5|6}).run()
+    else switch(key) {
+      case 'p': success=chain.setParagraph().run(); break
+      case 'bullet': success=chain.toggleBulletList().run(); break
+      case 'ordered': success=chain.toggleOrderedList().run(); break
+      case 'task': success=chain.toggleTaskList().run(); break
+      case 'quote': success=chain.toggleBlockquote().run(); break
+      case 'code': success=chain.toggleCodeBlock().run(); break
+      case 'table': success=chain.insertTable({rows:3,cols:3,withHeaderRow:true}).run(); break
+      case 'image': case 'file': chain.run(); openFiles(key==='image' ? 'image':'attachment',editor.state.selection.from); break
+    }
+    if (!success) setNotice('这个位置无法插入所选内容块。')
+  }
+  actions.current.key = (event, view) => {
+    if (readOnly || composing.current || view.composing || event.isComposing || event.keyCode===229) return false
+    const m=menuRef.current
+    if (!m) return false
+    if (event.key==='Escape') {
+      const {$from}=view.state.selection
+      dismissedSlash.current=$from.start()+':'+$from.parent.textBetween(0,$from.parentOffset)
+      setMenu(null); return true
+    }
+    const items=filterChoices(m.query)
+    if (!items.length) return false
+    if (event.key==='ArrowDown' || event.key==='ArrowUp') {
+      setMenu({...m,selected:(m.selected+items.length+(event.key==='ArrowDown'?1:-1))%items.length})
+      requestAnimationFrame(()=>document.querySelector('.editor-option.selected')?.scrollIntoView({block:'nearest'}))
+      return true
+    }
+    if (event.key==='Enter') { choose(items[m.selected%items.length][0]); return true }
+    return false
+  }
+  function hit(target:EventTarget|null) {
+    if (!editor || !(target instanceof Element)) return null
+    const top=target.closest('.editor-prose > *')
+    if (!top || !editor.view.dom.contains(top)) return null
+    const index=Array.prototype.indexOf.call(editor.view.dom.childNodes,top)
+    const pos=editor.view.posAtDOM(editor.view.dom,index),node=editor.state.doc.nodeAt(pos)
+    return node ? {pos,node,rect:top.getBoundingClientRect()} : null
+  }
+  function toolbarMenu(button:HTMLElement) {
+    const r=button.getBoundingClientRect()
+    setMenu({kind:'toolbar',query:'',selected:0,start:0,x:r.left,y:r.bottom+4})
+    setBlockMenu(null)
+  }
+  function dropAt(e:React.DragEvent, commit:boolean) {
+    if (!drag.current || !editor?.isEditable || !shell.current) return
+    const target=hit(e.target),from=blockOffset(editor.state.doc,drag.current)
+    if (!target || from===null) return
+    e.preventDefault(); e.stopPropagation()
+    const after=e.clientY>=target.rect.top+target.rect.height/2
+    dropPosition.current=target.pos+(after ? target.node.nodeSize:0)
+    if (!commit) { setLine((after ? target.rect.bottom:target.rect.top)-shell.current.getBoundingClientRect().top); return }
+    const source=editor.state.doc.nodeAt(from)!
+    const moved=source.type.name==='heading' ? moveSection(editor.view,drag.current,target.node.attrs.id,after) : moveRange(editor.view,from,from+source.nodeSize,dropPosition.current)
+    if (!moved && source.type.name==='heading') setNotice('请拖到同一父章节下的同级标题之前或之后。')
+    drag.current=''; setLine(null); setBlockMenu(null)
+  }
+  function blockAction(action:string) {
+    if (!blockMenu || !editor) return
+    const pos=blockOffset(editor.state.doc,blockMenu.id)
+    if (pos===null) return
+    const node=editor.state.doc.nodeAt(pos)!
+    setBlockMenu(null)
+    if (action==='link') {
+      navigator.clipboard?.writeText(location.origin+location.pathname+'#b-'+encodeURIComponent(blockMenu.id)).then(()=>setNotice('已复制块链接。'),()=>setNotice('复制失败，请检查浏览器权限。'))
+    } else if (action==='copy') {
+      editor.view.dispatch(closeHistory(editor.state.tr).insert(pos+node.nodeSize,duplicateFragment(Fragment.from(node))))
+    } else if (action==='delete') editor.chain().focus().deleteRange({from:pos,to:pos+node.nodeSize}).run()
+    else if (action==='move') setMoving(blockMenu.id)
+    else if (action==='fold') fold(blockMenu.id)
+  }
+  const openLink=()=>{ setLink(String(editor?.getAttributes('link').href||'')); setFloating(null) }
+  const formatTools=(float=false)=><>
+    <Button label={float?'选区加粗':'加粗'} icon="bold" onClick={()=>editor?.chain().focus().toggleBold().run()}/>
+    <Button label={float?'选区斜体':'斜体'} icon="italic" onClick={()=>editor?.chain().focus().toggleItalic().run()}/>
+    <Button label={float?'选区链接':'插入链接'} icon="link" onClick={openLink}/>
+  </>
+  const isHeadingMenu=blockMenu && outline.find(c=>c.id===blockMenu.id)
+  return <div className={'editor-manuscript'+(desktopOutline?'':' outline-closed')+(readOnly?' is-reading':'')}>
+    <div className="editor-work">
+      <div className="editor-toolbar" role="toolbar" aria-label="正文工具栏">
+        {!readOnly && <>
+          <button className="editor-insert" onMouseDown={e=>e.preventDefault()} onClick={e=>toolbarMenu(e.currentTarget)}><Icon name="plus"/>插入<Icon name="chevron" size={12}/></button>
+          <i/>{formatTools()}<i/>
+          <Button label="插入图片" icon="image" onClick={()=>choose('image')}/><Button label="插入表格" icon="table" onClick={()=>choose('table')}/>
+          <i/><Button label="撤销" icon="undo" onClick={()=>editor?.chain().focus().undo().run()}/><Button label="重做" icon="redo" onClick={()=>editor?.chain().focus().redo().run()}/>
+        </>}
+        <button className="editor-outline-toggle" aria-label="显示大纲" title="显示大纲" onClick={()=>{setDesktopOutline(true);setMobileOutline(true)}}><Icon name="outline"/>大纲</button>
+      </div>
+      {!readOnly && editor?.isActive('table') && <div className="editor-table-tools" role="toolbar" aria-label="表格工具">
+        <button onMouseDown={e=>e.preventDefault()} onClick={()=>editor.chain().focus().addRowAfter().run()}>增加一行</button>
+        <button onMouseDown={e=>e.preventDefault()} onClick={()=>editor.chain().focus().addColumnAfter().run()}>增加一列</button>
+        <button onMouseDown={e=>e.preventDefault()} onClick={()=>editor.chain().focus().deleteRow().run()}>删除行</button>
+        <button onMouseDown={e=>e.preventDefault()} onClick={()=>editor.chain().focus().deleteColumn().run()}>删除列</button>
+      </div>}
+      {notice && <div className="editor-notice" role="status">{notice}<Button label="关闭提示" icon="close" onClick={()=>setNotice('')}/></div>}
+      {files.length>0 && <div className="editor-uploads">{files.map(p=><div key={p.id}><Icon name="attach"/><span>{p.file.name}</span>{uploading===p.id?'上传中…':<><span>待上传</span><button disabled={!!uploading||readOnly} onClick={async()=>{
+        if (!editor||busy.current) return
+        busy.current=true;setUploading(p.id)
+        try {await sendFile(p,editor)} catch(e) {setNotice(String(e))} finally {busy.current=false;setUploading('')}
+      }}>重试</button><button disabled={!!uploading||readOnly} onClick={async()=>{try{await storeFile(p,true);setFiles(old=>old.filter(f=>f.id!==p.id))}catch(e){setNotice(String(e))}}}>移除</button></>}</div>)}</div>}
+      <div className="editor-paper" ref={shell} onMouseMove={e=>{if (!readOnly && !blockMenu && !drag.current && editor) {const b=hit(e.target);if (b) showGutter(editor.view,b.pos)}}}
+        onDragOverCapture={e=>dropAt(e,false)} onDropCapture={e=>dropAt(e,true)}>
+        {gutter && !readOnly && <div className="editor-gutter" style={{top:gutter.top}}>
+          <button type="button" aria-label="在块后插入" title="在块后插入" onMouseDown={e=>e.preventDefault()} onClick={e=>{const r=e.currentTarget.getBoundingClientRect();setMenu({kind:'plus',anchor:gutter.id,query:'',start:0,selected:0,x:r.left,y:r.bottom});setBlockMenu(null)}}><Icon size={14} name="plus"/></button>
+          <button type="button" draggable aria-label="块操作与拖动" title="点击操作，拖动排序" onDragStart={e=>{drag.current=gutter.id;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('application/x-manuscript-block',gutter.id);setBlockMenu(null);setMenu(null)}}
+            onDragEnd={()=>{drag.current='';setLine(null)}} onMouseDown={e=>{if (!e.currentTarget.draggable)e.preventDefault()}} onClick={e=>{const r=e.currentTarget.getBoundingClientRect();setBlockMenu({id:gutter.id,x:r.left,y:r.bottom});setMenu(null)}}><Icon size={15} name="grip"/></button>
+        </div>}
+        {line!==null && <div className="editor-drop-line" style={{top:line}}/>}
+        <EditorContent editor={editor}/>
+      </div>
+    </div>
+    <Outline items={outline} active={active} folded={folded} readOnly={readOnly} open={mobileOutline} moving={moving} setMoving={setMoving}
+      onClose={()=>{setDesktopOutline(false);setMobileOutline(false)}} onJump={id=>jumpTo(id,true)} onMove={move} onFold={fold}/>
+    <input ref={uploader} type="file" hidden multiple aria-label="选择上传文件" onChange={e=>{const files=Array.from(e.target.files||[]);e.target.value='';void queueFiles(files,uploadAt.current??editor?.state.selection.from??1,fileKind.current)}}/>
+    {blockMenu && <div role="menu" className="editor-popup editor-block-menu" style={place(blockMenu.x,blockMenu.y,isHeadingMenu?196:134,182)} onKeyDown={e=>{if (e.key==='Escape')setBlockMenu(null)}}>
+      <button role="menuitem" onClick={()=>blockAction('copy')}>创建块副本</button><button role="menuitem" onClick={()=>blockAction('link')}>复制块链接</button>
+      {isHeadingMenu && <><button role="menuitem" onClick={()=>blockAction('fold')}>{folded.has(isHeadingMenu.id)?'展开章节':'折叠章节'}</button><button role="menuitem" onClick={()=>blockAction('move')}>移动整章…</button></>}
+      <button role="menuitem" onClick={()=>blockAction('delete')}>删除此块</button>
+    </div>}
+    {menu && <div className="editor-popup editor-palette" style={place(menu.x,menu.y,Math.min(326,filterChoices(menu.query).length*33+47),230)}>
+      {menu.kind==='slash' ? <div className="editor-palette-query">{menu.query?'匹配「'+menu.query+'」':'插入内容块'}</div> :
+        <input autoFocus aria-label="搜索内容块" placeholder="搜索内容块…" value={menu.query} onChange={e=>setMenu({...menu,query:e.target.value,selected:0})}
+          onKeyDown={e=>{if (editor && actions.current.key(e.nativeEvent,editor.view)) e.preventDefault()}}/>}
+      <div className="editor-options" role="listbox" aria-label="插入内容块">{filterChoices(menu.query).map(([key,label,sign],i)=>
+        <button type="button" key={key} role="option" aria-selected={i===menu.selected} className={'editor-option'+(i===menu.selected?' selected':'')} onMouseDown={e=>e.preventDefault()} onClick={()=>choose(key)}><b>{sign}</b>{label}</button>)}
+        {!filterChoices(menu.query).length && <span>没有匹配的内容块</span>}</div>
+    </div>}
+    {floating && !menu && link===null && !readOnly && <div className="editor-float" role="toolbar" aria-label="选区格式" style={place(floating.x,floating.y,36,119)}>{formatTools(true)}</div>}
+    {link!==null && editor && <div className="editor-shade"><form className="editor-move-modal" role="dialog" aria-label="编辑链接" onSubmit={e=>{
+      e.preventDefault()
+      const url=link.trim()
+      if (url && !/^(https?:\/\/|mailto:|\/p\/|#b-)/i.test(url)) {setNotice('请输入 http、https、邮件地址链接或内部章节链接。');return}
+      const chain=editor.chain().focus().extendMarkRange('link')
+      if (url) { if (editor.state.selection.empty && !editor.isActive('link')) chain.insertContent({type:'text',text:url,marks:[{type:'link',attrs:{href:url}}]}).run(); else chain.setLink({href:url}).run() }
+      else chain.unsetLink().run()
+      setLink(null)
+    }}><h3>编辑链接</h3><label>链接地址<input autoFocus value={link} onChange={e=>setLink(e.target.value)} placeholder="https:// 或 /p/…#b-…"/></label>
+      <div className="editor-modal-actions"><button type="button" onClick={()=>setLink(null)}>取消</button><button className="editor-primary">应用</button></div></form></div>}
+  </div>
+}

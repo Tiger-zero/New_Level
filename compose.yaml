@@ -1,0 +1,82 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    init: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${BIND_IP:-127.0.0.1}:${HOST_PORT:-8080}:8080"
+    environment:
+      APP_ORIGIN: ${APP_ORIGIN:-}
+      DB_PASSWORD_FILE: /run/doc-auth/db-password
+      ASSET_DIR: /data/assets
+      BACKUP_DIR: /backups
+      REDIS_URL: redis://redis:6379
+    volumes:
+      - db-auth:/run/doc-auth:ro
+      - ${ASSET_VOLUME:-assets}:/data/assets
+      - ${BACKUP_VOLUME:-backups}:/backups
+    networks: [web, storage]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/health').then(r=>process.exit(r.ok ? 0 : 1)).catch(()=>process.exit(1))"]
+      start_period: 30s
+      interval: 15s
+      timeout: 5s
+      retries: 4
+  postgres:
+    image: postgres:15-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: longdoc
+      POSTGRES_PASSWORD_FILE: /run/doc-auth/admin-password
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C.utf8"
+    # Generate once, retain across container replacements, share read-only with app.
+    entrypoint:
+      - bash
+      - -ec
+      - |
+        for name in db-password admin-password; do
+          p=/run/doc-auth/$$name
+          if [[ ! -s "$$p" ]]; then
+            umask 077
+            od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > "$$p.new"
+            chown postgres:1000 "$$p.new"
+            chmod 0400 "$$p.new"
+            if [[ "$$name" = db-password ]]; then chmod 0440 "$$p.new"; fi
+            mv "$$p.new" "$$p"
+          fi
+        done
+        cat > /docker-entrypoint-initdb.d/10-longdoc.sql <<'SQL'
+        CREATE ROLE longdoc LOGIN;
+        SELECT format('ALTER ROLE longdoc PASSWORD %L', pg_read_file('/run/doc-auth/db-password')) \gexec
+        ALTER DATABASE longdoc OWNER TO longdoc;
+        SQL
+        chown postgres:postgres /docker-entrypoint-initdb.d/10-longdoc.sql
+        exec docker-entrypoint.sh postgres
+    volumes:
+      - ${PG_VOLUME:-pgdata}:/var/lib/postgresql/data
+      - db-auth:/run/doc-auth
+    networks: [storage]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "longdoc", "-d", "longdoc"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  redis:
+    image: redis:7-alpine
+    profiles: [cache]
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+    networks: [storage]
+networks:
+  web: {}
+  storage:
+    internal: true
+volumes:
+  pgdata: {}
+  db-auth: {}
+  assets: {}
+  backups: {}

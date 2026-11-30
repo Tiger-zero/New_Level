@@ -1,0 +1,84 @@
+import { Extension, Node, mergeAttributes } from '@tiptap/core'
+import StarterKit from '@tiptap/starter-kit'
+import Image from '@tiptap/extension-image'
+import { TableKit } from '@tiptap/extension-table'
+import { TaskList, TaskItem } from '@tiptap/extension-list'
+import UniqueID from '@tiptap/extension-unique-id'
+import { Plugin } from '@tiptap/pm/state'
+import { Slice } from '@tiptap/pm/model'
+import { duplicateFragment, foldPlugin, uploadPositions } from './sections'
+
+const assetPath = /^\/api\/assets\/([\w-]+)$/
+const ManuscriptImage = Image.extend({
+  addAttributes() {
+    return { ...this.parent?.(), assetId: { default: null, parseHTML: el => el.getAttribute('data-asset-id') || assetPath.exec(el.getAttribute('src') || '')?.[1], renderHTML: attrs => ({ 'data-asset-id': attrs.assetId }) } }
+  },
+  parseHTML() { return [{ tag: 'img[src]', getAttrs: el => assetPath.test(el.getAttribute('src') || '') ? {} : false }] },
+}).configure({ HTMLAttributes: { loading: 'lazy', decoding: 'async' } })
+
+const Attachment = Node.create({
+  name: 'attachment', group: 'block', atom: true, selectable: true, draggable: true,
+  addAttributes() {
+    return {
+      assetId: { default: null, parseHTML: el => el.getAttribute('data-asset-id'), renderHTML: attrs => ({ 'data-asset-id': attrs.assetId }) },
+      name: { default: '附件', parseHTML: el => el.textContent, rendered: false },
+    }
+  },
+  parseHTML() { return [{ tag: 'a[data-asset-id][data-attachment]' }] },
+  renderHTML({ node, HTMLAttributes }) {
+    return ['a', mergeAttributes(HTMLAttributes, { 'data-attachment': '', href: '/api/assets/' + encodeURIComponent(node.attrs.assetId), download: node.attrs.name, class: 'editor-file' }), node.attrs.name]
+  },
+})
+
+const blockTypes = ['paragraph','heading','blockquote','codeBlock','bulletList','orderedList','listItem','taskList','taskItem','table','tableRow','tableCell','tableHeader','image','attachment','horizontalRule']
+
+// UniqueID maintains IDs across typing, splitting and merging. Clipboard copies
+// additionally remap links inside the copied fragment. A cut from this view may
+// retain IDs that no longer exist in the source document.
+const ManuscriptID = UniqueID.extend({
+  addProseMirrorPlugins() {
+    const base = this.parent?.() ?? []
+    let cut: Slice | null = null
+    let draggingHere = false
+    let move = false
+    return base.map(plugin => new Plugin({
+      ...plugin.spec,
+      props: {
+        ...plugin.spec.props,
+        handleDOMEvents: {
+          cut: view => { cut = view.state.selection.content(); return false },
+          dragstart: () => { draggingHere = true; return false },
+          dragend: () => { draggingHere = false; return false },
+          drop: (_view, e) => {
+            move = draggingHere && !e.altKey && !e.ctrlKey
+            draggingHere = false
+            return false
+          },
+        },
+        transformPasted(slice, view) {
+          if (move) { move = false; return slice }
+          if (cut && cut.content.eq(slice.content)) {
+            cut = null
+            const existing = new Set<string>()
+            view.state.doc.descendants(node => { if (node.attrs.id) existing.add(node.attrs.id) })
+            let collision = false
+            slice.content.descendants(node => { if (existing.has(node.attrs.id)) collision = true })
+            if (!collision) return slice
+          }
+          cut = null
+          return new Slice(duplicateFragment(slice.content), slice.openStart, slice.openEnd)
+        },
+      },
+    }))
+  },
+}).configure({ types: blockTypes })
+
+export const manuscriptExtensions = [
+  StarterKit.configure({ trailingNode: false, link: { openOnClick: false, HTMLAttributes: { rel: 'noopener noreferrer', target: null } } }),
+  ManuscriptImage, Attachment, TableKit.configure({ table: { resizable: false } }),
+  TaskList, TaskItem.configure({ nested: true }), ManuscriptID,
+  Extension.create({
+    name: 'manuscriptChapterState',
+    addProseMirrorPlugins() { return [foldPlugin(), uploadPositions()] },
+  }),
+]

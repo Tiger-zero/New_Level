@@ -1,0 +1,12 @@
+.exchange {display:grid;gap:1.2rem;max-width:42rem}
+.exchange-section,.exchange-preview {display:grid;gap:.55rem}
+.exchange h3,.exchange p,.exchange blockquote {margin:0}
+.exchange h3 {font-size:1rem}
+.exchange p,.exchange blockquote,.exchange ul {font-size:.9rem;line-height:1.6}
+.exchange-section>button {justify-self:start}
+.exchange-actions {display:flex;flex-wrap:wrap;gap:.5rem}
+.exchange button {border:1px solid #ced7d2;border-radius:.45rem;background:#fff;color:#31403a;padding:.45rem .8rem;cursor:pointer}
+.exchange button:disabled {opacity:.55;cursor:wait}
+.exchange-preview {padding:1rem;border:1px solid #d2ddd5;border-radius:.5rem}
+.exchange-preview label {display:grid;gap:.4rem}
+.exchange-error {color:#993c2f}

@@ -1,0 +1,13 @@
+.git
+.env
+node_modules
+dist
+coverage
+test-results
+playwright-report
+*.log
+data
+backups
+backup-export
+.env.*
+!.env.example
