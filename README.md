@@ -8,21 +8,20 @@
 
 ### 单文件部署
 
-在专用空目录准备好对应版本的 `docker-compose.yml`。
-
-- 在线安装可使用 GitHub Actions 的 **Docker Hub** 工作流发布成功后生成的 `jiance-compose` 文件包。解压后的配置已写入镜像地址和固定版本。私有仓库需先登录。
-- 离线安装使用包内配套的配置和镜像，先执行一次 `docker load -i jiance-linux-amd64.tar.gz`。仓库中的 [docker-compose.yml](deploy/docker-compose.yml) 使用本地镜像 `localhost/jiance:local`，制作方法见[部署手册](docs/deploy.md#1-初始化)。
-
-在该目录启动并查看首次初始化码。
+将 [docker-compose.yml](https://raw.githubusercontent.com/Tiger-zero/New_Level/main/nas/docker-compose.yml) 保存到 NAS 的专用空目录，进入该目录执行以下命令。
 
 ```sh
 docker compose up -d
 docker compose logs app
 ```
 
+[在线配置](nas/docker-compose.yml) 会从 Docker Hub 自动拉取公开镜像 [tiger2896/new_level:0.0.1](https://hub.docker.com/r/tiger2896/new_level) 和 PostgreSQL 15，无需登录、导入镜像或下载源码。使用 NAS 容器管理器时，直接导入该 YAML 文件即可。
+
 等日志出现“简册首次初始化码”后，在浏览器访问 `http://NAS的局域网IP:8923`，本机可打开 [http://localhost:8923](http://localhost:8923)。输入最新的初始化码、账号和至少 12 个字符的密码即可创建管理员并登录。请在可信网络中使用，跨公网访问应先[配置 HTTPS](docs/deploy.md#网络与存储)。
 
 默认持久化到四个 Docker 命名卷。需要自定义 NAS 目录时，请在第一次启动前按[目录与权限](docs/deploy.md#nas-目录与权限)修改映射。可选的 [Redis 大纲缓存](docs/deploy.md#2-首次写作和大纲缓存)独立配置，不影响默认启动。
+
+其他版本可在对应的 GitHub Actions 发布记录中下载 `jiance-compose`。无网络的主机请改用[离线配置](deploy/docker-compose.yml)，并按[离线部署说明](docs/deploy.md#离线制作与导入)导入配套镜像。
 
 ### 从源码构建
 

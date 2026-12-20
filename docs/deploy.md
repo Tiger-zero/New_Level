@@ -6,7 +6,7 @@
 
 ### 单文件启动
 
-在专用空目录放入发布工作流提供的 `docker-compose.yml`，私有仓库需先执行 `docker login`。离线安装请先导入配套镜像。使用 NAS 容器管理器时，导入该文件并启动项目即可。命令行在该文件所在目录执行以下命令。
+将 [NAS 在线配置](https://raw.githubusercontent.com/Tiger-zero/New_Level/main/nas/docker-compose.yml) 保存为专用空目录中的 `docker-compose.yml`。此文件使用公开的 `tiger2896/new_level:0.0.1` 和 `postgres:15-bookworm`，Compose 会自动拉取本机缺少的镜像。离线安装请使用下节的配套文件。使用 NAS 容器管理器时，导入该文件并启动项目即可。命令行在该文件所在目录执行以下命令。
 
 ```sh
 docker compose up -d
