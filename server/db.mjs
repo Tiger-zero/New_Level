@@ -2,25 +2,39 @@ import { readFile, readdir } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { Pool } from 'pg'
 
-export const pool = new Pool({ connectionString: process.env.DATABASE_URL })
+const poolSize = 10
+export const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: poolSize })
 // A database restart can close idle connections; the pool opens fresh ones on demand.
 pool.on('error', error => console.error('PostgreSQL 空闲连接已关闭', error.code ?? '连接中断'))
 const migrations = new URL('../migrations/', import.meta.url)
 export const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i
 export const fail = (statusCode, message) => Object.assign(new Error(message), { statusCode })
 
+// A backup holds the exclusive advisory lock. Queue excess writers before
+// checkout so reads and health probes still have two connections available.
+let writeSlots = poolSize - 2
+const writeQueue = []
 export async function writeTransaction(fn, { maintenance = false } = {}) {
-  const client = await pool.connect()
+  if (writeSlots > 0) writeSlots--
+  else await new Promise(resolve => writeQueue.push(resolve))
+  let client, broken = false
   try {
+    client = await pool.connect()
     await client.query('BEGIN')
     await client.query(maintenance ? 'SELECT pg_advisory_xact_lock(792614)' : 'SELECT pg_advisory_xact_lock_shared(792614)')
     const result = await fn(client)
     await client.query('COMMIT')
     return result
   } catch (error) {
-    await client.query('ROLLBACK')
+    if (client) await client.query('ROLLBACK').catch(() => { broken = true })
     throw error
-  } finally { client.release() }
+  } finally {
+    // Hand the slot directly to the oldest waiter, even on checkout failure.
+    const next = writeQueue.shift()
+    if (next) next()
+    else writeSlots++
+    client?.release(broken)
+  }
 }
 
 export async function migrate() {

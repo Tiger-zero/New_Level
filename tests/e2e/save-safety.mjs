@@ -189,3 +189,93 @@ test('冲突另存期间继续输入，副本保留点击时快照，原草稿�
   await ready()
   assert.equal(await editor.textContent(), '另一窗口')
 })
+
+async function lostReceipt(t) {
+  const f = await fixture(t, '第一版')
+  const { page, api, path, append, button, server } = f
+  const content = path + '/content'
+  const keys = []
+  page.on('request', req => {
+    if (req.url().endsWith('/api/' + content)) keys.push(req.postDataJSON().key)
+  })
+  await page.route('**/api/' + content, async route => {
+    const saved = await route.fetch()
+    assert.equal((await saved.json()).version, 2)
+    await route.abort('failed')
+  }, { times: 1 })
+  await append('本机提交')
+  await button('重试保存').waitFor()
+  await server(['第一版本机提交'], 2)
+  const { instanceId } = await api(path)
+  await api(content, 'PUT', { baseInstanceId: instanceId, baseVersion: 2, key: randomUUID(), doc: doc('其他窗口第三版') })
+  async function replay(trigger) {
+    const [response] = await Promise.all([
+      page.waitForResponse(r => r.url().endsWith('/api/' + content)), trigger(),
+    ])
+    assert.equal(keys.length, 2)
+    assert.equal(keys[0], keys[1])
+    assert.equal(response.status(), 200)
+    return response.json()
+  }
+  async function checkHead() {
+    await server(['其他窗口第三版'], 3)
+    assert.deepEqual((await api(path + '/history')).map(v => v.version), [3, 2, 1])
+    const { id } = await api('me')
+    await page.waitForFunction(async key => {
+      const db = await new Promise(resolve => {
+        const open = indexedDB.open('manual-workspace')
+        open.onsuccess = () => resolve(open.result)
+      })
+      try {
+        return await new Promise(resolve => {
+          const read = db.transaction('items').objectStore('items').get(key)
+          read.onsuccess = () => resolve(read.result?.version === 3 &&
+            read.result.doc.content[0].content[0].text === '其他窗口第三版')
+        })
+      } finally { db.close() }
+    }, id + '/page/' + f.id)
+  }
+  return { ...f, replay, checkHead }
+}
+
+test('旧回执重试时已经读到第三版，正文和离线缓存不得回退', async t => {
+  const { page, editor, saved, replay, checkHead } = await lostReceipt(t)
+  const receipt = await replay(() => page.reload())
+  await saved()
+  assert.equal(await editor.textContent(), '其他窗口第三版')
+  assert.deepEqual(receipt, { version: 2, headVersion: 3 })
+  await checkHead()
+})
+
+test('旧回执重试期间继续输入，保留草稿并对照最新正文', async t => {
+  const { page, path, editor, button, append, ready, replay, checkHead } = await lostReceipt(t)
+  await page.route('**/api/' + path, async route => {
+    await append('保留这句话')
+    await route.continue()
+  }, { times: 1 })
+  const receipt = await replay(() => button('重试保存').click())
+  assert.deepEqual(receipt, { version: 2, headVersion: 3 })
+  await button('查看两个版本').click()
+  assert.equal(await page.getByLabel('编辑合并稿').textContent(), '其他窗口第三版')
+  await checkHead()
+  await page.reload()
+  await ready()
+  await button('查看两个版本').waitFor()
+  assert.equal(await editor.textContent(), '第一版本机提交保留这句话')
+  await checkHead()
+})
+
+test('旧回执需要重新读取正文但请求失败时，保留重试入口和本机文字', async t => {
+  const { page, path, editor, button, saved, replay, checkHead } = await lostReceipt(t)
+  await page.route('**/api/' + path, route => route.fulfill({
+    status: 503, json: { message: '暂时无法读取第三版' },
+  }), { times: 1 })
+  const retry = button('重试保存')
+  await replay(() => retry.click())
+  await page.getByText('暂时无法读取第三版', { exact: false }).waitFor()
+  assert.equal(await editor.textContent(), '第一版本机提交')
+  await retry.click()
+  await saved()
+  assert.equal(await editor.textContent(), '其他窗口第三版')
+  await checkHead()
+})

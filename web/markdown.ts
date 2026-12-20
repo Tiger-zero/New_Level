@@ -3,6 +3,7 @@ import { gfmFromMarkdown, gfmToMarkdown } from 'mdast-util-gfm'
 import { gfm } from 'micromark-extension-gfm'
 import { toMarkdown } from 'mdast-util-to-markdown'
 import { uuid } from './uuid.js'
+import { validHref } from './editor/schema'
 
 export type DocNode = {
   type: string
@@ -20,9 +21,9 @@ export function assetId(node: DocNode) {
   return isId(id) ? id : null
 }
 export function safeLink(value: unknown): string | null {
-  if (typeof value !== 'string' || /[\x00-\x20\\]/.test(value)) return null
-  if (/^https?:\/\//i.test(value) || /^mailto:[^/]/i.test(value) || /^#b-[a-f\d-]+$/i.test(value) || /^\/p\/[a-f\d-]+(?:#b-[a-f\d-]+)?$/i.test(value) || localAsset.test(value)) return value
-  return null
+  if (typeof value !== 'string' || /[\x00-\x20\\]/.test(value) || !validHref(value)) return null
+  // Internal targets consist only of fixed path components and UUIDs.
+  return value.startsWith('/') || value.startsWith('#') ? value.toLowerCase() : value
 }
 const txt = (value: string): Md => ({type:'text', value})
 const paragraph = (content: DocNode[] = []): DocNode => ({type:'paragraph', attrs:{id:uuid()}, ...(content.length ? {content} : {})})
@@ -54,19 +55,22 @@ export function readMarkdown(input: string) {
     }
     if (n.type === 'break') return [{type:'hardBreak'}]
     if (n.type === 'html') { warnings.add('原始 HTML 标签已忽略。'); return [] }
-    if (n.type === 'image') {
+    if (n.type === 'image' || n.type === 'link') {
+      // Inline images turn into text. A badge must retain the surrounding
+      // link, since a single text run cannot carry two link marks.
+      let next = marks
+      if (!marks.some(m => m.type === 'link')) {
+        const href = safeLink(n.url)
+        if (href) next = [...marks, {type:'link',attrs:{href}}]
+        else if (n.type === 'link') warnings.add('相对或不支持的链接保留了标签文字，未导入目标。')
+      }
+      if (n.type === 'link') return (n.children || []).flatMap(child => inline(child, next))
       warnings.add('非本库图片或嵌套行内图片已转为文字或链接。导入本应用的图文 ZIP 可保留附件。')
-      const href = safeLink(n.url)
-      return inline(txt(n.alt || n.url || '图片'), href ? [...marks, {type:'link',attrs:{href}}] : marks)
+      return inline(txt(n.alt || n.url || '图片'), next)
     }
     const markType = ({emphasis:'italic',strong:'bold',delete:'strike'} as Record<string,string>)[n.type]
     let next = marks
     if (markType && !marks.some(mark => mark.type === markType)) next = [...marks, {type:markType}]
-    if (n.type === 'link') {
-      const href = safeLink(n.url)
-      if (href) next = [...marks, {type:'link',attrs:{href}}]
-      else warnings.add('相对或不支持的链接保留了标签文字，未导入目标。')
-    }
     return (n.children || []).flatMap(child => inline(child, next))
   }
   function block(type: string, content: DocNode[], attrs = {}): DocNode {
@@ -94,7 +98,10 @@ export function readMarkdown(input: string) {
       }
       case 'heading': return [block('heading',c.flatMap(v=>inline(v)),{level:n.depth})]
       case 'code': return [block('codeBlock',n.value ? [{type:'text',text:n.value}] : [],{language:n.lang || null})]
-      case 'blockquote': return [block('blockquote',c.length ? c.flatMap(blocks) : [paragraph()])]
+      case 'blockquote': {
+        const children = c.flatMap(blocks)
+        return [block('blockquote',children.length ? children : [paragraph()])]
+      }
       case 'list': {
         // Mixed checklists are split into consecutive lists so plain items stay plain.
         const result: DocNode[] = []
@@ -127,7 +134,7 @@ export function readMarkdown(input: string) {
       item.type === 'paragraph' && item.children?.every(v=>v.type === 'html') ? item.children.map(v=>v.value).join('') : ''
     const match = /^<a id="b-([a-f\d-]+)"><\/a>$/i.exec(rawHtml.trim())
     if (match && isId(match[1])) {
-      previousAnchor = match[1]
+      previousAnchor = match[1].toLowerCase()
       continue
     }
     const nodes = blocks(item)
@@ -136,14 +143,16 @@ export function readMarkdown(input: string) {
     content.push(...nodes)
   }
   function remap(n: DocNode) {
-    for (const m of n.marks || []) {
+    // Sibling text runs can share a mark. Remap each from the original href.
+    if (n.marks) n.marks = n.marks.map(m => {
       const href = m.attrs?.href
       if (m.type === 'link' && typeof href === 'string' && href.startsWith('#b-')) {
         const mapped = anchors.get(href.slice(3))
-        if (mapped) m.attrs = {href:'#b-'+mapped}
-        else warnings.add('文中有未找到目标的块定位链接。')
+        if (mapped) return {type:'link',attrs:{href:'#b-'+mapped}}
+        warnings.add('文中有未找到目标的块定位链接。')
       }
-    }
+      return m
+    })
     n.content?.forEach(remap)
   }
   content.forEach(remap)

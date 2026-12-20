@@ -1,6 +1,6 @@
 import {useRef, useState} from 'react'
-import {readMarkdown, safeLink, textOf, writeMarkdown, type DocNode} from './markdown'
-import {importPackage, makePackage, MAX_PACKAGE, openPackage, type ImportPackage} from './portable'
+import {readMarkdown, textOf, type DocNode} from './markdown'
+import {checkDoc, importPackage, makePackage, MAX_PACKAGE, openPackage, pageMarkdown, type ImportPackage} from './portable'
 import {api} from './data'
 import './exchange.css'
 
@@ -37,11 +37,7 @@ export default function Exchange({doc,title,pageId,onImport}: Props) {
   function md() {
     if (!doc) return
     void run('正在生成 Markdown',async()=>{
-      const {markdown,warnings}=writeMarkdown(doc,undefined,h=>{
-        const safe=safeLink(h)
-        if(pageId && safe?.startsWith('/p/'+pageId+'#b-')) return safe.slice(safe.indexOf('#'))
-        return safe
-      },true)
+      const {markdown,warnings}=pageMarkdown(doc,pageId,location.origin)
       download(markdown,'text/markdown;charset=utf-8',label+'.md')
       setNotice(['已生成 Markdown。',...warnings].join(' '))
     })
@@ -70,6 +66,7 @@ export default function Exchange({doc,title,pageId,onImport}: Props) {
         if(!/\.(?:md|markdown|txt)$/i.test(file.name)) throw Error('请选择 Markdown 文件或本应用导出的图文 ZIP。')
         if(file.size>8*1024*1024) throw Error('Markdown 超过 8 MiB。')
         const result=readMarkdown(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()))
+        checkDoc(result.doc)
         setPreview({...result,title:file.name.replace(/\.[^.]+$/,'') || '导入文档'})
       }
     })

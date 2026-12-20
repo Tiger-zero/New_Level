@@ -63,7 +63,9 @@ async function syncContent(request, reply, restoreVersion) {
     const {rows:[replay]} = await client.query(`SELECT version,request_hash,false AS pruned FROM page_versions WHERE page_id=$1 AND request_key=$2
       UNION ALL SELECT version,request_hash,true FROM pruned_requests WHERE page_id=$1 AND request_key=$2`, [id,key])
     if (replay && replay.request_hash !== hash) throw fail(400,'请求键已用于其他内容')
-    if (replay && !replay.pruned) return {version:replay.version}
+    // A retry acknowledges the original write, which may no longer be the head.
+    if (replay && !replay.pruned)
+      return {version:replay.version,headVersion:locked.head_version}
     // Acknowledging a pruned write as saved would discard the last offline
     // copy. Keep the original request key consumed and offer the current head.
     if (replay || locked.head_version !== baseVersion)
@@ -213,11 +215,25 @@ export default async function routes(app) {
     const data = await client.query('SELECT parent_id,delete_batch FROM pages WHERE id=$1 AND owner_id=$2 AND deleted_at IS NOT NULL',[id,owner])
     if (!data.rowCount) throw fail(404,'回收站中没有此页')
     const row=data.rows[0]
-    if (row.parent_id && !(await client.query('SELECT id FROM pages WHERE id=$1 AND deleted_at IS NULL',[row.parent_id])).rowCount)
+    let parent=row.parent_id
+    if (parent && !(await client.query('SELECT id FROM pages WHERE id=$1 AND owner_id=$2 AND deleted_at IS NULL',[parent,owner])).rowCount) {
+      parent=null
       await client.query('UPDATE pages SET parent_id=NULL,position=$2 WHERE id=$1',[id,await nextPosition(client,owner,null)])
+    }
     const restored=await client.query(`WITH RECURSIVE tree AS (SELECT id FROM pages WHERE id=$1
-      UNION ALL SELECT p.id FROM pages p JOIN tree ON p.parent_id=tree.id WHERE p.delete_batch=$2)
-      UPDATE pages SET deleted_at=NULL,delete_batch=NULL WHERE id IN (SELECT id FROM tree)`,[id,row.delete_batch])
+      UNION ALL SELECT p.id FROM pages p JOIN tree ON p.parent_id=tree.id WHERE p.delete_batch=$2 AND p.owner_id=$3)
+      UPDATE pages SET deleted_at=NULL,delete_batch=NULL WHERE id IN (SELECT id FROM tree) RETURNING id`,[id,row.delete_batch,owner])
+    // The restored root wins its old slot. Within each affected sibling group
+    // enforce next = max(old, previous + 1), preserving gaps for other trash items.
+    await client.query(`WITH ranked AS (
+      SELECT id,parent_id,position,
+        row_number() OVER (PARTITION BY parent_id ORDER BY position,(id=$1) DESC,id) AS ord
+      FROM pages WHERE owner_id=$2 AND deleted_at IS NULL
+        AND (parent_id IS NOT DISTINCT FROM $3::uuid OR parent_id=ANY($4::uuid[]))
+    ), repaired AS (
+      SELECT id,ord + max(position-ord) OVER (PARTITION BY parent_id ORDER BY ord) AS pos FROM ranked
+    ) UPDATE pages p SET position=r.pos FROM repaired r WHERE p.id=r.id AND p.position<>r.pos`,
+      [id,owner,parent,restored.rows.map(p=>p.id)])
     return {id,restored:restored.rowCount}
   }))
   app.put('/api/pages/:id/content',(req,reply)=>syncContent(req,reply))

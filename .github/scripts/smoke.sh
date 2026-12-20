@@ -10,10 +10,10 @@ docker image inspect "$1" "$database" --format 'Testing {{.Id}} ({{.Os}}/{{.Arch
 root=$(cd "$(dirname "$0")/../.." && pwd)
 work=$(mktemp -d)
 project="newlevel-smoke-$(openssl rand -hex 8)"
-# Use only the single NAS file in an empty directory, with isolated volumes and port.
-sed -e "s#localhost/jiance:local#$1#" -e "s#localhost/jiance:postgres-17.6#$database#" \
+# Exercise the public NAS file with the candidate images and an isolated port.
+sed -e "s#tiger2896/new_level:latest#$1#" -e "s#tiger2896/new_level:postgres-17\.6#$database#" \
   -e 's/"8923:8080"/"127.0.0.1:0:8080"/' \
-  "$root/deploy/docker-compose.yml" > "$work/docker-compose.yml"
+  "$root/nas/docker-compose.yml" > "$work/docker-compose.yml"
 grep -Fq '"127.0.0.1:0:8080"' "$work/docker-compose.yml"
 compose=(docker compose --env-file /dev/null -p "$project" -f "$work/docker-compose.yml")
 cleanup() {
@@ -26,7 +26,9 @@ cleanup() {
   exit "$status"
 }
 trap cleanup EXIT
-"${compose[@]}" up --no-build --wait --wait-timeout 240 -d app
+"${compose[@]}" config --format json | jq -e --arg app "$1" --arg db "$database" \
+  '.services.app.image == $app and .services.postgres.image == $db and .services.app.pull_policy == "always"' >/dev/null
+"${compose[@]}" up --no-build --pull never --wait --wait-timeout 240 -d app
 "${compose[@]}" exec -T postgres psql -U longdoc -d longdoc -Atc \
   "SELECT current_setting('server_version_num'), rolsuper FROM pg_roles WHERE rolname = current_user" | grep -Fx '170006|f'
 "${compose[@]}" exec -T app sh -ec 'test -r /run/doc-auth/db-password && test ! -r /run/doc-auth/admin-password'
@@ -57,5 +59,8 @@ backup=$("${http[@]}" -b "$work/cookie" -X POST "$base/api/backups" | jq -er '.i
 "${compose[@]}" exec -T app node server/backup.mjs verify "$backup"
 echo 'PASS PostgreSQL health, frontend JS, native password hashing, login, page creation and readback'
 if [[ -n "${CHROMIUM_PATH:-}" ]]; then
-  E2E_ORIGIN="$base" E2E_USER=smoke E2E_PASSWORD="$password" node "$root/tests/e2e/save-safety.mjs"
+  export E2E_ORIGIN="$base" E2E_USER=smoke E2E_PASSWORD="$password"
+  for suite in save-safety upload-queue workspace exchange; do
+    node "$root/tests/e2e/$suite.mjs"
+  done
 fi

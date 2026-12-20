@@ -63,23 +63,12 @@ jobs:
           TEST_DATABASE_URL: postgres://postgres:integration-test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
       - name: Test release numbering and recovery
         run: python3 -m unittest discover -s tests -p test_publish_image.py
-      - name: Validate all Compose deployments and compare NAS defaults
+      - name: Compare source, offline and public NAS deployments
+        run: python3 scripts/check_compose.py
+      - name: Check the backup panel and notification acknowledgements
         run: |
-          for file in compose.yaml deploy/docker-compose.yml; do
-            docker compose -p jiance -f "$file" config --format json |
-              jq -e '(.services | keys == ["app", "postgres"]) and
-                (.services.app.ports | length == 1) and
-                (.services.app.ports[0] | .published == "8923" and .target == 8080) and
-                (.services.postgres.ports == null) and
-                all(.services[]; .entrypoint == null and .command == null and
-                  .environment == null and .healthcheck == null)'
-            docker compose -p jiance -f "$file" -f deploy/compose.cache.yaml config -q
-          done
-          docker compose -p jiance -f compose.yaml config --format json |
-            jq -S 'del(.services[].build)' > "$RUNNER_TEMP/source.json"
-          docker compose -p jiance -f deploy/docker-compose.yml config --format json |
-            jq -S 'del(.services[].image)' > "$RUNNER_TEMP/nas.json"
-          diff -u "$RUNNER_TEMP/source.json" "$RUNNER_TEMP/nas.json"
+          npm run build
+          CHROMIUM_PATH="$(command -v google-chrome)" node tests/e2e/backup-ui.mjs
 
   image:
     needs: test
@@ -116,7 +105,7 @@ jobs:
           docker buildx build --platform "$PLATFORM" --load -t new-level:smoke .
           docker buildx build --platform "$PLATFORM" --load -t new-level:postgres-smoke deploy/postgres
           .github/scripts/smoke.sh new-level:smoke new-level:postgres-smoke
-      - name: Check first boot, interrupted initialization and restored drafts
+      - name: Check database initialization, restored drafts and backups under load
         if: matrix.platform == 'linux/amd64'
         env:
           JIANCE_IMAGE: new-level:smoke
@@ -125,6 +114,7 @@ jobs:
           node tests/e2e/postgres-init.mjs "$JIANCE_POSTGRES_IMAGE"
           node tests/e2e/restored-draft.mjs
           node tests/e2e/backup-compose.mjs
+          node tests/e2e/backup-concurrency.mjs
 
   publish:
     needs: image

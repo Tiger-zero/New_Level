@@ -48,6 +48,8 @@ docker compose up -d
 
 向默认分支首次合入发布配置，以及之后推送应用代码、依赖或构建配置变更时，**Docker Hub** 工作流会构建并发布镜像。仅修改文档会跳过自动发布。Pull Request 会测试构建，Docker Hub 凭据仅供发布作业使用。也可在 **Actions → Docker Hub → Run workflow** 选择默认分支手动触发。
 
+仅更新 `nas/` 时，独立的只读工作流会核对公开部署文件、源码与离线部署配置，并分别检查 Redis 叠加配置。这个工作流不会发布镜像。可在本地运行 `python3 scripts/check_compose.py` 复查。发布新镜像前，另用公开 NAS 文件的临时副本、候选镜像和随机回环端口启动独立项目。
+
 应用的首个版本标签为 `0.00`，后续依次为 `0.0.1`、`0.0.2` 等。Git 标签 `v0.00`、`v0.0.1` 等指向对应源码。新提交发布成功时，固定版本、`sha-<完整提交 SHA>` 和 `latest` 指向同一个 amd64/arm64 镜像清单。中断后可在该次运行中选择 **Re-run failed jobs**，工作流会核对已有镜像摘要并补齐标签。较旧提交重跑时保留新版 `latest`。版本与重试规则可用 `python3 tests/test_publish_image.py` 验证。
 
 数据库发布使用 `postgres-17.6` 和 `postgres-17.6-sha-<完整提交 SHA>` 两个标签。NAS 在线配置仅让应用跟随 `latest`。完成[备份](docs/deploy.md#5-升级与排查)后，在原项目目录执行 `docker compose up -d` 即可检查并拉取最新应用镜像。需要固定到某次提交时，可使用对应发布工作流生成的 `jiance-compose` 下载包。
@@ -57,6 +59,8 @@ docker compose up -d
 - 页名位于正文上方。段首输入 `/` 选择块，或通过块边缘的按钮插入。普通表格可以在移动设备横向阅读。
 - 大纲中的“移动整章”移动当前标题至下一条同级或更高级标题前的全部块。块操作菜单可单独操作一个块。
 - 服务端使用 Fastify、PostgreSQL 与不可变 JSONB 快照。保存和恢复历史时同时核对站点实例、基线版本和幂等键。浏览器用 IndexedDB 保留草稿。整站恢复后需要重新登录，来自旧站点或缺少实例标识的草稿需对照合并或另存。
+- 如果此前的保存回执丢失，重试时会检查服务器最新版本。已有更新且本机没有新输入时显示最新正文，有新输入时保留草稿并提示对照。
+- 连续选择多批文件时会依次上传。失败项可单独重试，后续文件继续处理。恢复回收站页面时优先使用原位置，遇到冲突时同级页面依次顺延。
 - 整站备份包含已提交的正文和附件，排除登录会话。应用重启后会核对未完成的备份，找不到完整备份时请在“备份与恢复”中检查失败原因并手动补做。详见[部署与恢复说明](docs/deploy.md)。
 - 开发对应 Node.js 24、React、TypeScript、Vite 与 Tiptap 3。安装依赖用 `npm ci`；类型检查和生产构建用 `npm run build`。在已准备的 PostgreSQL 开发库设置 `DATABASE_URL` 和可写的 `ASSET_DIR`，用 `npm start` 在 8923 端口运行 API，另开终端运行 `npm run dev`。离线刷新使用构建后的同源生产入口。
 - 三元索引支持较长的中文子串，短查询保留子串匹配。重建块定位和搜索索引可运行 `docker compose exec app node server/cli.mjs reindex`。
@@ -71,11 +75,12 @@ docker compose up -d
 
 | 里程碑 | 实际执行的检查 | 复现入口 |
 | --- | --- | --- |
-| 编辑与保存 | 上传期间切换窄屏、历史恢复后读取失败、冲突另存期间继续输入 | `node tests/e2e/save-safety.mjs`。在 x86-64 镜像发布前自动运行。用本地镜像复测可执行 `CHROMIUM_PATH=/usr/bin/chromium .github/scripts/smoke.sh localhost/jiance:local localhost/jiance:postgres-17.6`，脚本会创建并清理独立测试项目。 |
+| 编辑与保存 | 上传期间切换窄屏、分批上传重试、历史恢复后读取失败、冲突另存期间继续输入、旧回执重试 | `node tests/e2e/save-safety.mjs` 和 `node tests/e2e/upload-queue.mjs`。在 x86-64 镜像发布前自动运行。用本地镜像复测可执行 `CHROMIUM_PATH=/usr/bin/chromium .github/scripts/smoke.sh localhost/jiance:local localhost/jiance:postgres-17.6`，脚本会创建并清理独立测试项目。 |
 | 整站恢复与草稿 | 同一地址切换到恢复站、旧登录失效、同号版本冲突、旧草稿人工合并 | `node tests/e2e/restored-draft.mjs`，使用独立的源站与恢复站 |
 | 数据库初始化 | 中途退出、旧卷重启、凭据缺失、数据库与业务账号校验 | `node tests/e2e/postgres-init.mjs localhost/jiance:postgres-17.6`，仅使用临时卷 |
 | NAS 部署 | 空目录单文件启动、网页建号、手动与定时清理、重建容器、恢复重要版本和离线重试保护 | 预先加载两个本地镜像后执行 `E2E_WAIT_RETENTION=1 node tests/e2e/nas-compose.mjs`，脚本自行管理独立项目和账号 |
-| 备份与恢复 | 临时 NAS 目录、手动与定时备份、进程中断后补做、损坏检测、空卷恢复、拒绝覆盖 | `node tests/e2e/backup-compose.mjs`，在本机 Docker 守护进程和可绑定的临时目录中运行 |
+| 备份期间并发访问 | 真实备份、16 个排队的写请求、正文读取和健康检查 | `node tests/e2e/backup-concurrency.mjs`，脚本会启动并清理独立项目 |
+| 备份与恢复 | 临时 NAS 目录、手动与定时备份、多标签通知确认、进程中断后补做、损坏检测、空卷恢复、拒绝覆盖 | `node tests/e2e/backup-compose.mjs`，在本机 Docker 守护进程和可绑定的临时目录中运行 |
 | 按需加载与缓存 | 登录页资源、离线模块、Redis 关闭、开启、中断和重连 | 构建后执行 `node tests/e2e/shell.mjs`，预先加载 `redis:7-alpine` 后执行 `node tests/e2e/cache-compose.mjs` |
 | M0 可运行写作 | 登录、新建页面、写两个中文段落、更换应用容器后沿用原会话打开原版本 | `node tests/e2e/recreate.mjs` |
 | M1 长文与页面树 | 创建子页、改名与原书签、移动页面、回收与恢复；真实浏览器中整章移动、撤销、跨块复制、斜杠菜单、手机大纲与长文测量 | `node tests/e2e/workspace.mjs`、`node tests/e2e/workflow.mjs` |

@@ -38,6 +38,15 @@ function normalizeHref(raw: string, origin: string) {
   } catch { /* Local paths and fragments use the stored spelling. */ }
   return raw
 }
+export function pageMarkdown(doc:DocNode,pageId:string|undefined,origin:string) {
+  return writeMarkdown(doc,undefined,href=>{
+    const safe = safeLink(href)
+    if (!safe) return null
+    const local = ownLink(normalizeHref(safe,origin),pageId)
+    // Only this page's block links travel with a standalone Markdown file.
+    return local.startsWith('#b-') ? safeLink(local) : safe
+  },true)
+}
 function portableHtml(doc:DocNode,title:string,resolve:(n:DocNode)=>string, link:(h:string)=>string|null) {
   function html(n:DocNode):string {
     const id = isId(n.attrs?.id) ? ' id="b-'+n.attrs.id+'"' : ''
@@ -133,24 +142,26 @@ export async function makePackage(doc:DocNode,title:string,pageId:string|undefin
   if(zip.length>MAX_PACKAGE) throw Error('图文包超过 128 MiB。')
   return {zip,manifest}
 }
-function checkDoc(root: DocNode) {
+export function checkDoc(root: DocNode) {
   const types = new Set('doc heading paragraph text hardBreak horizontalRule codeBlock blockquote bulletList orderedList taskList listItem taskItem table tableRow tableCell tableHeader image attachment'.split(' '))
-  let count=0
+  let count=0, blocks=0
   function check(n:DocNode,level:number) {
-    if(!n || !types.has(n.type) || ++count>150000 || level>80) throw Error('正文节点格式或层级不受支持。')
+    if(!n || !types.has(n.type) || ++count>150000 || level>70) throw Error('正文节点格式或层级不受支持。')
+    if(n.type!=='doc' && n.type!=='text' && n.type!=='hardBreak' && ++blocks>50000) throw Error('正文超过 50000 个块。')
     if(n.content!==undefined && !Array.isArray(n.content)) throw Error('正文子节点无效。')
     if(n.text!==undefined && typeof n.text!=='string') throw Error('正文文字无效。')
-    if(n.type==='text' && !n.text) throw Error('缺少正文文字。')
+    if(n.type==='text' && (!n.text || n.text.includes('\0'))) throw Error('正文文字无效。')
     if(n.attrs!=null && (typeof n.attrs!=='object' || Array.isArray(n.attrs))) throw Error('正文属性无效。')
     if(n.marks && (!Array.isArray(n.marks) || n.marks.some(m=>!m || !['bold','italic','code','link','underline','strike'].includes(m.type)))) throw Error('正文格式标记无效。')
     n.content?.forEach(c=>check(c,level+1))
   }
   if(root?.type!=='doc' || !root.content?.length) throw Error('缺少文档正文。')
-  check(root,0)
+  // The server counts top-level blocks at depth zero.
+  check(root,-1)
   // Validate content expressions (e.g. table > row > cell > block) before
   // sending any imported attachments to the server.
   try { getSchema(manuscriptExtensions).nodeFromJSON(root).check() }
-  catch { throw Error('包内正文不符合当前编辑器结构。') }
+  catch { throw Error('正文不符合当前编辑器结构。') }
 }
 export async function openPackage(bytes:Uint8Array):Promise<ImportPackage> {
   requireDigest()

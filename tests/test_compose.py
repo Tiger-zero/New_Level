@@ -1,0 +1,51 @@
+"""Mutate disposable copies and validate them with Docker Compose itself."""
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from scripts.check_compose import CACHE, NAS, OFFLINE, SOURCE, check
+
+
+class ComposeTest(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        for name in (SOURCE, OFFLINE, NAS, CACHE):
+            file = self.root / name
+            file.parent.mkdir(exist_ok=True)
+            file.write_bytes((ROOT / name).read_bytes())
+
+    def reject(self, name, old, new, message):
+        file = self.root / name
+        original = file.read_text()
+        self.assertIn(old, original)
+        file.write_text(original.replace(old, new, 1))
+        with self.assertRaisesRegex(ValueError, message):
+            check(self.root)
+
+    def test_public_app(self):
+        self.reject(NAS, 'tiger2896/new_level:latest', 'example/other:latest', 'app image')
+
+    def test_postgres_version(self):
+        self.reject(NAS, 'postgres-17.6', 'postgres-17.7', 'postgres image')
+
+    def test_pull_policy(self):
+        self.reject(NAS, 'pull_policy: always', 'pull_policy: missing', 'app pull_policy')
+
+    def test_app_port(self):
+        self.reject(NAS, '8923:8080', '8080:8080', '8923:8080')
+
+    def test_exposed_database(self):
+        self.reject(NAS, '    networks: [storage]', '    networks: [storage]\n    ports: ["5432:5432"]',
+                    'postgres must not publish ports')
+
+    def test_writable_credentials(self):
+        self.reject(NAS, '/run/doc-auth:ro', '/run/doc-auth:rw', 'app mounts')
+
+    def test_cache_isolation(self):
+        self.reject(CACHE, '[storage]', '[web]', 'Redis image or network')
+
+    def test_offline_drift(self):
+        self.reject(OFFLINE, 'init: true', 'init: false', 'differs from compose.yaml')

@@ -383,14 +383,36 @@ export class Writer {
       await this.write([[this.key, this.draft()]])
       this.status = '正在保存'
       this.onUpdate()
-      const result = await api<{ version: number }>('pages/' + this.page.id + '/content', 'PUT', request)
+      const path = 'pages/' + this.page.id
+      const result = await api<{ version: number; headVersion?: number }>(path + '/content', 'PUT', request)
       if (result?.version !== request.baseVersion + 1) throw new Error('保存响应缺少正确的版本号')
+      // A lost response can be retried after another tab has saved. The receipt
+      // confirms our write, not that its content is still the latest snapshot.
+      const headVersion = Math.max(result.headVersion ?? result.version, this.page.version)
+      let latest: Snapshot | undefined
+      if (headVersion > result.version) {
+        latest = this.page.version === headVersion ? this.page : await api<Snapshot>(path)
+        if (latest.instanceId !== request.baseInstanceId) {
+          this.compare(latest)
+          return
+        }
+        if (!(latest.version >= headVersion) || !latest.doc) throw new Error('未能读取最新版本')
+      }
       confirmed = true
       this.pending = undefined
       this.version = result.version
-      this.page = { ...this.page, doc: request.doc, version: result.version, outline: undefined }
+      this.page = latest ?? { ...this.page, doc: request.doc, version: result.version, outline: undefined }
       this.dirty = this.seq !== request.seq
       this.status = this.dirty ? '草稿已存本机' : '已保存到服务器'
+      if (latest && this.dirty) {
+        this.compare(latest)
+      } else if (latest) {
+        this.version = latest.version
+        this.doc = this.initial = latest.doc
+        this.initialOutline = latest.outline
+        this.initialKey = uuid()
+        this.onUpdate()
+      }
       await this.write([
         [this.user.id + '/page/' + this.page.id, this.page],
         [this.key, this.dirty ? this.draft() : undefined],

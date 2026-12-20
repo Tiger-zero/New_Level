@@ -91,6 +91,7 @@ export default function Editor(props: Props) {
   const [notice, setNotice] = useState<ReactNode>('')
   const [files, setFiles] = useState<PendingFile[]>([])
   const [uploading, setUploading] = useState('')
+  const uploads = useRef<{file:PendingFile, retry:boolean}[]>([])
   const busy = useRef(false)
   const drag = useRef('')
   const [line, setLine] = useState<number | null>(null)
@@ -333,7 +334,9 @@ export default function Editor(props: Props) {
     }
     const existing = p.placeholder ? blockOffset(view.state.doc,p.placeholder) : null
     const inserted = existing === null ? null : view.state.doc.nodeAt(existing)
-    if (inserted && ['image','attachment'].includes(inserted.type.name)) {
+    // A previous insertion can succeed even if deleting its IndexedDB entry failed.
+    if ((inserted && ['image','attachment'].includes(inserted.type.name)) ||
+        (retry && blockOffset(view.state.doc,p.id) !== null)) {
       await removePending(p)
       return
     }
@@ -362,7 +365,7 @@ export default function Editor(props: Props) {
     const anchor = p.anchor ? blockOffset(view.state.doc,p.anchor) : null
     const pos = pendingKey.getState(view.state)?.get(p.id) ?? (anchor!==null ? anchor+(view.state.doc.nodeAt(anchor)?.nodeSize||0) : view.state.doc.content.size)
     const marker = markerRange(p,view)
-    const id = marker && marker.from < marker.to ? p.placeholder : uuid()
+    const id = marker && marker.from < marker.to ? p.placeholder : p.id
     const node=isImage ? {type:'image',attrs:{id,src:'/api/assets/'+asset.id,assetId:asset.id,alt:p.alt || asset.name,...dimensions}} : {type:'attachment',attrs:{id,assetId:asset.id,name:asset.name}}
     if (p.placeholder && !marker && !retry) throw new Error('待上传位置已移除，可在光标处重试。')
     const range = marker ?? (p.placeholder && retry ? view.state.selection.from : pos)
@@ -370,27 +373,48 @@ export default function Editor(props: Props) {
     view.dispatch(view.state.tr.setMeta(pendingKey,{id:p.id}))
     await removePending(p)
   }
-  async function queueFiles(input:File[], pos:number, kind?:'image'|'attachment', pasted?: PasteFile[]) {
+  async function enqueue(file:PendingFile, retry=false) {
+    if (!editor || !alive.current || editor.isDestroyed || file.page !== pageKey()) return
+    uploads.current.push({file,retry})
+    if (busy.current) return
+    busy.current=true
+    try {
+      // Drain newly added batches too. Failed files stay in IndexedDB for
+      // explicit retry, without stopping or retrying the rest of the queue.
+      while (uploads.current.length && alive.current && !editor.isDestroyed && file.page === pageKey()) {
+        const job = uploads.current.shift()!
+        setUploading(job.file.id)
+        try { await sendFile(job.file,editor,job.retry) }
+        catch (err) {
+          if (alive.current) setNotice('文件尚未插入。'+(err instanceof Error ? err.message : '请重试上传。'))
+        }
+      }
+    } finally {
+      busy.current=false
+      if (alive.current) setUploading('')
+    }
+  }
+  function queueFiles(input:File[], pos:number, kind?:'image'|'attachment', pasted?: PasteFile[]) {
     if (!editor || readOnly || !input.length) return
     const entries = input.map((file,i) => ({
       placeholder:pasted?.[i].placeholder, alt:pasted?.[i].alt, compareId:pasted?.[i].compareId,
       page:pageKey(), id:uuid(), file, kind:kind ?? (file.type.startsWith('image/') ? 'image' as const : 'attachment' as const),
       anchor:currentBlock(editor.view).node?.attrs.id,
     }))
-    let ownsUpload = false
-    try {
-      for (const p of entries) {
-        editor.view.dispatch(editor.state.tr.setMeta(pendingKey,{id:p.id,pos}))
-        await storeFile(p)
-        if (!alive.current || editor.isDestroyed) return
-        setFiles(old=>[...old,p])
-      }
-      if (busy.current) return
-      busy.current=true; ownsUpload=true
-      for (const p of entries) { setUploading(p.id); await sendFile(p,editor); if (!alive.current || editor.isDestroyed) break }
-    } catch(err) {
-      if (alive.current) setNotice('文件尚未插入。'+(err instanceof Error ? err.message : '请重试上传。'))
-    } finally { if (ownsUpload) { busy.current=false; if (alive.current) setUploading('') } }
+    // Register every insertion point immediately. IndexedDB serializes writes
+    // to this store, so newly persisted files are queued in selection order.
+    for (const p of entries) {
+      editor.view.dispatch(editor.state.tr.setMeta(pendingKey,{id:p.id,pos}))
+      void storeFile(p).then(()=>{
+        if (!alive.current || editor.isDestroyed || p.page !== pageKey()) return
+        setFiles(old=>old.some(item=>item.id===p.id) ? old : [...old,p])
+        void enqueue(p)
+      },()=>{
+        if (!alive.current || editor.isDestroyed || p.page !== pageKey()) return
+        editor.view.dispatch(editor.state.tr.setMeta(pendingKey,{id:p.id}))
+        setNotice('无法暂存文件「'+p.file.name+'」，请检查本机存储空间后重新选择。')
+      })
+    }
   }
   actions.current.pasteFiles=items=>queueFiles(items.map(item=>item.file),editor?.state.selection.from ?? 0,undefined,items)
   actions.current.fileDrop=queueFiles
@@ -538,10 +562,8 @@ export default function Editor(props: Props) {
         </div>
       </div>}
       {notice && <div className="editor-notice" role="status">{notice}<Button label="关闭提示" icon="close" onClick={()=>setNotice('')}/></div>}
-      {files.length>0 && <div className="editor-uploads">{files.map(p=><div key={p.id}><Icon name="attach"/><span>{p.file.name}</span>{uploading===p.id?'上传中…':<><span>待上传</span><button disabled={!!uploading||readOnly} onClick={async()=>{
-        if (!editor||busy.current) return
-        busy.current=true;setUploading(p.id)
-        try {await sendFile(p,editor,true)} catch(e) {setNotice(String(e))} finally {busy.current=false;setUploading('')}
+      {files.length>0 && <div className="editor-uploads">{files.map(p=><div key={p.id}><Icon name="attach"/><span>{p.file.name}</span>{uploading===p.id?'上传中…':<><span>待上传</span><button disabled={!!uploading||readOnly} onClick={()=>{
+        if (!busy.current) void enqueue(p,true)
       }}>重试</button><button disabled={!!uploading||readOnly} onClick={async()=>{try{await removePending(p)
         if (alive.current && editor && !editor.isDestroyed && p.page === pageKey()) {
           const marker = markerRange(p,editor.view)

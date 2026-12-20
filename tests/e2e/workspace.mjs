@@ -163,6 +163,46 @@ try {
       !document.querySelector('dialog') &&
       !document.querySelector('.tiptap')?.textContent?.includes('第二段正文'),
   )
+  const parentId = childURL.split('/').at(-1)
+  const prefix = label + ' 排序 '
+  for (const letter of 'ABCD') {
+    const result = await page.request.post('/api/pages', { data: { title: prefix + letter, parentId } })
+    assert.equal(result.status(), 201)
+  }
+  async function order(expected) {
+    await page.waitForFunction(({ prefix, expected }) =>
+      [...document.querySelectorAll('.ws-sidebar nav .ws-page-link')]
+        .map(link => link.title).filter(title => title.startsWith(prefix))
+        .map(title => title.slice(prefix.length)).join('') === expected,
+    { prefix, expected })
+    const siblings = (await (await page.request.get('/api/pages')).json())
+      .filter(p => p.parentId === parentId && !p.deletedAt)
+    assert.deepEqual(siblings.map(p => p.title), [...expected].map(letter => prefix + letter))
+    assert.deepEqual(siblings.map(p => p.position), [...expected].map((_, i) => i + 1))
+  }
+  async function manage(letter, action) {
+    const item = findRow(prefix + letter)
+    await item.hover()
+    await item.getByRole('button', { name: '管理「' + prefix + letter + '」' }).click()
+    await item.getByRole('button', { name: action, exact: true }).click()
+  }
+  await page.reload()
+  await order('ABCD')
+  await manage('B', '移到回收站')
+  await page.getByRole('dialog').getByRole('button', { name: '移到回收站' }).click()
+  await findRow(prefix + 'B').waitFor({ state: 'hidden' })
+  await manage('D', '上移')
+  await order('ADC')
+  await sidebar.getByRole('button', { name: '回收站', exact: true }).click()
+  const trash = page.getByRole('dialog')
+  await trash.locator('.ws-list > div').filter({ hasText: prefix + 'B' }).getByRole('button', { name: '恢复页面' }).click()
+  await order('ABDC')
+  await trash.getByRole('button', { name: '关闭', exact: true }).click()
+  await manage('C', '上移')
+  await order('ABCD')
+  await page.reload()
+  await order('ABCD')
+  console.log('PASS 删除后重排再恢复，侧栏与数据库次序一致，上移一次只移动一位，刷新后仍保留')
   assert.deepEqual(errors, [])
   console.log(
     'PASS 登录、新建、跨段保存、响应丢失后的幂等重试、改名原链接、子页移出与移入、专注模式、子树回收恢复、旧链接与历史恢复',

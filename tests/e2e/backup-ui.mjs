@@ -85,11 +85,14 @@ try {
 
   await button('立即备份').click()
   await page.getByText(/上次备份失败/).waitFor()
+  const alert = page.locator('.ws-backup-notice[role=alert]')
+  await alert.getByText(/磁盘空间不足/).waitFor()
   await button('校验备份 ' + earlier).click()
   await page.getByRole('alert').filter({ hasText: '备份已损坏' }).waitFor()
   failed = false
   await button('立即备份').click()
   await button('校验备份 ' + recent).waitFor()
+  await alert.waitFor({ state: 'detached' })
   await page.setViewportSize({ width: 320, height: 640 })
   await button('校验备份 ' + earlier).click()
   await page.getByRole('status').filter({ hasText: '校验通过' }).waitFor()
@@ -107,6 +110,20 @@ try {
   await button('返回备份列表').click()
   assert.ok(await toggle.isChecked())
   console.log('PASS 备份计划确认、手动备份与校验重试、窄屏恢复指引')
+
+  // Legacy releases wrote the last displayed timestamp regardless of success.
+  last = { ok: false, at: '2026-01-02T05:00:00Z', message: '备份目录不可写' }
+  await page.evaluate(at => localStorage.setItem('jiance.lastBackupNotice', at), last.at)
+  await page.reload()
+  await alert.getByText(/备份目录不可写/).waitFor()
+  await page.reload()
+  await alert.waitFor()
+  await button('关闭备份通知').click()
+  await alert.waitFor({ state: 'detached' })
+  last = { ok: false, at: '2026-01-02T05:01:00Z', message: '附件缺失' }
+  await page.reload()
+  await alert.getByText(/附件缺失/).waitFor()
+  console.log('PASS 旧版已显示时间不代表手动关闭，关闭后新的备份失败仍会显示')
 } finally {
   await browser.close()
 }

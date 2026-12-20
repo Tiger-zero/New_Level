@@ -7,7 +7,7 @@ import {unzipSync,zipSync,strToU8,strFromU8} from 'fflate'
 const server=await createServer({configFile:false,logLevel:'silent',server:{middlewareMode:true,hmr:false},appType:'custom',optimizeDeps:{noDiscovery:true,include:[]}})
 after(()=>server.close())
 const {readMarkdown,writeMarkdown,textOf}=await server.ssrLoadModule('/web/markdown.ts')
-const {makePackage,openPackage,importPackage}=await server.ssrLoadModule('/web/portable.ts')
+const {checkDoc,pageMarkdown,makePackage,openPackage,importPackage}=await server.ssrLoadModule('/web/portable.ts')
 const id=()=>crypto.randomUUID()
 const text=(s,marks=[])=>({type:'text',text:s,marks})
 const block=(type,content=[],attrs={})=>({type,content,attrs:{id:id(),...attrs}})
@@ -48,6 +48,49 @@ test('引用式链接和图片、混合待办和空文件均可导入',()=>{
   assert.equal(doc.content[1].attrs.assetId,aid)
   assert.deepEqual(doc.content.slice(-2).map(n=>n.type),['taskList','bulletList'])
   assert.equal(readMarkdown('').doc.content[0].type,'paragraph')
+})
+test('Markdown 徽章保留外层链接，空引用及嵌套格式通过预览和服务器校验',()=>{
+  const {doc,warnings}=readMarkdown([
+    '# 构建', '[![Build](https://example.org/status.png)](https://example.org/build)',
+    '[**![中文][logo]**][report]', '[logo]: https://example.org/logo.png\n[report]: https://example.org/report',
+    '> <script>omit()</script>', '> [hidden]: https://example.org/secret',
+    '无效目标 [标签](#b-d) 和 [网页](https://[])', '结尾',
+  ].join('\n\n'))
+  checkDoc(doc)
+  inspectDoc(doc)
+  const [badge,formatted]=doc.content.slice(1,3).map(n=>n.content[0])
+  assert.equal(badge.text,'Build')
+  assert.deepEqual(badge.marks,[{type:'link',attrs:{href:'https://example.org/build'}}])
+  assert.equal(formatted.text,'中文')
+  assert.deepEqual(formatted.marks,[{type:'link',attrs:{href:'https://example.org/report'}},{type:'bold'}])
+  assert.deepEqual(doc.content.slice(3,5).map(n=>[n.type,n.content[0].type]),[['blockquote','paragraph'],['blockquote','paragraph']])
+  assert(!textOf(doc).includes('omit()'))
+  assert(textOf(doc).endsWith('无效目标 标签 和 网页结尾'))
+  assert(warnings.some(w=>w.includes('图片')) && warnings.some(w=>w.includes('HTML')))
+  // A malformed conversion must fail in the preview, before creating a page.
+  badge.marks.push({type:'link',attrs:{href:'https://example.org/status.png'}})
+  assert.throws(()=>checkDoc(doc))
+  assert.throws(()=>inspectDoc(doc))
+})
+test('Markdown 重新导入时仅重写同源本页块链接，跨页和跨站保持原目标',()=>{
+  const origin='https://nas.example:8923',pid=id(),head=block('heading',[text('标题')],{level:2})
+  const target='#b-'+head.attrs.id, local='/p/'+pid+target
+  const other='/p/'+id()+target
+  const outside=[other,origin+other,'https://other.example'+local,'https://nas.example'+local,origin+'/p/'+pid]
+  const hrefs=[target,local,origin+local,...outside]
+  const doc={type:'doc',content:[head,...hrefs.map((href,i)=>block('paragraph',[text('链接'+i,[{type:'link',attrs:{href}}])]))]}
+  const exported=pageMarkdown(doc,pid,origin)
+  const {doc:copy,warnings}=readMarkdown(exported.markdown)
+  checkDoc(copy)
+  inspectDoc(copy)
+  assert.deepEqual(warnings,[])
+  const updated='#b-'+copy.content[0].attrs.id
+  assert.notEqual(updated,target)
+  assert.deepEqual(copy.content.slice(1).map(n=>n.content[0].marks[0].attrs.href),[updated,updated,updated,...outside])
+  const formatted=readMarkdown('<a id="b-'+head.attrs.id+'"></a>\n\n# 标题\n\n[返回**标题**]('+target+')')
+  assert.deepEqual(formatted.warnings,[])
+  for(const node of formatted.doc.content[1].content)
+    assert.equal(node.marks[0].attrs.href,'#b-'+formatted.doc.content[0].attrs.id)
 })
 test('ZIP 离线资源、HTML 转义、哈希及重新导入时的块和附件映射',async()=>{
   const pid=id(),aid=id(),other=id()

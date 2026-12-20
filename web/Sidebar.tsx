@@ -58,16 +58,14 @@ export default function Sidebar({
   const dragged = useRef<string | undefined>(undefined)
   const [drop, setDrop] = useState<{ id: string; zone: 'before' | 'inside' | 'after' }>()
 
-  // Order each group of siblings once, including the order for keyboard moves.
+  // Preserve the API's (position, id) order for both display and moves, even
+  // if an older database has multiple pages in the same slot.
   const childrenByParent = useMemo(() => {
     const groups = new Map<string | null, Page[]>()
     for (const page of livePages) {
       const group = groups.get(page.parentId)
       if (group) group.push(page)
       else groups.set(page.parentId, [page])
-    }
-    for (const group of groups.values()) {
-      group.sort((a, b) => a.position - b.position || a.title.localeCompare(b.title))
     }
     return groups
   }, [livePages])

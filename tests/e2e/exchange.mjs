@@ -20,16 +20,36 @@ try{
   await json(await api.post('/api/login',{data:{username,password}}))
   const title='交换验收-'+randomUUID().slice(0,6)
   const head=randomUUID()
-  const initial={type:'doc',content:[{type:'heading',attrs:{level:2,id:head},content:[{type:'text',text:'图片安装'}]},{type:'paragraph',attrs:{id:randomUUID()},content:[{type:'text',text:'定位标题',marks:[{type:'link',attrs:{href:'#b-'+head}}]}]}]}
+  const origin=new URL(baseURL).origin
+  const other=origin+'/p/'+randomUUID()+'#b-'+head
+  const initial={type:'doc',content:[
+    {type:'heading',attrs:{level:2,id:head},content:[{type:'text',text:'图片安装'}]},
+    {type:'paragraph',attrs:{id:randomUUID()},content:[{type:'text',text:'定位标题'}]},
+    {type:'paragraph',attrs:{id:randomUUID()},content:[{type:'text',text:'跨页',marks:[{type:'link',attrs:{href:other}}]}]},
+  ]}
   const {id}=await json(await api.post('/api/pages',{data:{title,doc:initial}}))
   pages.push(id)
   browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH || '/usr/bin/chromium',args:['--no-sandbox']})
   const context=await browser.newContext({baseURL,storageState:await api.storageState(),locale:'zh-CN'})
+  await context.grantPermissions(['clipboard-read','clipboard-write'],{origin})
   tab=await context.newPage()
   tab.setDefaultTimeout(12000)
   await tab.goto('/p/'+id)
   await tab.locator('.tiptap h2').waitFor()
   const editor=tab.locator('.tiptap[contenteditable=true]')
+  await editor.locator('h2').hover()
+  await tab.getByRole('button',{name:'块操作与拖动',exact:true}).click()
+  await tab.getByRole('menuitem',{name:'复制块链接',exact:true}).click()
+  await tab.getByText('已复制块链接。').waitFor()
+  const copied=await tab.evaluate(()=>navigator.clipboard.readText())
+  assert.equal(copied,origin+'/p/'+id+'#b-'+head)
+  await editor.locator('p').first().click()
+  await tab.keyboard.press('End')
+  await tab.keyboard.press('Shift+Home')
+  await tab.getByRole('button',{name:'插入链接',exact:true}).click()
+  await tab.getByLabel('链接地址').fill(copied)
+  await tab.getByRole('button',{name:'应用',exact:true}).click()
+  await editor.locator('a[href="'+copied+'"]').waitFor()
   await editor.locator('p').first().click()
   await tab.keyboard.press('End')
   const chooser=tab.waitForEvent('filechooser')
@@ -52,6 +72,8 @@ try{
   }
   const markdown=await exportFile('下载 Markdown'),zip=await exportFile('下载图文 ZIP')
   assert.ok(markdown.toString().includes('图片安装'))
+  assert.ok(markdown.toString().includes('[定位标题](#b-'+head+')'))
+  assert.ok(markdown.toString().includes(other))
   const archive=unzipSync(zip)
   const manifest=JSON.parse(strFromU8(archive['manifest.json']))
   assert.equal(manifest.assets.length,1)
@@ -75,9 +97,22 @@ try{
   assert.ok(download.ok())
   assert.deepEqual(await download.body(),png)
   assert.equal(fromZip.doc.content.find(n=>n.type==='paragraph').content[0].marks[0].attrs.href,'#b-'+fromZip.doc.content[0].attrs.id)
-  const fromMd=await importFile(markdown,'正文.md','text/markdown')
+  const foreign='https://example.org/p/'+id+'#b-'+head
+  const extra=['[![Build](https://example.org/status.png)](https://example.org/build)',
+    '> <script>omit()</script>', '[跨站]('+foreign+')'].join('\n\n')
+  const fromMd=await importFile(Buffer.from(markdown.toString()+'\n\n'+extra),'正文.md','text/markdown')
   assert.ok(fromMd.doc.content.some(n=>n.type==='heading' && n.content[0].text==='图片安装'))
   assert.notEqual(fromMd.doc.content[0].attrs.id,head)
+  const marks=label=>fromMd.doc.content.flatMap(n=>n.content || []).find(n=>n.text===label).marks
+  assert.deepEqual(marks('Build'),[{type:'link',attrs:{href:'https://example.org/build'}}])
+  assert.equal(fromMd.doc.content.find(n=>n.type==='blockquote').content[0].type,'paragraph')
+  const anchor='#b-'+fromMd.doc.content[0].attrs.id
+  assert.equal(marks('定位标题')[0].attrs.href,anchor)
+  assert.equal(marks('跨页')[0].attrs.href,other)
+  assert.equal(marks('跨站')[0].attrs.href,foreign)
+  await editor.locator('a[href="'+anchor+'"]').click({modifiers:['Control']})
+  await tab.waitForURL('/p/'+fromMd.id+anchor)
+  console.log('PASS Markdown 徽章及过滤 HTML 后的空引用可建页，复制的块链接随新页重定位，跨页与跨站链接保留')
   console.log('PASS 页面内上传 PNG、下载 Markdown/图文 ZIP、核对下载内容、ZIP/Markdown 预览并创建新文档、读回像素文件及包内定位链接。')
 } catch(err) {
   if(tab) console.error('页面提示',await tab.locator('[role=alert]').allTextContents().catch(()=>[]))

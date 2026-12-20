@@ -37,7 +37,8 @@ async function screenshot(page, name) {
 let browser
 async function login(site) {
   const baseURL = 'http://' + compose(site, 'port', 'app', '8080')
-  const page = await browser.newPage({ baseURL, viewport: { width: 1366, height: 850 }, locale: 'zh-CN' })
+  const context = await browser.newContext({ baseURL, viewport: { width: 1366, height: 850 }, locale: 'zh-CN' })
+  const page = await context.newPage()
   page.setDefaultTimeout(15000)
   assert.equal((await page.request.get('/api/backups')).status(), 401)
   if (site === source) {
@@ -61,11 +62,33 @@ try {
     args: ['--no-sandbox', '--disable-dev-shm-usage'],
   })
   const page = await login(source)
-  async function checkNotice(role) {
+  async function checkFailureNotice() {
+    const alert = tab => tab.locator('.ws-backup-notice[role=alert]')
+    await alert(page).waitFor()
+    const other = await page.context().newPage()
+    try {
+      await other.goto(page.url())
+      await alert(other).waitFor()
+      await other.reload()
+      await alert(other).waitFor()
+      await other.getByRole('button', { name: '关闭备份通知' }).click()
+      await alert(other).waitFor({ state: 'detached' })
+      await alert(page).waitFor({ state: 'detached' })
+      const [status] = await Promise.all([other.waitForResponse('**/api/backups/status'), other.reload()])
+      assert.equal((await status.json()).last.ok, false)
+      await other.locator('.ws-document .tiptap').waitFor()
+      assert.equal(await alert(other).count(), 0)
+      console.log('PASS 手动备份失败通知刷新后保留，主动关闭同步到另一标签页，再次刷新不重现')
+    } finally {
+      await other.close()
+      await page.bringToFront()
+    }
+  }
+  async function checkSuccessNotice() {
     const other = await browser.newPage({storageState:{cookies:await page.context().cookies(),origins:[]}})
     try {
       await other.goto(page.url())
-      await other.locator('.ws-backup-notice[role=' + role + ']').waitFor({timeout:15000})
+      await other.locator('.ws-backup-notice[role=status]').waitFor({timeout:15000})
       await other.getByRole('button',{name:'关闭备份通知'}).click()
     } finally {
       await other.close()
@@ -150,7 +173,7 @@ try {
     assert.equal(failed.last.ok, false)
     assert.match(failed.last.message, /备份失败/)
     assert.deepEqual(failed.items.map(v => v.id), [manual])
-    await checkNotice('alert')
+    await checkFailureNotice()
   } finally { exec('mv', live + '.missing', live) }
   console.log('PASS 同大小附件损坏被检出，源附件缺失时记录失败且不发布残缺备份')
 
@@ -172,7 +195,7 @@ try {
   assert(result.last.ok && result.last.id === scheduled.id)
   assert.deepEqual(result.policy, policy)
   assert.equal((await api(page, 'backups/' + scheduled.id + '/verify', 'POST')).assets, 1)
-  await checkNotice('status')
+  await checkSuccessNotice()
   await button('刷新列表').click()
   await button('校验备份 ' + scheduled.id).waitFor()
   await page.getByText('上次备份成功', { exact: true }).waitFor()
