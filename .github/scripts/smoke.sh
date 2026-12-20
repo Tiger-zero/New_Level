@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
 # Start the locally loaded application image with a disposable PostgreSQL.
 set -euo pipefail
-if [[ $# -ne 1 ]]; then
-  echo "Usage: $0 IMAGE" >&2
+if [[ $# -lt 1 || $# -gt 2 ]]; then
+  echo "Usage: $0 IMAGE [POSTGRES_IMAGE]" >&2
   exit 2
 fi
-docker image inspect "$1" --format 'Testing {{.Id}} ({{.Os}}/{{.Architecture}})'
+database=${2:-localhost/jiance:postgres-17.6}
+docker image inspect "$1" "$database" --format 'Testing {{.Id}} ({{.Os}}/{{.Architecture}})'
 root=$(cd "$(dirname "$0")/../.." && pwd)
 work=$(mktemp -d)
 project="newlevel-smoke-$(openssl rand -hex 8)"
 # Use only the single NAS file in an empty directory, with isolated volumes and port.
-sed -e "s#localhost/jiance:local#$1#" -e 's/"8923:8080"/"127.0.0.1:0:8080"/' \
+sed -e "s#localhost/jiance:local#$1#" -e "s#localhost/jiance:postgres-17.6#$database#" \
+  -e 's/"8923:8080"/"127.0.0.1:0:8080"/' \
   "$root/deploy/docker-compose.yml" > "$work/docker-compose.yml"
 grep -Fq '"127.0.0.1:0:8080"' "$work/docker-compose.yml"
 compose=(docker compose --env-file /dev/null -p "$project" -f "$work/docker-compose.yml")
@@ -25,6 +27,12 @@ cleanup() {
 }
 trap cleanup EXIT
 "${compose[@]}" up --no-build --wait --wait-timeout 240 -d app
+"${compose[@]}" exec -T postgres psql -U longdoc -d longdoc -Atc \
+  "SELECT current_setting('server_version_num'), rolsuper FROM pg_roles WHERE rolname = current_user" | grep -Fx '170006|f'
+"${compose[@]}" exec -T app sh -ec 'test -r /run/doc-auth/db-password && test ! -r /run/doc-auth/admin-password'
+for tool in pg_dump pg_restore; do
+  "${compose[@]}" exec -T app "$tool" --version | grep -F '(PostgreSQL) 17.6 '
+done
 base="http://$("${compose[@]}" port app 8080)"
 http=(curl --fail --silent --show-error --max-time 20)
 "${http[@]}" "$base/api/health" | jq -e '.status == "ok"' >/dev/null

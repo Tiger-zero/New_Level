@@ -33,7 +33,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:15-bookworm
+        image: postgres:17.6-bookworm
         env:
           POSTGRES_PASSWORD: integration-test
         ports:
@@ -54,7 +54,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/pg-client"
           for tool in pg_dump pg_restore; do
-            docker cp "${{ job.services.postgres.id }}:/usr/lib/postgresql/15/bin/$tool" "$RUNNER_TEMP/pg-client/$tool"
+            docker cp "${{ job.services.postgres.id }}:/usr/lib/postgresql/17/bin/$tool" "$RUNNER_TEMP/pg-client/$tool"
             "$RUNNER_TEMP/pg-client/$tool" --version
           done
           echo "$RUNNER_TEMP/pg-client" >> "$GITHUB_PATH"
@@ -70,13 +70,15 @@ jobs:
               jq -e '(.services | keys == ["app", "postgres"]) and
                 (.services.app.ports | length == 1) and
                 (.services.app.ports[0] | .published == "8923" and .target == 8080) and
-                (.services.postgres.ports == null)'
+                (.services.postgres.ports == null) and
+                all(.services[]; .entrypoint == null and .command == null and
+                  .environment == null and .healthcheck == null)'
             docker compose -p jiance -f "$file" -f deploy/compose.cache.yaml config -q
           done
           docker compose -p jiance -f compose.yaml config --format json |
-            jq -S 'del(.services.app.build)' > "$RUNNER_TEMP/source.json"
+            jq -S 'del(.services[].build)' > "$RUNNER_TEMP/source.json"
           docker compose -p jiance -f deploy/docker-compose.yml config --format json |
-            jq -S 'del(.services.app.image)' > "$RUNNER_TEMP/nas.json"
+            jq -S 'del(.services[].image)' > "$RUNNER_TEMP/nas.json"
           diff -u "$RUNNER_TEMP/source.json" "$RUNNER_TEMP/nas.json"
 
   image:
@@ -101,7 +103,8 @@ jobs:
           PLATFORM: ${{ matrix.platform }}
         run: |
           docker buildx build --platform "$PLATFORM" --load -t new-level:smoke .
-          .github/scripts/smoke.sh new-level:smoke
+          docker buildx build --platform "$PLATFORM" --load -t new-level:postgres-smoke deploy/postgres
+          .github/scripts/smoke.sh new-level:smoke new-level:postgres-smoke
 
   publish:
     needs: image
@@ -147,9 +150,12 @@ jobs:
       - name: Pin the standalone Compose file to the published commit
         run: |
           image="$DOCKERHUB_IMAGE:sha-$GITHUB_SHA"
+          database="$DOCKERHUB_IMAGE:postgres-17.6-sha-$GITHUB_SHA"
           file="$RUNNER_TEMP/docker-compose.yml"
-          sed "s#localhost/jiance:local#$image#" deploy/docker-compose.yml > "$file"
-          docker compose -p jiance --env-file /dev/null -f "$file" config --images | grep -Fx "$image"
+          sed -e "s#localhost/jiance:local#$image#" -e "s#localhost/jiance:postgres-17.6#$database#" \
+            deploy/docker-compose.yml > "$file"
+          docker compose -p jiance --env-file /dev/null -f "$file" config --format json |
+            jq -e --arg app "$image" --arg db "$database" '.services.app.image == $app and .services.postgres.image == $db'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: jiance-compose

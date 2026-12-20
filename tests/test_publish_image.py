@@ -10,6 +10,8 @@ from scripts import publish_image as pub
 
 OLD = '1' * 40
 NEW = '2' * 40
+DB = 'postgres-17.6'
+DB_SHA = DB + '-sha-'
 
 
 class Registry:
@@ -18,7 +20,8 @@ class Registry:
     def __init__(self):
         self.refs = {}
         self.releases = {}
-        self.builds = 0
+        self.builds = []
+        self.verified = []
         self.fail = None
 
     def tags(self):
@@ -32,12 +35,17 @@ class Registry:
 
     def verify(self, release):
         assert self.releases[release.digest] == release
+        self.verified.append(release.digest)
 
     def build(self, version, sha):
-        self.builds += 1
-        digest = 'sha256:' + str(self.builds).zfill(64)
+        self.builds.append((version, sha))
+        digest = 'sha256:' + str(len(self.builds)).zfill(64)
         self.releases[digest] = pub.Release(version, sha, digest)
-        self.refs['sha-' + sha] = digest
+        tag = (DB_SHA if version == DB else 'sha-') + sha
+        self.refs[tag] = digest
+        if self.fail == tag:
+            self.fail = None
+            raise RuntimeError('injected failure after index push')
 
     def assign(self, tag, digest, *, mutable=False):
         if self.fail == tag:
@@ -88,7 +96,7 @@ class ReleaseTest(unittest.TestCase):
         self.registry.refs.clear()
         with self.assertRaisesRegex(ValueError, 'original image index is missing'):
             self.publish()
-        self.assertEqual(self.registry.builds, 1)
+        self.assertEqual(len(self.registry.builds), 2)
         self.assertEqual(self.git[previous.version], OLD)
 
     def test_numbering(self):
@@ -100,12 +108,16 @@ class ReleaseTest(unittest.TestCase):
     def test_repeat_same_commit(self):
         first = self.publish()
         self.assertEqual(self.publish(), first)
-        self.assertEqual(self.registry.builds, 1)
-        self.assertEqual(set(self.registry.refs.values()), {first.digest})
+        self.assertEqual(self.registry.builds, [('0.00', OLD), (DB, OLD)])
+        db = self.registry.refs[DB]
+        self.assertNotEqual(db, first.digest)
+        self.assertEqual(self.registry.verified, [first.digest, db] * 2)
+        self.assertEqual(self.registry.refs, {'latest': first.digest, '0.00': first.digest,
+                                             'sha-' + OLD: first.digest, DB: db, DB_SHA + OLD: db})
         self.assertEqual(self.git, {'0.00': OLD})
 
     def test_resume_after_tag_failures(self):
-        for failure in ('0.00', 'latest', 'git'):
+        for failure in ('sha-' + OLD, DB_SHA + OLD, '0.00', DB, 'latest', 'git'):
             with self.subTest(failure=failure):
                 self.registry = Registry()
                 self.git.clear()
@@ -114,10 +126,59 @@ class ReleaseTest(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     self.publish()
                 resumed = self.publish()
-                self.assertEqual(self.registry.builds, 1)
+                self.assertEqual(self.registry.builds, [('0.00', OLD), (DB, OLD)])
                 self.assertEqual(resumed.version, '0.00')
-                self.assertEqual(self.registry.refs, dict.fromkeys(['latest', '0.00', 'sha-' + OLD], resumed.digest))
+                db = self.registry.refs[DB_SHA + OLD]
+                self.assertEqual(self.registry.refs, {'latest': resumed.digest, '0.00': resumed.digest,
+                                                      'sha-' + OLD: resumed.digest, DB: db, DB_SHA + OLD: db})
                 self.assertEqual(self.git, {'0.00': OLD})
+
+    def test_upgrade_from_application_only(self):
+        self.registry.build('0.00', OLD)
+        old = self.registry.refs['sha-' + OLD]
+        self.registry.refs.update({'0.00': old, 'latest': old})
+        self.git['0.00'] = OLD
+        self.head = NEW
+        app = self.publish()
+        self.assertEqual(app.version, '0.0.1')
+        self.assertEqual(self.registry.refs['0.00'], old)
+        self.assertEqual(self.registry.refs['latest'], app.digest)
+        self.assertEqual(self.registry.refs[DB], self.registry.refs[DB_SHA + NEW])
+        self.assertNotIn(DB_SHA + OLD, self.registry.refs)
+        self.assertEqual(self.git, {'0.00': OLD, '0.0.1': NEW})
+
+    def test_failed_promotion_never_rolls_back_companion(self):
+        self.publish()
+        self.head = NEW
+        self.registry.fail = 'latest'
+        with self.assertRaises(RuntimeError):
+            self.publish()
+        self.head = OLD
+        self.publish()
+        self.assertEqual(self.registry.refs[DB], self.registry.refs[DB_SHA + NEW])
+        self.head = NEW
+        self.assertEqual(self.publish().digest, self.registry.refs['latest'])
+        self.assertEqual(len(self.registry.builds), 4)
+
+    def test_reject_application_under_postgres_tag(self):
+        app = self.publish()
+        self.registry.refs[DB_SHA + OLD] = app.digest
+        with self.assertRaisesRegex(ValueError, 'disagrees with index'):
+            self.publish()
+        self.assertEqual(len(self.registry.builds), 2)
+
+    def test_build_uses_distinct_contexts_and_oci_labels(self):
+        registry = pub.Registry('example/app')
+        for version, context, prefix in [('0.00', '.', 'sha-'), (DB, 'deploy/postgres', DB_SHA)]:
+            with self.subTest(version=version), patch.object(pub.subprocess, 'run') as build:
+                registry.build(version, OLD)
+                cmd = build.call_args.args[0]
+                self.assertEqual(cmd[-1], context)
+                self.assertEqual(cmd[cmd.index('--platform') + 1], 'linux/amd64,linux/arm64')
+                self.assertEqual(cmd[cmd.index('--tag') + 1], registry.image + ':' + prefix + OLD)
+                for label in ('version=' + version, 'revision=' + OLD):
+                    self.assertIn(pub.PREFIX + label, cmd)
+                    self.assertIn('index:' + pub.PREFIX + label, cmd)
 
     def test_orphan_reserves_version(self):
         self.registry.fail = '0.00'
@@ -130,6 +191,7 @@ class ReleaseTest(unittest.TestCase):
         older = self.publish()
         self.assertEqual(older.version, '0.00')
         self.assertEqual(self.registry.refs['latest'], newer.digest)
+        self.assertEqual(self.registry.refs[DB], self.registry.refs[DB_SHA + NEW])
 
     def test_late_first_attempt(self):
         self.head = NEW
@@ -138,6 +200,8 @@ class ReleaseTest(unittest.TestCase):
         older = self.publish()
         self.assertEqual(older.version, '0.0.1')
         self.assertEqual(self.registry.refs['latest'], newer.digest)
+        self.assertEqual(self.registry.refs[DB], self.registry.refs[DB_SHA + NEW])
+        self.assertNotEqual(self.registry.refs[DB], self.registry.refs[DB_SHA + OLD])
         self.assertEqual(self.registry.refs[older.version], older.digest)
 
     def test_fixed_tag_collision_fails_before_build(self):
@@ -147,7 +211,7 @@ class ReleaseTest(unittest.TestCase):
         self.head = OLD
         with self.assertRaisesRegex(ValueError, 'Conflicting release'):
             self.publish()
-        self.assertEqual(self.registry.builds, 1)
+        self.assertEqual(len(self.registry.builds), 2)
         self.assertEqual(self.registry.digest(first.version), first.digest)
 
 

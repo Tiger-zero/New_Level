@@ -14,6 +14,8 @@ PREFIX = 'org.opencontainers.image.'
 SHA = re.compile('[0-9a-f]{40}')
 DIGEST = re.compile('sha256:[0-9a-f]{64}')
 VERSION = re.compile(r'0\.00|0\.0\.[1-9][0-9]*')
+POSTGRES = 'postgres-17.6'
+POSTGRES_SHA = POSTGRES + '-sha-'
 PLATFORMS = {'amd64', 'arm64'}
 HUB_IMAGE = re.compile(r'[a-z0-9]+(?:[-_]+[a-z0-9]+)*/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*')
 
@@ -76,7 +78,7 @@ class Registry:
         attrs = manifest.get('annotations', {})
         version = attrs.get(PREFIX + 'version', '')
         sha = attrs.get(PREFIX + 'revision', '')
-        if not VERSION.fullmatch(version) or not SHA.fullmatch(sha) or not manifest.get('manifests'):
+        if not (VERSION.fullmatch(version) or version == POSTGRES) or not SHA.fullmatch(sha) or not manifest.get('manifests'):
             raise ValueError(f'Missing release identity on image index {digest}')
         return Release(version, sha, digest)
 
@@ -98,13 +100,15 @@ class Registry:
             raise ValueError(f'Missing release platforms: {PLATFORMS - found}')
 
     def build(self, version, sha):
+        # The database has its own OCI version and never consumes an app version.
+        context, prefix = ('deploy/postgres', POSTGRES_SHA) if version == POSTGRES else ('.', 'sha-')
         labels = [PREFIX + 'revision=' + sha, PREFIX + 'version=' + version]
         args = ['docker', 'buildx', 'build', '--platform', 'linux/amd64,linux/arm64',
                 '--provenance=false', '--sbom=false', '--output', 'type=image,push=true,oci-mediatypes=true',
-                '--tag', self.image + ':sha-' + sha]
+                '--tag', self.image + ':' + prefix + sha]
         for label in labels:
             args.extend(['--label', label, '--annotation', 'index:' + label])
-        subprocess.run([*args, '.'], check=True)
+        subprocess.run([*args, context], check=True)
 
     def assign(self, tag, digest, *, mutable=False):
         before = self.digest(tag)
@@ -122,7 +126,7 @@ def publish(registry, sha):
         raise ValueError('GITHUB_SHA must match the checked-out commit')
     git_tags = git_versions()
     by_version, by_sha = {}, {}
-    images = {}
+    images, databases = {}, {}
 
     def record(version, revision):
         if by_version.setdefault(version, revision) != revision or by_sha.setdefault(revision, version) != version:
@@ -135,11 +139,30 @@ def publish(registry, sha):
                 raise ValueError(f'Listed tag {tag} disappeared')
             return None
         release = registry.release(digest)
-        if tag not in (release.version, 'sha-' + release.sha, 'latest'):
+        if release.version == POSTGRES:
+            allowed = (POSTGRES, POSTGRES_SHA + release.sha)
+            index = databases
+        else:
+            allowed = (release.version, 'sha-' + release.sha, 'latest')
+            index = images
+            record(release.version, release.sha)
+        if tag not in allowed:
             raise ValueError(f'Tag {tag} disagrees with index {digest}')
-        record(release.version, release.sha)
-        if images.setdefault(release.sha, release) != release:
+        if index.setdefault(release.sha, release) != release:
             raise ValueError(f'Multiple digests for {release.sha}')
+        return release
+
+    def ensure(index, version, tag):
+        release = index.get(sha)
+        if release is None:
+            if version in git_tags:
+                raise ValueError(f'Git records v{version} but its original image index is missing')
+            registry.build(version, sha)
+            release = observe(tag)
+        if (release.version, release.sha) != (version, sha):
+            raise ValueError('Build returned an unexpected release identity')
+        registry.verify(release)
+        registry.assign(tag, release.digest)
         return release
 
     for version, revision in git_tags.items():
@@ -151,44 +174,47 @@ def publish(registry, sha):
     for tag in sorted(tags):
         if VERSION.fullmatch(tag) and tag not in git_tags:
             observe(tag)
-        elif tag.startswith('sha-') and SHA.fullmatch(tag[4:]) and tag[4:] not in recorded_commits:
-            observe(tag)
+        elif tag.startswith(('sha-', POSTGRES_SHA)):
+            revision = tag.rsplit('-', 1)[1]
+            if SHA.fullmatch(revision) and revision not in recorded_commits:
+                observe(tag)
     latest = observe('latest', required=False)
+    postgres_latest = observe(POSTGRES, required=False)
     sha_tag = 'sha-' + sha
+    postgres_tag = POSTGRES_SHA + sha
     observe(sha_tag, required=False)
+    observe(postgres_tag, required=False)
     version = by_sha.get(sha) or next_version(by_version)
     observe(version, required=False)
     record(version, sha)
-    release = images.get(sha)
-    if release is None:
-        if version in git_tags:
-            raise ValueError(f'Git records v{version} but its original image index is missing')
-        registry.build(version, sha)
-        release = observe(sha_tag)
-    if (release.version, release.sha) != (version, sha):
-        raise ValueError('Build returned an unexpected release identity')
-    registry.verify(release)
-    registry.assign(sha_tag, release.digest)
+    release = ensure(images, version, sha_tag)
+    postgres = ensure(databases, POSTGRES, postgres_tag)
     registry.assign(version, release.digest)
 
     # Use commit ancestry, not completion time or tag number. A delayed
     # ancestor can still receive its fixed tags without replacing latest.
     ancestors = set(run('git', 'rev-list', sha).splitlines())
-    can_promote = set(by_sha).issubset(ancestors)
+    can_promote = (by_sha.keys() | databases.keys()) <= ancestors
+    expected = {version: release.digest, sha_tag: release.digest, postgres_tag: postgres.digest}
     if can_promote:
-        if registry.digest('latest') != (latest.digest if latest else None):
-            raise ValueError('latest changed during publication')
-        registry.assign('latest', release.digest, mutable=True)
+        # Prepare the companion before exposing the new application via latest.
+        for tag, prior, target in [(POSTGRES, postgres_latest, postgres), ('latest', latest, release)]:
+            if registry.digest(tag) != (prior.digest if prior else None):
+                raise ValueError(f'{tag} changed during publication')
+            registry.assign(tag, target.digest, mutable=True)
+            expected[tag] = target.digest
 
     if version not in git_tags:
         subprocess.run(['git', 'push', 'origin', f'{sha}:refs/tags/v{version}'], check=True)
     if git_versions().get(version) != sha:
         raise ValueError(f'Git tag v{version} failed verification')
-    for tag in ([version, sha_tag, 'latest'] if can_promote else [version, sha_tag]):
-        if registry.digest(tag) != release.digest:
+    for tag, digest in expected.items():
+        if registry.digest(tag) != digest:
             raise ValueError(f'Digest mismatch after publication: {tag}')
     print(f'{registry.image}:{version} {sha_tag} {release.digest} linux/amd64 linux/arm64 '
           f'latest={"published" if can_promote else "skipped (newer or divergent release)"}')
+    print(f'{registry.image}:{postgres_tag} {postgres.digest} linux/amd64 linux/arm64 '
+          f'{POSTGRES}={"published" if can_promote else "skipped"}')
     return release
 
 

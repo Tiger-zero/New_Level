@@ -10,7 +10,7 @@ const env = { ...process.env }
 delete env.COMPOSE_FILE
 delete env.COMPOSE_PROFILES
 
-// Test a standalone file, preserving Compose's own parsing of the database entrypoint.
+// Keep test changes confined to a temporary copy of the deployment file.
 export async function writeTestCompose(dir, { build = false, bind = false } = {}) {
   const source = join(root, build ? 'compose.yaml' : 'deploy/docker-compose.yml')
   let yaml = await readFile(source, 'utf8')
@@ -20,8 +20,9 @@ export async function writeTestCompose(dir, { build = false, bind = false } = {}
   }
   replace(/^      - "8923:8080"$/m, '      - "127.0.0.1:0:8080"')
   if (build) {
-    // The test file lives outside the checkout. Keep its original build context.
+    // Both build contexts must refer back to the checkout.
     replace(/^    build: \.$/m, '    build: ' + JSON.stringify(root))
+    replace(/^    build: \.\/deploy\/postgres$/m, '    build: ' + JSON.stringify(join(root, 'deploy/postgres')))
   } else if (env.JIANCE_IMAGE) {
     replace(/^    image: "?localhost\/jiance:local"?$/m, '    image: ' + JSON.stringify(env.JIANCE_IMAGE))
   }
@@ -47,9 +48,10 @@ export function runCompose(dir, project, args, input) {
 }
 
 // A failure preparing the first site can leave the other site unconfigured.
-export function downCompose(dir, project) {
+export function downCompose(dir, project, { build = false } = {}) {
   if (existsSync(join(dir, 'docker-compose.yml'))) {
-    runCompose(dir, project, ['down', '--volumes', '--remove-orphans'])
+    // Remove project-local build tags only, keeping preloaded deployment images.
+    runCompose(dir, project, ['down', '--volumes', '--remove-orphans', ...(build ? ['--rmi', 'local'] : [])])
   }
 }
 

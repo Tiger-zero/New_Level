@@ -18,6 +18,10 @@ const image = process.env.JIANCE_IMAGE
 function compose(project, args, input) {
   return runCompose(join(dir, project), project, args, input)
 }
+function checkPostgres(project) {
+  const version = compose(project, ['exec','-T','postgres','psql','-U','longdoc','-d','longdoc','-Atc','SHOW server_version_num'])
+  assert.equal(version, '170006', '恢复演练需使用 PostgreSQL 17.6')
+}
 async function login(project) {
   const origin = 'http://' + compose(project, ['port','app','8080'])
   const response = await fetch(origin + '/api/login', {
@@ -45,6 +49,7 @@ try {
     await writeTestCompose(join(dir, project), { build: !image })
   }
   compose(source, ['up',...(image ? ['--pull','never'] : ['--build']),'-d','--wait'])
+  checkPostgres(source)
   compose(source, ['exec','-T','app','node','server/cli.mjs','init','writer'], password + '\n')
   const api = await login(source)
   const manual = await createManual(prefix, async (buffer, fileName) => {
@@ -72,8 +77,13 @@ try {
   const head = await api('/pages/'+page.id)
   const backupId = compose(source, ['exec','-T','app','node','server/backup.mjs','backup'])
   assert.match(backupId,/^[0-9TZa-f-]+$/)
-  if (!image) execFileSync('docker',['tag',source+'-app',target+'-app'])
-  compose(target,['up','-d','--wait','--pull','never','postgres'])
+  if (!image) {
+    for (const service of ['app', 'postgres']) {
+      execFileSync('docker', ['tag', source + '-' + service, target + '-' + service])
+    }
+  }
+  compose(target,['up','-d','--wait','--no-build','--pull','never','postgres'])
+  checkPostgres(target)
   compose(target,['run','--rm','--no-deps','--pull','never','-v',source+'_backups:/backups:ro',
     'app','node','server/backup.mjs','restore',backupId])
   compose(target,['up','-d','--wait','--no-build','--pull','never'])
@@ -111,7 +121,7 @@ try {
   console.log('通过：空卷恢复后可登录，正文、历史版本、重要标记、保留策略、回收站、原锚点浏览器跳转、三类中文搜索和 30 张图片哈希一致。')
 } finally {
   try {
-    for (const project of [target,source]) downCompose(join(dir, project), project)
+    for (const project of [target,source]) downCompose(join(dir, project), project, { build: !image })
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

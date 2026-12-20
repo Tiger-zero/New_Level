@@ -202,6 +202,6 @@ try {
   for (const site of [target, source]) downCompose(join(dir, site), prefix + '-' + site)
   // PostgreSQL owns PGDATA (0700). Restore host ownership only inside this new temporary directory.
   execFileSync('docker', ['run', '--rm', '--pull', 'never', '--network', 'none', '--entrypoint', 'chown',
-    '--mount', 'type=bind,source=' + dir + ',target=/drill', 'postgres:15-bookworm', '-Rh', '--reference=/drill', '/drill'])
+    '--mount', 'type=bind,source=' + dir + ',target=/drill', 'localhost/jiance:postgres-17.6', '-Rh', '--reference=/drill', '/drill'])
   await rm(dir, { recursive: true, force: true })
 }
