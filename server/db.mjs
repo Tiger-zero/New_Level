@@ -26,6 +26,8 @@ export async function writeTransaction(fn, { maintenance = false } = {}) {
 export async function migrate() {
   await writeTransaction(async client => {
     await client.query('SELECT pg_advisory_xact_lock(792615)')
+    if ((await client.query("SELECT to_regnamespace('jiance_restore_in_progress') AS marker")).rows[0].marker)
+      throw new Error('整站恢复未完成，已阻止启动。请检查恢复日志并使用全新数据卷重新恢复。')
     await client.query('CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())')
     const applied = new Set((await client.query('SELECT name FROM schema_migrations')).rows.map(row => row.name))
     for (const name of (await readdir(migrations)).filter(name => name.endsWith('.sql')).sort()) {

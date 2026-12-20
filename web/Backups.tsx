@@ -10,7 +10,7 @@ type Backup = Receipt & { createdAt: string; automatic: boolean }
 type Overview = {
   policy: Policy
   items: Backup[]
-  last: { ok: boolean; at: string; message: string; id?: string } | null
+  last: { ok: boolean; at: string; message: string; id?: string; running?: boolean } | null
 }
 
 const zones = new Set(['Asia/Shanghai', 'UTC', ...(Intl.supportedValuesOf?.('timeZone') ?? [])])
@@ -134,6 +134,11 @@ export default function Backups() {
   }
   const refresh = () => void perform('正在读取备份记录…')
   useEffect(refresh, [])
+  useEffect(() => {
+    if (!data?.last?.running || busy || error) return
+    const timer = setTimeout(refresh, 5000)
+    return () => clearTimeout(timer)
+  }, [data, busy, error])
 
   function create() {
     void perform('正在备份数据库和附件，请等待完成…', async () => {
@@ -159,7 +164,7 @@ export default function Backups() {
 
   const { policy, last, items } = data
   const plan = draft ?? policy
-  const disabled = !!busy
+  const disabled = !!busy || !!last?.running
   const changed = plan.enabled !== policy.enabled || plan.time !== policy.time ||
     plan.timeZone !== policy.timeZone || plan.keepDays !== policy.keepDays
   const invalid = validate(plan, policy.timeZone)
@@ -193,7 +198,9 @@ export default function Backups() {
         <button disabled={disabled} className="ws-primary" onClick={create}>立即备份</button>
       </div>
       <p>备份包含数据库和全部附件。请先同步本机草稿，备份期间保存可能延迟。</p>
-      {last ? (
+      {last?.running ? (
+        <p role="status"><strong>备份进行中</strong> · 开始于 {date(last.at)}</p>
+      ) : last ? (
         <p className={last.ok ? '' : 'ws-danger'}>
           <strong>上次备份{last.ok ? '成功' : '失败'}</strong> · {date(last.at)}
           {last.message !== '备份成功' && <> · {last.message}</>}
@@ -235,7 +242,7 @@ export default function Backups() {
       <div className="backup-section">
         <div className="backup-row">
           <h3>备份记录 <small>本地时间</small></h3>
-          <button disabled={disabled} onClick={refresh}>刷新列表</button>
+          <button disabled={!!busy} onClick={refresh}>刷新列表</button>
         </div>
         {!items.length ? <p>暂无备份，点击「立即备份」创建第一份。</p> : (
           <ul className="backup-list">

@@ -3,7 +3,7 @@ import { api, HttpError } from './data'
 import { Icon } from './icons'
 import './backup-notice.css'
 
-type Result = { ok: boolean; at: string; message: string }
+type Result = { ok: boolean; at: string; message: string; running?: boolean }
 const receiptKey = 'jiance.lastBackupNotice'
 
 export default function BackupNotice() {
@@ -16,7 +16,7 @@ export default function BackupNotice() {
       const seq = ++request
       try {
         const { last } = await api<{last: Result | null}>('backups/status')
-        if (stopped || seq !== request || !last || last.at === seen) return
+        if (stopped || seq !== request || !last || last.running || last.at === seen) return
         seen = last.at
         try { localStorage.setItem(receiptKey, seen) } catch { /* The timestamp stays in memory. */ }
         setNotice(alreadyShown ? undefined : last)

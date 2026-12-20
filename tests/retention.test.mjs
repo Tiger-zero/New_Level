@@ -51,7 +51,7 @@ test('PostgreSQL history retention', {skip: !process.env.TEST_DATABASE_URL && 's
     const policy = '/api/retention', defaults = {enabled:false,fullHours:24,hourlyDays:30}
     const preview = (body={},status,actor)=>call('POST',policy+'/preview',body,status,actor)
     const run = (body={confirm:true},status)=>call('POST',policy+'/run',body,status)
-    const page = (await call('POST','/api/pages',{title:'手册'},201)).id
+    const {id:page,instanceId:baseInstanceId} = await call('POST','/api/pages',{title:'手册'},201)
     const base = '/api/pages/'+page, history = base+'/history'
     const versions = async () => (await call('GET',history)).map(item=>item.version)
     const pin = (version,pinned,status,actor) => call('PATCH',history+'/'+version,{pinned},status,actor)
@@ -68,12 +68,12 @@ test('PostgreSQL history retention', {skip: !process.env.TEST_DATABASE_URL && 's
     const {rows:[asset]} = await pool.query(`INSERT INTO assets(owner_id,name,mime,size,sha256)
       VALUES ($1,'note','text/plain',1,repeat('0',64)) RETURNING id`, [owner])
     const save = version => ({
-      key:'save-'+version, baseVersion:version-1,
+      key:'save-'+version, baseVersion:version-1, baseInstanceId,
       doc:{type:'doc',content:[version === 4
         ? {type:'attachment',attrs:{assetId:asset.id,name:'note'}}
         : {type:'paragraph',content:[{type:'text',text:'正文'+version}]}]}
     })
-    const restore = status => call('POST',history+'/1/restore',{baseVersion:4,key:'restore-5'},status)
+    const restore = status => call('POST',history+'/1/restore',{baseVersion:4,baseInstanceId,key:'restore-5'},status)
     for (let v=2;v<=8;v++) {
       if (v===5) await restore()
       else await call('PUT',base+'/content',save(v))

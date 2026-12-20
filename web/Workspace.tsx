@@ -176,6 +176,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
         if (!page) throw new Error('本机还没有这个页面的离线副本')
         if (counter !== request.current) return
         const next = await Writer.open(user, page, selectedDraft)
+        if (!fromCache) next.checkBaseline()
         if (counter !== request.current || (canSwitch && !canSwitch())) {
           next.stop()
           return
@@ -449,7 +450,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     setRestoring(w)
     try {
       await api('pages/' + id + '/history/' + version + '/restore', 'POST', {
-        baseVersion: w.version, key,
+        baseVersion: w.version, baseInstanceId: w.baseInstanceId, key,
       })
       if (activeRef.current !== w) return
       close()
@@ -654,7 +655,9 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
         )}
         {active?.conflict && (
           <div className="ws-notice">
-            另一个标签页已保存新版本，本机草稿已保留。
+            {active.instanceConflict
+              ? '站点已恢复或无法确认草稿来源。已保留本机草稿，请核对两个版本后再保存。'
+              : '另一个标签页已保存新版本，本机草稿已保留。'}
             <button onClick={() => manage('compare')}>查看两个版本</button>
             <button disabled={busy} onClick={() => actionable(() => saveConflictCopy(active))}>
               将草稿另存为新页

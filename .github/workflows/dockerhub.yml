@@ -116,6 +116,15 @@ jobs:
           docker buildx build --platform "$PLATFORM" --load -t new-level:smoke .
           docker buildx build --platform "$PLATFORM" --load -t new-level:postgres-smoke deploy/postgres
           .github/scripts/smoke.sh new-level:smoke new-level:postgres-smoke
+      - name: Check first boot, interrupted initialization and restored drafts
+        if: matrix.platform == 'linux/amd64'
+        env:
+          JIANCE_IMAGE: new-level:smoke
+          JIANCE_POSTGRES_IMAGE: new-level:postgres-smoke
+        run: |
+          node tests/e2e/postgres-init.mjs "$JIANCE_POSTGRES_IMAGE"
+          node tests/e2e/restored-draft.mjs
+          node tests/e2e/backup-compose.mjs
 
   publish:
     needs: image

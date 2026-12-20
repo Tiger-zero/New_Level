@@ -69,6 +69,76 @@ test('whole-site backups', {skip: !process.env.TEST_DATABASE_URL && 'set TEST_DA
     const {stdout} = spawnSync(tool,['--version'],{encoding:'utf8'})
     return Number(stdout?.match(/PostgreSQL\) (\d+)/)?.[1])===major
   })
+  const tool = promisify(execFile)
+  async function inspectArchive(file, sessions) {
+    const {stdout} = await tool('pg_restore',['--list',file])
+    assert.match(stdout,/ TABLE public auth_sessions /)
+    assert.equal(/ TABLE DATA public auth_sessions /.test(stdout),sessions)
+  }
+  await t.test('legacy recovery revokes all sessions and blocks startup on cleanup failure', {
+    skip: !pgTools && `install PostgreSQL ${major} client utilities for archive checks`
+  },async()=>{
+    await pool.query(`INSERT INTO auth_sessions(token_hash,user_id,expires_at)
+      SELECT gen_random_uuid()::text,id,now()+interval '1 day' FROM users`)
+    const page = randomUUID()
+    const doc = {type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'保留正文'}]}]}
+    await pool.query(`WITH p AS (
+      INSERT INTO pages(id,owner_id,title,position) VALUES($1,$2,'旧版页面',1) RETURNING id
+    ) INSERT INTO page_versions(page_id,version,doc) SELECT id,1,$3 FROM p`,[page,owner,doc])
+    // Reproduce an older export containing both active sessions, independently
+    // of the new pg_dump options. Only synthetic records are used here.
+    async function legacyArchive(id) {
+      const directory = join(backups,id)
+      await mkdir(directory,{recursive:true})
+      const archive = join(directory,'database.dump')
+      const url = new URL(process.env.DATABASE_URL)
+      const password = decodeURIComponent(url.password)
+      url.password = ''
+      await tool('pg_dump',['--format=custom','--no-owner','--no-acl','--file',archive,'--dbname',url.href],
+        {env:{...process.env,PGPASSWORD:password}})
+      await inspectArchive(archive,true)
+      const databaseSha256 = createHash('sha256').update(await readFile(archive)).digest('hex')
+      await writeFile(join(directory,'manifest.json'),JSON.stringify({format:1,id,assets:[],databaseSha256}))
+      return {DATABASE_URL:await emptyDatabase(),ASSET_DIR:join(root,id+'-assets')}
+    }
+    const target = await legacyArchive('with-sessions')
+    // A failed pg_restore transaction may be retried on the same empty target.
+    const invalid = join(backups,'invalid-archive')
+    const broken = Buffer.from('invalid pg_dump archive')
+    await mkdir(invalid)
+    await writeFile(join(invalid,'database.dump'),broken)
+    await writeFile(join(invalid,'manifest.json'),JSON.stringify({
+      format:1,id:'invalid-archive',assets:[],databaseSha256:createHash('sha256').update(broken).digest('hex')
+    }))
+    await assert.rejects(cli(['restore','invalid-archive'],target),/pg_restore 失败/)
+    await cli(['restore','with-sessions'],target)
+    const restored = new pg.Client({connectionString:target.DATABASE_URL})
+    await restored.connect()
+    try {
+      assert.equal((await restored.query('SELECT * FROM auth_sessions')).rowCount,0)
+      assert.equal((await restored.query('SELECT * FROM users')).rowCount,2)
+      assert.deepEqual((await restored.query('SELECT doc FROM page_versions WHERE page_id=$1',[page])).rows[0].doc,doc)
+      assert.equal((await restored.query("SELECT to_regnamespace('jiance_restore_in_progress') AS marker")).rows[0].marker,null)
+    } finally { await restored.end() }
+
+    await pool.query(`CREATE FUNCTION reject_cleanup() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION '模拟会话清理失败'; END $$;
+      CREATE TRIGGER reject_cleanup BEFORE TRUNCATE ON auth_sessions
+      FOR EACH STATEMENT EXECUTE FUNCTION reject_cleanup()`)
+    let failed
+    try { failed = await legacyArchive('failed-cleanup') }
+    finally { await pool.query('DROP TRIGGER reject_cleanup ON auth_sessions; DROP FUNCTION reject_cleanup()') }
+    await assert.rejects(cli(['restore','failed-cleanup'],failed),/模拟会话清理失败/)
+    // Repeated starts must refuse a database where pg_restore committed but
+    // the post-import transaction did not.
+    for (let i=0;i<2;i++) {
+      await assert.rejects(tool(process.execPath,['server/main.mjs'],{
+        env:{...process.env,...failed,BIND_HOST:'127.0.0.1',PORT:'0'},timeout:8000
+      }),/整站恢复未完成/)
+    }
+    assert.equal((await pool.query('SELECT * FROM auth_sessions')).rowCount,2)
+  })
+
   await t.test('manual and automatic exports, verification, recovery, and safe expiry', {
     skip: !pgTools && `install PostgreSQL ${major} client utilities for archive checks`
   },async()=>{
@@ -80,6 +150,7 @@ test('whole-site backups', {skip: !process.env.TEST_DATABASE_URL && 'set TEST_DA
     await pool.query(`INSERT INTO assets(owner_id,name,mime,size,sha256)
       VALUES ($1,'note','text/plain',$2,$3)`,[owner,Buffer.byteLength(body),sha])
     const {id} = await api('POST')
+    await inspectArchive(join(backups,id,'database.dump'),false)
     const info = await verify(id)
     assert.equal(info.assets,1)
     assert.ok(info.bytes>Buffer.byteLength(body))
@@ -119,6 +190,7 @@ test('whole-site backups', {skip: !process.env.TEST_DATABASE_URL && 'set TEST_DA
     await writeFile(join(backups,extra,'unknown.txt'),'保留')
     await pool.query("UPDATE backup_runs SET finished_at=now()-interval '8 days'")
     const newest = await trigger()
+    await inspectArchive(join(backups,newest,'database.dump'),false)
     await verify(old,404)
     await verify(newest)
     await verify(id)
@@ -133,6 +205,7 @@ test('whole-site backups', {skip: !process.env.TEST_DATABASE_URL && 'set TEST_DA
     const restored = new pg.Client({connectionString:target.DATABASE_URL})
     await restored.connect()
     try {
+      assert.equal((await restored.query('SELECT * FROM auth_sessions')).rowCount,0)
       const source = (await pool.query('SELECT * FROM backup_settings')).rows[0]
       const copy = (await restored.query('SELECT * FROM backup_settings')).rows[0]
       assert.equal(copy.enabled,false)
@@ -152,7 +225,8 @@ test('whole-site backups', {skip: !process.env.TEST_DATABASE_URL && 'set TEST_DA
   await t.test('upgrades never choose a random administrator',async()=>{
     async function upgrade() {
       await pool.query(`DROP TRIGGER first_admin ON users; DROP FUNCTION assign_first_admin();
-        DROP TABLE backup_settings,backup_runs; DELETE FROM schema_migrations WHERE name='005_backups.sql'`)
+        DROP TABLE backup_settings,backup_runs;
+        DELETE FROM schema_migrations WHERE name IN ('005_backups.sql','006_backup_progress.sql')`)
       await migrate()
     }
     await upgrade()

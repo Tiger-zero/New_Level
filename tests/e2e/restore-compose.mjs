@@ -67,7 +67,7 @@ try {
   const doc = manual.doc
   const link = doc.content.find(n=>n.type==='paragraph')
   link.content[0].marks = [{type:'link',attrs:{href:bookmark}}]
-  await api('/pages/'+page.id+'/content','PUT',{baseVersion:1,key:randomUUID(),doc})
+  await api('/pages/'+page.id+'/content','PUT',{baseVersion:1,baseInstanceId:page.instanceId,key:randomUUID(),doc})
   await api('/pages/'+removed.id,'DELETE')
   await api('/pages/'+page.id+'/history/1','PATCH',{pinned:true})
   const policy = await api('/retention','PUT',{enabled:false, fullHours:48, hourlyDays:60})
@@ -91,7 +91,9 @@ try {
   assert.deepEqual(await restored('/setup'), {required:false})
   assert.deepEqual(await restored('/retention'), policy)
   assert.deepEqual(await restored('/me'), originalAccount)
-  assert.deepEqual(await restored('/pages/'+page.id), head)
+  const snapshot = await restored('/pages/'+page.id)
+  assert.notEqual(snapshot.instanceId, head.instanceId)
+  assert.deepEqual(snapshot, { ...head, instanceId: snapshot.instanceId })
   assert.deepEqual(await restored('/pages/'+page.id+'/history'), originalHistory)
   assert.deepEqual(await restored('/pages/'+page.id+'/history/1'), first)
   assert((await restored('/pages')).find(p => p.id === removed.id).deletedAt)

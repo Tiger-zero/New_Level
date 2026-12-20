@@ -75,12 +75,12 @@ try {
   const doc = n => ({ type: 'doc', content: [
     { type: 'paragraph', attrs: { id: block }, content: [{ type: 'text', text: '修订记录 ' + n }] },
   ] })
-  const { id } = await api('pages', 'POST', { title: '装配手册', doc: doc(1) })
+  const { id, instanceId: baseInstanceId } = await api('pages', 'POST', { title: '装配手册', doc: doc(1) })
   const route = 'pages/' + id
   const history = () => api(route + '/history')
   const versions = async () => (await history()).map(item => item.version)
   for (let n = 2; n <= 8; n++) {
-    await api(route + '/content', 'PUT', { key: randomUUID(), baseVersion: n - 1, doc: doc(n) })
+    await api(route + '/content', 'PUT', { key: randomUUID(), baseVersion: n - 1, baseInstanceId, doc: doc(n) })
   }
   // This isolated database contains only the test page. Avoid clock-boundary dependent buckets.
   compose('exec', '-T', 'postgres', 'psql', '-v', 'ON_ERROR_STOP=1', '-U', 'longdoc', '-d', 'longdoc', '-c', `
@@ -146,7 +146,7 @@ try {
     assert.deepEqual(await versions(), [8, 7, 5, 3, 2])
     console.log('PASS 后台自动清理按新规则执行')
   }
-  const restored = await api(route + '/history/2/restore', 'POST', { baseVersion: 8, key: randomUUID() })
+  const restored = await api(route + '/history/2/restore', 'POST', { baseVersion: 8, baseInstanceId, key: randomUUID() })
   assert.equal(restored.version, 9)
   assert.deepEqual((await api(route)).doc, doc(2))
   assert.deepEqual((await api(route + '/history/8')).doc, doc(8))
@@ -164,7 +164,7 @@ try {
   await page.keyboard.press('End')
   await page.keyboard.insertText('，本机待确认的修订')
   await button('重试保存').waitFor()
-  await api(route + '/content', 'PUT', {key: randomUUID(), baseVersion: 10, doc: doc(11)})
+  await api(route + '/content', 'PUT', {key: randomUUID(), baseVersion: 10, baseInstanceId, doc: doc(11)})
   compose('exec', '-T', 'postgres', 'psql', '-v', 'ON_ERROR_STOP=1', '-U', 'longdoc', '-d', 'longdoc', '-c', `
     UPDATE page_versions SET created_at = date_trunc('hour', now()) - interval '2 days' + version * interval '1 minute'
     WHERE version IN (10,11);`)

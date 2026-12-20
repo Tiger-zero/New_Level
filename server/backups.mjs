@@ -7,6 +7,8 @@ const policyFields = 'enabled,scheduled_time AS time,time_zone AS "timeZone",kee
 const localTime = '(now() AT TIME ZONE time_zone)'
 const due = `enabled AND admin_id IS NOT NULL AND to_char(${localTime},'HH24:MI') >= scheduled_time
   AND (attempted_on IS NULL OR attempted_on < ${localTime}::date)`
+const unfinished = `SELECT id,automatic,instance_id FROM backup_runs
+  WHERE finished_at IS NULL AND instance_id=(SELECT instance_id FROM backup_settings)`
 
 // Keep CLI, application replicas and verifications mutually exclusive. Use a
 // dedicated session so no advisory lock can leak into the request pool.
@@ -41,29 +43,59 @@ async function expireAutomatic(client, settings, latest) {
   return skipped
 }
 
+async function finish(client,id,message,hash) {
+  await client.query(`UPDATE backup_runs SET finished_at=clock_timestamp(),ok=$2,message=$3,manifest_hash=$4
+    WHERE id=$1 AND finished_at IS NULL`,[id,!!hash,message,hash])
+}
+
+// Only the holder of the backup lock can decide that the previous worker
+// stopped. A crash after the atomic rename can leave a complete package.
+async function reconcile(client) {
+  const {rows:[run]} = await client.query(unfinished)
+  if (!run) return
+  let hash
+  try {
+    const data = await verifyPackage(run.id)
+    if (data.manifest.instanceId === run.instance_id && data.manifest.automatic === run.automatic)
+      hash = data.hash
+  } catch (err) {
+    if (![404,422].includes(err.statusCode)) throw err
+  }
+  // Never expire other packages during recovery. Leave cleanup to the next
+  // normally completed scheduled export, even if this one passed verification.
+  const message = hash ? '备份登记中断，已重新校验并确认备份成功。'
+    : '备份中断，未找到可校验的完整备份。请检查存储后点击「立即备份」补做。'
+  await finish(client,run.id,message,hash)
+  return true
+}
+
 export async function performBackup({automatic=false,admin}={}) {
   return backupSession(async client => {
-    // Commit the date claim before starting the dump. An outage, crash or
-    // failed export cannot create a retry loop or two copies on the same day.
-    const {rows:[settings]} = automatic
-      ? await client.query(`UPDATE backup_settings SET attempted_on=${localTime}::date WHERE ${due} RETURNING *`)
-      : await client.query('SELECT * FROM backup_settings')
-    if (!settings) return
-    if (admin && settings.admin_id !== admin) throw fail(403,'仅站点管理员可创建备份')
+    if (await reconcile(client) && automatic) return
     const id = new Date().toISOString().replace(/[:.]/g,'-')+'-'+randomUUID().slice(0,8)
-    const record = (ok,message,hash) => client.query(`INSERT INTO backup_runs
-      (id,instance_id,automatic,ok,message,manifest_hash) VALUES ($1,$2,$3,$4,$5,$6)`,
-    [id,settings.instance_id,automatic,ok,message,hash])
+    // Claim the day and journal the run in one statement, before any file I/O.
+    const policy = automatic
+      ? `UPDATE backup_settings SET attempted_on=${localTime}::date WHERE ${due} RETURNING *`
+      : 'SELECT * FROM backup_settings WHERE $3::uuid IS NULL OR admin_id=$3'
+    const {rows:[settings]} = await client.query(`WITH policy AS (${policy}), claim AS (
+      INSERT INTO backup_runs (id,instance_id,automatic,started_at,finished_at,ok,message)
+      SELECT $1,instance_id,$2,clock_timestamp(),NULL,false,'备份进行中' FROM policy
+      RETURNING instance_id
+    ) SELECT policy.* FROM policy JOIN claim USING (instance_id)`,automatic ? [id,true] : [id,false,admin])
+    if (!settings) {
+      if (admin) throw fail(403,'仅站点管理员可创建备份')
+      return
+    }
     let hash
     try {
       hash = await createPackage(client,id,settings.instance_id,automatic)
       // Do not expire a previous success until its replacement passes a read-back.
       if (automatic) await verifyPackage(id,hash)
     } catch (err) {
-      await record(false,'备份失败，请检查附件、备份目录权限和剩余空间。')
+      await finish(client,id,'备份失败，请检查附件、备份目录权限和剩余空间。')
       throw err
     }
-    await record(true,'备份成功',hash)
+    await finish(client,id,'备份成功',hash)
     if (automatic) {
       const skipped = await expireAutomatic(client,settings,id)
       if (skipped) await client.query('UPDATE backup_runs SET message=$2 WHERE id=$1',
@@ -74,9 +106,10 @@ export async function performBackup({automatic=false,admin}={}) {
 }
 
 async function lastRun() {
-  const {rows} = await pool.query(`SELECT r.ok,r.finished_at AS at,r.message,r.id
+  const {rows} = await pool.query(`SELECT r.ok,coalesce(r.finished_at,r.started_at) AS at,r.message,r.id,
+    r.finished_at IS NULL AS running
     FROM backup_runs r JOIN backup_settings s ON s.instance_id=r.instance_id
-    ORDER BY r.finished_at DESC LIMIT 1`)
+    ORDER BY r.finished_at DESC NULLS FIRST LIMIT 1`)
   if (!rows.length) return null
   if (!rows[0].ok) delete rows[0].id
   return rows[0]
@@ -121,7 +154,7 @@ export function registerBackups(app) {
 }
 
 export async function runDueBackup() {
-  if (!(await pool.query(`SELECT 1 FROM backup_settings WHERE ${due}`)).rowCount) return
+  if (!(await pool.query(`SELECT 1 FROM backup_settings WHERE ${due} OR EXISTS (${unfinished})`)).rowCount) return
   try { return await performBackup({automatic:true}) }
   catch (err) {
     if (err.statusCode !== 409) throw err
@@ -131,11 +164,13 @@ export async function runDueBackup() {
 
 export function startBackups(app) {
   let active
-  const timer = setInterval(() => {
+  const tick = () => {
     if (!active) active = runDueBackup()
       .catch(err => app.log.error({err},'自动备份失败'))
       .finally(() => { active=undefined })
-  },60_000)
+  }
+  tick()
+  const timer = setInterval(tick,60_000)
   timer.unref()
   app.addHook('onClose', async () => {
     clearInterval(timer)

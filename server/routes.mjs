@@ -11,6 +11,8 @@ import { registerBackups } from './backups.mjs'
 
 const fields = 'p.id,p.title,p.parent_id AS "parentId",p.deleted_at AS "deletedAt",p.position::float8,p.head_version AS version'
 const headJoin = 'JOIN page_versions r ON (r.page_id,r.version)=(p.id,p.head_version)'
+// Restoring a backup starts a new instance, even when page IDs and versions repeat.
+const instanceField = '(SELECT instance_id FROM backup_settings) AS "instanceId"'
 const idParam = id => { if (typeof id !== 'string' || !uuid.test(id)) throw fail(400, '无效的 ID'); return id.toLowerCase() }
 function titleValue(title) {
   if (typeof title !== 'string' || !title.trim() || title.trim().length > 300) throw fail(400, '页名应为 1 到 300 个字符')
@@ -35,31 +37,37 @@ async function nextPosition(client, owner, parent) {
   return result.rows[0].position
 }
 async function current(client, owner, id) {
-  const { rows } = await client.query(`SELECT ${fields},r.doc,concat(r.created_at::text,'/',r.request_key,'/',r.request_hash) AS "cacheTag" FROM pages p ${headJoin}
+  const { rows } = await client.query(`SELECT ${fields},${instanceField},r.doc,concat(r.created_at::text,'/',r.request_key,'/',r.request_hash) AS "cacheTag" FROM pages p ${headJoin}
     WHERE p.id=$1 AND p.owner_id=$2 AND p.deleted_at IS NULL`, [id, owner])
   if (!rows.length) throw fail(404, '页面不存在')
   return rows[0]
 }
 async function syncContent(request, reply, restoreVersion) {
-  const { baseVersion, key, doc } = request.body ?? {}
+  const { baseVersion, baseInstanceId, key, doc } = request.body ?? {}
   if (!Number.isSafeInteger(baseVersion) || baseVersion < 1 || typeof key !== 'string' || !key || key.length > 128)
     throw fail(400,'缺少基线版本或有效的请求键')
   const owner = request.user.id, id = idParam(request.params.id)
   const hash = createHash('sha256').update(JSON.stringify([baseVersion,restoreVersion ?? null,restoreVersion ? null : doc])).digest('hex')
   const result = await writeTransaction(async client => {
-    const locked = await client.query('SELECT head_version FROM pages WHERE id=$1 AND owner_id=$2 AND deleted_at IS NULL FOR UPDATE', [id,owner])
-    if (!locked.rowCount) throw fail(404,'页面不存在')
+    const {rows:[locked]} = await client.query(`SELECT head_version,${instanceField} FROM pages
+      WHERE id=$1 AND owner_id=$2 AND deleted_at IS NULL FOR UPDATE`, [id,owner])
+    if (!locked) throw fail(404,'页面不存在')
+    async function conflict(message) {
+      const {version,instanceId,doc} = await current(client,owner,id)
+      return {message,version,instanceId,doc}
+    }
+    // Check the instance before replay. The restored database may even contain
+    // a matching request key, which cannot acknowledge a different timeline.
+    if (!baseInstanceId || baseInstanceId !== locked.instanceId)
+      return conflict('无法确认草稿所属的站点，请重新加载并核对正文。')
     const {rows:[replay]} = await client.query(`SELECT version,request_hash,false AS pruned FROM page_versions WHERE page_id=$1 AND request_key=$2
       UNION ALL SELECT version,request_hash,true FROM pruned_requests WHERE page_id=$1 AND request_key=$2`, [id,key])
     if (replay && replay.request_hash !== hash) throw fail(400,'请求键已用于其他内容')
     if (replay && !replay.pruned) return {version:replay.version}
     // Acknowledging a pruned write as saved would discard the last offline
     // copy. Keep the original request key consumed and offer the current head.
-    if (replay || locked.rows[0].head_version !== baseVersion) {
-      const page = await current(client,owner,id)
-      const message = replay ? `已提交的 v${replay.version} 已被清理，请核对服务器最新版本` : '服务器已有新版本'
-      return {message,version:page.version,doc:page.doc}
-    }
+    if (replay || locked.head_version !== baseVersion)
+      return conflict(replay ? `已提交的 v${replay.version} 已被清理，请核对服务器最新版本` : '服务器已有新版本')
     let content = doc
     if (restoreVersion) {
       const previous = await client.query('SELECT doc FROM page_versions WHERE page_id=$1 AND version=$2', [id,restoreVersion])
@@ -142,12 +150,12 @@ export default async function routes(app) {
       await treeLock(client,owner)
       await checkParent(client,owner,parentId)
       const pos = await nextPosition(client,owner,parentId)
-      const {rows} = await client.query('INSERT INTO pages(owner_id,parent_id,position,title) VALUES($1,$2,$3,$4) RETURNING id',[owner,parentId,pos,name])
+      const {rows} = await client.query(`INSERT INTO pages(owner_id,parent_id,position,title) VALUES($1,$2,$3,$4) RETURNING id,${instanceField}`,[owner,parentId,pos,name])
       const id = rows[0].id
       await indexPage(client,id,owner,inspected)
       await client.query('INSERT INTO page_versions(page_id,version,doc) VALUES($1,1,$2)',[id,doc])
       await linkAssets(client,id,1,inspected.assets)
-      return {id,version:1}
+      return {id,version:1,instanceId:rows[0].instanceId}
     })
     return reply.code(201).send(result)
   })

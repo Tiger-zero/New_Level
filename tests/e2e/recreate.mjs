@@ -21,7 +21,7 @@ await api('login','POST',{username:process.env.E2E_USER,password:process.env.E2E
 const page=await api('pages','POST',{title:'容器重建回归'})
 const doc={type:'doc',content:['第一段：打开检修盖。','第二段：按手册记录设备编号。'].map(text=>({
   type:'paragraph',attrs:{id:randomUUID()},content:[{type:'text',text}]}))}
-const saved=await api('pages/'+page.id+'/content','PUT',{doc,key:randomUUID(),baseVersion:page.version})
+const saved=await api('pages/'+page.id+'/content','PUT',{doc,key:randomUUID(),baseVersion:page.version,baseInstanceId:page.instanceId})
 const before=compose('ps','-q','app')
 assert.ok(before)
 compose('up','-d','--no-deps','--force-recreate','--wait','app')

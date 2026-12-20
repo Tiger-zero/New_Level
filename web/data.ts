@@ -16,7 +16,7 @@ export type Page = {
   deletedAt: string | null
   position: number
 }
-export type Snapshot = Page & { doc: Doc; outline?: { id: string; level: number; text: string }[] }
+export type Snapshot = Page & { instanceId: string; doc: Doc; outline?: { id: string; level: number; text: string }[] }
 export type User = { id: string; username: string }
 export const emptyDoc = (): Doc => ({ type: 'doc', content: [{ type: 'paragraph' }] })
 export class HttpError extends Error {
@@ -146,12 +146,14 @@ async function lockDraft(key: string): Promise<(() => void) | undefined> {
 
 interface Pending {
   baseVersion: number
+  baseInstanceId?: string
   key: string
   doc: Doc
   seq: number
 }
 export interface Draft {
   lockProtected?: boolean
+  baseInstanceId?: string
   doc: Doc
   version: number
   seq: number
@@ -160,13 +162,14 @@ export interface Draft {
   session: string
   title: string
 }
-type Conflict = { doc: Doc; version: number }
+type Conflict = Pick<Snapshot, 'doc' | 'version' | 'instanceId'>
 export class Writer {
   initialKey = uuid()
   doc: Doc
   initialOutline?: Snapshot['outline']
   initial: Doc
   version: number
+  baseInstanceId?: string
   seq: number
   status: string
   dirty: boolean
@@ -239,6 +242,9 @@ export class Writer {
   ) {
     this.doc = this.initial = draft?.doc || page.doc
     this.version = draft?.version ?? page.version
+    // A legacy draft with an unknown baseline must never inherit the current
+    // instance just because it was opened after a restore.
+    this.baseInstanceId = draft ? draft.baseInstanceId : page.instanceId
     this.seq = draft?.seq ?? 0
     this.pending = draft?.pending
     this.dirty = !!draft
@@ -256,6 +262,7 @@ export class Writer {
     return {
       doc: this.doc,
       version: this.version,
+      baseInstanceId: this.baseInstanceId,
       seq: this.seq,
       pending: this.pending,
       at: Date.now(),
@@ -317,6 +324,7 @@ export class Writer {
     const latest = this.conflict
     if (!latest) return
     this.version = latest.version
+    this.baseInstanceId = latest.instanceId
     this.page = { ...this.page, ...latest, outline: undefined }
     this.pending = undefined
     this.conflict = undefined
@@ -331,6 +339,20 @@ export class Writer {
     clearTimeout(this.timer)
     if (!this.stopped && this.dirty && !this.conflict) this.timer = setTimeout(() => void this.flush(), delay)
   }
+  private get unknownBaseline() {
+    return !this.baseInstanceId || this.baseInstanceId !== this.page.instanceId ||
+      (this.pending && this.pending.baseInstanceId !== this.baseInstanceId)
+  }
+  private compare({ doc, version, instanceId }: Conflict) {
+    this.conflict = { doc, version, instanceId }
+    this.status = '保存版本冲突'
+  }
+  get instanceConflict() {
+    return this.unknownBaseline || this.conflict?.instanceId !== this.baseInstanceId
+  }
+  checkBaseline() {
+    if (this.dirty && this.unknownBaseline) this.compare(this.page)
+  }
   async flush() {
     clearTimeout(this.timer)
     if (!this.dirty || this.saving || this.stopped || this.conflict) return
@@ -343,18 +365,24 @@ export class Writer {
       return
     }
     this.saving = true
-    const request = (this.pending ||= {
-      baseVersion: this.version,
-      key: uuid(),
-      doc: this.doc,
-      seq: this.seq,
-    })
-    await this.write([[this.key, this.draft()]])
-    this.status = '正在保存'
     this.error = ''
-    this.onUpdate()
     let confirmed = false
     try {
+      // A draft opened from an offline cache has not seen a live baseline yet.
+      if (this.unknownBaseline) {
+        this.compare(await api<Snapshot>('pages/' + this.page.id))
+        return
+      }
+      const request = (this.pending ||= {
+        baseVersion: this.version,
+        baseInstanceId: this.baseInstanceId,
+        key: uuid(),
+        doc: this.doc,
+        seq: this.seq,
+      })
+      await this.write([[this.key, this.draft()]])
+      this.status = '正在保存'
+      this.onUpdate()
       const result = await api<{ version: number }>('pages/' + this.page.id + '/content', 'PUT', request)
       if (result?.version !== request.baseVersion + 1) throw new Error('保存响应缺少正确的版本号')
       confirmed = true
@@ -369,8 +397,7 @@ export class Writer {
       ])
     } catch (e) {
       if (e instanceof HttpError && e.status === 409 && e.data.doc) {
-        this.conflict = { doc: e.data.doc, version: e.data.version }
-        this.status = '保存版本冲突'
+        this.compare(e.data)
       } else {
         if (e instanceof HttpError && [400, 413, 422].includes(e.status)) {
           // A rejected snapshot cannot commit. Keep newer local edits for a fresh request.

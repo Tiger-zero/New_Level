@@ -83,7 +83,9 @@ export async function createPackage(client, id, instanceId, automatic) {
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY')
     const snapshot = (await client.query('SELECT pg_export_snapshot() AS id')).rows[0].id
     const archive = path.join(staged, 'database.dump')
-    await pgCommand('pg_dump', ['--format=custom', '--no-owner', '--no-acl', '--snapshot', snapshot, '--file', archive])
+    // Sessions are specific to the live site. Keep the table, never the logins.
+    await pgCommand('pg_dump', ['--format=custom', '--no-owner', '--no-acl',
+      '--exclude-table-data=public.auth_sessions', '--snapshot', snapshot, '--file', archive])
     const assets = await listAssets(client)
     if (assets.length) await checkDir(assetRoot)
     for (const {sha256,size} of assets)
@@ -239,15 +241,35 @@ export async function restore(client, id) {
       published.push(final)
     }
     await syncPath(assetRoot)
+    // pg_restore commits on its own connection. Persist a startup barrier first,
+    // so a crash after that commit cannot reactivate old sessions or the source
+    // instance ID. An empty schema allows retry if the import rolled back.
+    await client.query('CREATE SCHEMA IF NOT EXISTS jiance_restore_in_progress')
     importStarted = true
     await pgCommand('pg_restore', ['--single-transaction', '--exit-on-error', '--no-owner', '--no-acl', archive])
     committed = true
-    // Never let a restored workspace expire the source's backups.
-    if ((await client.query("SELECT to_regclass('backup_settings') AS name")).rows[0].name)
-      await client.query('UPDATE backup_settings SET instance_id=gen_random_uuid(),enabled=false,attempted_on=NULL')
     const restoredAssets = await listAssets(client)
     if (JSON.stringify(restoredAssets) !== JSON.stringify(manifest.assets)) {
       throw new Error('恢复库的附件清单不一致，保留现场，请勿启动此目标实例')
+    }
+    await client.query('BEGIN')
+    try {
+      // Older archives include active logins. Earlier schemas may predate
+      // sessions or backup settings and will receive those tables at startup.
+      const {rows:[tables]} = await client.query(`SELECT
+        to_regclass('public.auth_sessions') AS sessions,
+        to_regclass('public.backup_settings') AS settings`)
+      if (tables.sessions) await client.query('TRUNCATE TABLE public.auth_sessions')
+      if (tables.settings) {
+        const result = await client.query(`UPDATE public.backup_settings
+          SET instance_id=gen_random_uuid(),enabled=false,attempted_on=NULL`)
+        if (result.rowCount !== 1) throw new Error('恢复库的备份设置不完整')
+      }
+      await client.query('DROP SCHEMA jiance_restore_in_progress')
+      await client.query('COMMIT')
+    } catch (err) {
+      await client.query('ROLLBACK').catch(()=>{})
+      throw err
     }
     console.log(`已恢复 ${id}（${restoredAssets.length} 个独立附件文件）`)
   } finally {

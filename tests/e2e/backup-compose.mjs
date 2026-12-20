@@ -89,13 +89,13 @@ try {
   })
   assert(upload.ok())
   const { id: assetId } = await upload.json()
-  const { id } = await api(page, 'pages', 'POST', { title: '装配手册' })
+  const { id, instanceId: baseInstanceId } = await api(page, 'pages', 'POST', { title: '装配手册' })
   const route = 'pages/' + id
   const doc = { type: 'doc', content: [
     { type: 'paragraph', attrs: { id: randomUUID() }, content: [{ type: 'text', text: '检查风机安装位置' }] },
     { type: 'image', attrs: { id: randomUUID(), src: '/api/assets/' + assetId, assetId, alt: '配图' } },
   ] }
-  await api(page, route + '/content', 'PUT', { baseVersion: 1, key: randomUUID(), doc })
+  await api(page, route + '/content', 'PUT', { baseVersion: 1, baseInstanceId, key: randomUUID(), doc })
   await api(page, route + '/history/1', 'PATCH', { pinned: true })
   const original = await api(page, route)
   const history = await api(page, route + '/history')
@@ -187,9 +187,12 @@ try {
   restore(scheduled.id)
   assert.throws(() => restore(scheduled.id), /数据库非空/)
   up(target)
+  assert.equal((await page.request.get('http://' + compose(target, 'port', 'app', '8080') + '/api/me')).status(), 401)
   const recovered = await login(target)
   assert.deepEqual(await api(recovered, 'me'), account)
-  assert.deepEqual(await api(recovered, route), original)
+  const snapshot = await api(recovered, route)
+  assert.notEqual(snapshot.instanceId, original.instanceId)
+  assert.deepEqual(snapshot, { ...original, instanceId: snapshot.instanceId })
   assert.deepEqual(await api(recovered, route + '/history'), history)
   const asset = await recovered.request.get('/api/assets/' + assetId)
   assert(asset.ok() && (await asset.body()).equals(image))
@@ -197,11 +200,45 @@ try {
   assert.deepEqual(backups.policy, { ...policy, enabled: false })
   assert.deepEqual(backups.items, [])
   console.log('PASS 拒绝损坏或覆盖恢复，新卷登录、页面、重要标记和附件一致，恢复后自动备份关闭')
+
+  // Stop a real worker after the schedule is claimed but before pg_dump starts.
+  // Only the disposable target is affected. The next normal app startup must
+  // report the interrupted attempt without making a second automatic export.
+  compose(target, 'stop', 'app')
+  assert.throws(() => run(target, 'app', 'node', '--input-type=module', '-e', `
+    import { syncBuiltinESMExports } from 'node:module'
+    import child from 'node:child_process'
+    child.spawn = program => {
+      if (program !== 'pg_dump') throw Error(program)
+      process.exit(70)
+    }
+    syncBuiltinESMExports()
+    const { pool } = await import('./server/db.mjs')
+    const { runDueBackup } = await import('./server/backups.mjs')
+    await pool.query("UPDATE backup_settings SET enabled=true,scheduled_time='00:00',attempted_on=NULL")
+    await runDueBackup()
+    throw Error('未进入备份任务')
+  `), err => err.status === 70)
+  up(target)
+  const address = 'http://' + compose(target, 'port', 'app', '8080')
+  await recovered.goto(address + '/p/' + id)
+  const alert = recovered.locator('.ws-backup-notice[role=alert]')
+  await alert.getByText(/备份中断/).waitFor()
+  await alert.getByRole('button', { name: '关闭备份通知' }).click()
+  const action = name => recovered.getByRole('button', { name, exact: true })
+  await action('设置').click()
+  await action('备份与恢复').click()
+  await recovered.getByText('上次备份失败', { exact: true }).waitFor()
+  await action('立即备份').click()
+  await recovered.getByText('上次备份成功', { exact: true }).waitFor()
+  const retried = await (await recovered.request.get(address + '/api/backups')).json()
+  assert.deepEqual(retried.items.map(item => [item.id, item.automatic]), [[retried.last.id, false]])
+  console.log('PASS 定时导出进程中断后重启，工作区提示失败，管理员可手动补做且未重复自动执行')
 } finally {
   await browser?.close().catch(() => {})
   for (const site of [target, source]) downCompose(join(dir, site), prefix + '-' + site)
   // PostgreSQL owns PGDATA (0700). Restore host ownership only inside this new temporary directory.
   execFileSync('docker', ['run', '--rm', '--pull', 'never', '--network', 'none', '--entrypoint', 'chown',
-    '--mount', 'type=bind,source=' + dir + ',target=/drill', 'localhost/jiance:postgres-17.6', '-Rh', '--reference=/drill', '/drill'])
+    '--mount', 'type=bind,source=' + dir + ',target=/drill', process.env.JIANCE_POSTGRES_IMAGE || 'localhost/jiance:postgres-17.6', '-Rh', '--reference=/drill', '/drill'])
   await rm(dir, { recursive: true, force: true })
 }

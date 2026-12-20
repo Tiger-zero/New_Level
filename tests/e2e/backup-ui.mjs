@@ -73,6 +73,16 @@ try {
   await page.getByText(/备份计划已保存/).waitFor()
   assert.deepEqual(policy, { enabled: true, time: '09:35', timeZone: 'UTC', keepDays: 3 })
 
+  last = { ok: false, running: true, at: '2026-01-02T04:43:00Z', message: '备份进行中' }
+  await button('刷新列表').click()
+  await page.getByText('备份进行中', { exact: true }).waitFor()
+  assert.ok(await button('立即备份').isDisabled())
+  assert.equal(await page.getByText('上次备份失败').count(), 0)
+  last = { ok: false, running: false, at: '2026-01-02T04:44:00Z', message: '备份中断，请手动补做。' }
+  await page.getByText(/备份中断，请手动补做/).waitFor({ timeout: 12000 })
+  assert.ok(await button('立即备份').isEnabled())
+  console.log('PASS 备份运行中禁用重复操作，任务中断后面板自动刷新并允许补做')
+
   await button('立即备份').click()
   await page.getByText(/上次备份失败/).waitFor()
   await button('校验备份 ' + earlier).click()

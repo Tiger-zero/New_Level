@@ -33,8 +33,8 @@ async function json(response) {
   assert(response.ok(), response.status() + ' ' + (await response.text()).slice(0,240))
   return response.json()
 }
-async function save(api, pageId, baseVersion, doc, key = randomUUID()) {
-  return api.put('/api/pages/' + pageId + '/content', {data:{baseVersion, key, doc}})
+async function save(api, pageId, {version:baseVersion, instanceId:baseInstanceId}, doc, key = randomUUID()) {
+  return api.put('/api/pages/' + pageId + '/content', {data:{baseVersion, baseInstanceId, key, doc}})
 }
 function stats(values) {
   const sorted = [...values].sort((a,b)=>a-b)
@@ -53,7 +53,7 @@ await json(await api.post('/api/pages',{data:{title:'零件清单',parentId:fold
 const current = () => api.get('/api/pages/' + id).then(json)
 let saved = await current()
 if (saved.doc.content.length < manual.doc.content.length) {
-  await json(await save(api, id, saved.version, manual.doc))
+  await json(await save(api, id, saved, manual.doc))
   saved = await current()
 }
 const url = '/p/' + id, target = manual.headings[10].id

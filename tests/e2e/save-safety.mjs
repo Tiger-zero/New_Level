@@ -143,7 +143,7 @@ test('历史恢复已提交但回读失败时禁止编辑，重试只读取新�
 
 test('冲突另存期间继续输入，副本保留点击时快照，原草稿刷新后仍可另存', async t => {
   const { page, api, id, path, editor, button, ready, append, server } = await fixture(t, '初版')
-  await api(path + '/content', 'PUT', { baseVersion: 1, key: randomUUID(), doc: doc('另一窗口') })
+  await api(path + '/content', 'PUT', { baseVersion: 1, baseInstanceId: (await api(path)).instanceId, key: randomUUID(), doc: doc('另一窗口') })
   await append('草稿')
   const copy = button('将草稿另存为新页')
   const first = await pausePost(page, 'pages', () => copy.click(), () => append('新增内容'))

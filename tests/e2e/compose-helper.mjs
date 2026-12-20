@@ -26,6 +26,9 @@ export async function writeTestCompose(dir, { build = false, bind = false } = {}
   } else if (env.JIANCE_IMAGE) {
     replace(/^    image: "?localhost\/jiance:local"?$/m, '    image: ' + JSON.stringify(env.JIANCE_IMAGE))
   }
+  if (!build && env.JIANCE_POSTGRES_IMAGE) {
+    replace(/^    image: "?localhost\/jiance:postgres-17\.6"?$/m, '    image: ' + JSON.stringify(env.JIANCE_POSTGRES_IMAGE))
+  }
   if (bind) {
     replace(/^      - assets:\/data\/assets$/m, '      - ./data/assets:/data/assets')
     replace(/^      - backups:\/backups$/m, '      - ./backups:/backups')

@@ -41,7 +41,22 @@ test('PostgreSQL page API', {skip: !process.env.TEST_DATABASE_URL && 'set TEST_D
     }
     const page=await create('手册',null,doc('装配须知'))
     const base='/api/pages/'+page
-    const save=(baseVersion,key,doc)=> call('PUT',base+'/content',{baseVersion,key,doc})
+    const {instanceId:baseInstanceId} = (await call('GET',base)).json()
+    assert.ok(baseInstanceId)
+    const save=(baseVersion,key,doc)=> call('PUT',base+'/content',{baseVersion,baseInstanceId,key,doc})
+    await t.test('unknown or restored instances cannot save or restore the same version',async()=>{
+      for (const instance of [undefined,randomUUID()]) {
+        const body={baseVersion:1,baseInstanceId:instance,key:randomUUID(),doc:doc('旧草稿')}
+        for (const [method,path] of [['PUT','/content'],['POST','/history/1/restore']]) {
+          const res=await call(method,base+path,body)
+          assert.equal(res.statusCode,409,res.body)
+          assert.equal(res.json().version,1)
+          assert.equal(res.json().instanceId,baseInstanceId)
+          assert.deepEqual(res.json().doc,doc('装配须知'))
+        }
+      }
+      assert.equal((await call('GET',base+'/history')).json().length,1)
+    })
     await t.test('concurrent saves, idempotent replay, restore and Chinese search',async()=>{
       const requests = [doc('电控盒甲_%'),doc('电控盒乙_%')]
       const results = await Promise.all(requests.map((body,i)=>save(1,'save'+i,body)))
@@ -52,6 +67,8 @@ test('PostgreSQL page API', {skip: !process.env.TEST_DATABASE_URL && 'set TEST_D
       assert.deepEqual(loser.json().doc,requests[win])
       assert.equal(loser.json().version,2)
       assert.deepEqual((await save(1,'save'+win,requests[win])).json(),{version:2})
+      const replay = await call('PUT',base+'/content',{baseVersion:1,baseInstanceId:randomUUID(),key:'save'+win,doc:requests[win]})
+      assert.equal(replay.statusCode,409,'a replay from a different instance must never acknowledge an offline draft')
       assert.equal((await save(1,'save'+win,requests[1-win])).statusCode,400)
       for (const q of ['盒','电控','电控盒','_%']) {
         const hits=(await call('GET','/api/search?q='+encodeURIComponent(q))).json()
@@ -59,7 +76,7 @@ test('PostgreSQL page API', {skip: !process.env.TEST_DATABASE_URL && 'set TEST_D
       }
       const invalid=doc('不应保存');invalid.content.push(invalid.content[0])
       assert.equal((await save(2,'duplicate',invalid)).statusCode,400)
-      const restored=await call('POST',base+'/history/1/restore',{baseVersion:2,key:'restore'})
+      const restored=await call('POST',base+'/history/1/restore',{baseVersion:2,baseInstanceId,key:'restore'})
       assert.equal(restored.json().version,3,restored.body)
       const head=(await call('GET',base)).json()
       assert.deepEqual(head.doc,doc('装配须知'))
