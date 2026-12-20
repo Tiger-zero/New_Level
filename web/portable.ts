@@ -2,6 +2,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { getSchema } from '@tiptap/core'
 import { manuscriptExtensions } from './editor/schema'
 import { assetId, isId, safeLink, writeMarkdown, type DocNode } from './markdown'
+import { uuid } from './uuid.js'
 
 export const MAX_PACKAGE = 128 * 1024 * 1024
 const MAX_DOC = 8 * 1024 * 1024
@@ -13,6 +14,9 @@ type Entry = {id:string,name:string,mime:string,path:string,size:number,sha256:s
 type Manifest = {format:'new-level-document',version:1,title:string,pageId?:string,origin?:string,documentSha256:string,assets:Entry[],externalLinks:string[],warnings:string[]}
 export type ImportPackage = {manifest:Manifest,doc:DocNode,files:Record<string, Uint8Array>}
 function bytesView(a:Uint8Array) { return a.slice().buffer as ArrayBuffer }
+function requireDigest() {
+  if (!crypto.subtle) throw Error('图文 ZIP 需要校验文件完整性。请通过 HTTPS 或 localhost 访问，或改用 Markdown。')
+}
 async function digest(a: Uint8Array) {
   const hash = await crypto.subtle.digest('SHA-256', bytesView(a))
   return Array.from(new Uint8Array(hash), v=>v.toString(16).padStart(2,'0')).join('')
@@ -72,6 +76,7 @@ function portableHtml(doc:DocNode,title:string,resolve:(n:DocNode)=>string, link
 }
 export type GetAsset=(id:string)=>Promise<{data:Uint8Array,mime:string,name?:string}>
 export async function makePackage(doc:DocNode,title:string,pageId:string|undefined,get:GetAsset,origin:string) {
+  requireDigest()
   const entries = new Map<string,Entry>()
   const refs = new Map<string,{name:string, image:boolean}>()
   const external = new Set<string>()
@@ -148,6 +153,7 @@ function checkDoc(root: DocNode) {
   catch { throw Error('包内正文不符合当前编辑器结构。') }
 }
 export async function openPackage(bytes:Uint8Array):Promise<ImportPackage> {
+  requireDigest()
   if(bytes.length>MAX_PACKAGE) throw Error('图文包超过 128 MiB。')
   let sum=0
   const names=new Set<string>()
@@ -196,7 +202,7 @@ export async function importPackage(pkg:ImportPackage,upload:(file:File)=>Promis
     if(n.type==='doc' || n.type==='text' || n.type==='hardBreak') return
     const old=n.attrs?.id
     if(old && (!isId(old) || blockIds.has(old))) throw Error('块 ID 无效或重复。')
-    const id=crypto.randomUUID()
+    const id=uuid()
     if(old) blockIds.set(old,id)
     n.attrs={...n.attrs,id}
   })

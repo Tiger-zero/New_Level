@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { Chapter } from './sections'
 import { Icon } from './icons'
 
@@ -33,30 +33,55 @@ export function MoveDialog({ source, siblings, close, move }: {
         <strong>↳ {source.title}</strong>
         {!after && <span>{siblings.find(s => s.id === target)?.title}</span>}
       </div>}
-      <div className="editor-modal-actions"><button onClick={close}>取消</button><button className="editor-primary" disabled={noop} onClick={() => move(target, after)}>确认移动</button></div>
+      <div className="editor-modal-actions"><button onClick={close}>取消</button><button className="ws-primary" disabled={noop} onClick={() => move(target, after)}>确认移动</button></div>
     </section>
   </div>
 }
 
+// Only scroll the outline list. scrollIntoView() could also move the document.
+function revealChapter(list: HTMLElement) {
+  const row = list.querySelector<HTMLElement>('.editor-outline-row.active')
+  if (!row || !list.clientHeight) return
+  const top = row.offsetTop
+  const bottom = top + row.offsetHeight
+  if (top < list.scrollTop || bottom > list.scrollTop + list.clientHeight) {
+    list.scrollTop = top - (list.clientHeight - row.offsetHeight) / 2
+  }
+}
+
 export default function Outline(p: OutlineProps) {
+  const nav = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    if (nav.current) revealChapter(nav.current)
+  }, [p.active, p.open, p.folded, p.items])
+  useLayoutEffect(() => {
+    const list = nav.current!
+    // The desktop panel can also be hidden by focus mode or a breakpoint.
+    const observer = new ResizeObserver(() => revealChapter(list))
+    observer.observe(list)
+    return () => observer.disconnect()
+  }, [])
   const source = p.items.find(s => s.id === p.moving)
   const hidden = new Set<string>()
+  const depths = new Map<string, number>()
   return <>
     {p.open && <button className="editor-outline-backdrop" aria-label="收起目录" onClick={p.onClose}/>}
     <aside className={'editor-outline' + (p.open ? ' is-open' : '')} aria-label="页内大纲">
       <div className="editor-outline-title"><span><Icon name="outline"/>文档大纲</span><button type="button" title="收起大纲" aria-label="收起大纲" onMouseDown={e => e.preventDefault()} onClick={p.onClose}><Icon name="panel"/></button></div>
       {!p.items.length && <p className="editor-outline-empty">添加标题后将在这里显示。</p>}
-      <nav>{p.items.map(c => {
+      <nav ref={nav}>{p.items.map(c => {
         if (c.parent && (p.folded.has(c.parent) || hidden.has(c.parent))) { hidden.add(c.id); return null }
+        const depth = c.parent ? (depths.get(c.parent) ?? 0) + 1 : 0
+        depths.set(c.id, depth)
         const siblings = p.items.filter(s => s.level === c.level && s.parent === c.parent)
         const i = siblings.findIndex(s => s.id === c.id)
-        return <div className={'editor-outline-row' + (c.id === p.active ? ' active' : '')} key={c.id} data-outline-id={c.id} style={{paddingLeft: Math.min(4,c.level - 1)*9}}>
+        return <div className={'editor-outline-row' + (c.id === p.active ? ' active' : '')} key={c.id} data-outline-id={c.id} style={{paddingLeft: Math.min(4,depth)*9}}>
           <button type="button" className="editor-outline-link" aria-current={c.id === p.active ? 'location' : undefined} onClick={() => p.onJump(c.id)} title={c.title}>{c.title}</button>
           <span className="editor-outline-actions">
-            <button type="button" aria-label={p.folded.has(c.id) ? '展开章节' : '折叠章节'} title={p.folded.has(c.id) ? '展开章节' : '折叠章节'} onClick={() => p.onFold(c.id)}><Icon size={13} name={p.folded.has(c.id) ? 'down' : 'hide'}/></button>
+            <button type="button" aria-label={p.folded.has(c.id) ? '展开章节' : '折叠章节'} title={p.folded.has(c.id) ? '展开章节' : '折叠章节'} aria-expanded={!p.folded.has(c.id)} onClick={() => p.onFold(c.id)}><Icon size={16} name={p.folded.has(c.id) ? 'right' : 'fold'}/></button>
             {!p.readOnly && <>
-              <button type="button" aria-label="上移章节" title="上移章节" disabled={!i} onClick={() => p.onMove(c.id, siblings[i-1].id, false)}><Icon size={13} name="up"/></button>
-              <button type="button" aria-label="下移章节" title="下移章节" disabled={i+1 === siblings.length} onClick={() => p.onMove(c.id, siblings[i+1].id, true)}><Icon size={13} name="down"/></button>
+              <button className="editor-outline-step" type="button" aria-label="上移章节" title="上移章节" disabled={!i} onClick={() => p.onMove(c.id, siblings[i-1].id, false)}><Icon size={13} name="up"/></button>
+              <button className="editor-outline-step" type="button" aria-label="下移章节" title="下移章节" disabled={i+1 === siblings.length} onClick={() => p.onMove(c.id, siblings[i+1].id, true)}><Icon size={13} name="down"/></button>
               <button type="button" aria-label="移动整章" title="移动整章…" disabled={siblings.length < 2} onClick={() => p.setMoving(c.id)}><Icon size={14} name="move"/></button>
             </>}
           </span>

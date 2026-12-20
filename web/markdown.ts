@@ -2,6 +2,7 @@ import { fromMarkdown } from 'mdast-util-from-markdown'
 import { gfmFromMarkdown, gfmToMarkdown } from 'mdast-util-gfm'
 import { gfm } from 'micromark-extension-gfm'
 import { toMarkdown } from 'mdast-util-to-markdown'
+import { uuid } from './uuid.js'
 
 export type DocNode = {
   type: string
@@ -11,8 +12,8 @@ export type DocNode = {
   content?: DocNode[]
 }
 type Md = { type: string, children?: Md[], [key: string]: any }
-const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
-export const isId = (v: unknown): v is string => typeof v === 'string' && uuid.test(v)
+const uuidPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
+export const isId = (v: unknown): v is string => typeof v === 'string' && uuidPattern.test(v)
 const localAsset = /^\/api\/assets\/([a-f\d-]+)$/i
 export function assetId(node: DocNode) {
   const id = node.attrs?.assetId || localAsset.exec(node.attrs?.src || '')?.[1]
@@ -24,7 +25,7 @@ export function safeLink(value: unknown): string | null {
   return null
 }
 const txt = (value: string): Md => ({type:'text', value})
-const paragraph = (content: DocNode[] = []): DocNode => ({type:'paragraph', attrs:{id:crypto.randomUUID()}, ...(content.length ? {content} : {})})
+const paragraph = (content: DocNode[] = []): DocNode => ({type:'paragraph', attrs:{id:uuid()}, ...(content.length ? {content} : {})})
 export function textOf(n: DocNode): string {
   if (n.type === 'hardBreak') return '\n'
   return n.text ?? (n.content || []).map(textOf).join('')
@@ -69,7 +70,7 @@ export function readMarkdown(input: string) {
     return (n.children || []).flatMap(child => inline(child, next))
   }
   function block(type: string, content: DocNode[], attrs = {}): DocNode {
-    return {type, attrs:{...attrs,id:crypto.randomUUID()}, ...(content.length ? {content} : {})}
+    return {type, attrs:{...attrs,id:uuid()}, ...(content.length ? {content} : {})}
   }
   function blocks(n: Md): DocNode[] {
     const c = n.children || []

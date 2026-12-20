@@ -1,0 +1,10 @@
+# 可选大纲缓存。与主配置合并使用，Redis 仅在项目内部可见。
+services:
+  app:
+    environment:
+      REDIS_URL: redis://redis:6379
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+    networks: [storage]

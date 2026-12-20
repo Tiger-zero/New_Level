@@ -6,6 +6,7 @@ import type { Doc } from './data'
 export default function VersionPreview({ doc, onMerge }: { doc: Doc; onMerge?: (doc: Doc) => void }) {
   const [changed, setChanged] = useState(false)
   const editor = useEditor({
+    immediatelyRender: false,
     content: doc,
     extensions: manuscriptExtensions,
     editable: !!onMerge,

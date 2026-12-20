@@ -48,20 +48,23 @@ Linux 6.18.57 x86-64，AMD EPYC 9V74，执行组 CPU 配额 4 核、内存上限
 
 ~~~bash
 npm ci
-export E2E_ORIGIN=http://127.0.0.1:8080
+export E2E_ORIGIN=http://127.0.0.1:8923
 export E2E_USER=你的测试账号
 read -rsp '测试账号密码：' E2E_PASSWORD
 export E2E_PASSWORD
 export CHROMIUM_PATH=/usr/bin/chromium
 node tests/e2e/workflow.mjs
 node tests/e2e/cache.mjs default
-docker compose --profile cache up -d redis
+docker compose -f compose.yaml -f deploy/compose.cache.yaml up -d --wait
 node tests/e2e/cache.mjs enabled
-docker compose --profile cache stop redis
+docker compose -f compose.yaml -f deploy/compose.cache.yaml stop redis
 node tests/e2e/cache.mjs stopped
-docker compose --profile cache start redis
+docker compose -f compose.yaml -f deploy/compose.cache.yaml start redis
 node tests/e2e/cache.mjs reconnected
+docker compose -f compose.yaml -f deploy/compose.cache.yaml stop redis
+docker compose -f compose.yaml -f deploy/compose.cache.yaml rm -f redis
 unset E2E_PASSWORD
+docker compose up -d --wait app
 ~~~
 
-如使用自定义 Compose 项目名，四个 redis 命令应使用与应用相同的项目名。输出默认位于 /tmp/longdoc-e2e，E2E_OUTPUT 和 E2E_SCREENSHOTS 可指定结果、截图目录。备份恢复演练、部署与账号初始化分别见项目自带命令和说明。[部署与恢复](deploy.md)
+如使用自定义 Compose 项目名，所有命令应使用与应用相同的项目名。输出默认位于 /tmp/longdoc-e2e，E2E_OUTPUT 和 E2E_SCREENSHOTS 可指定结果、截图目录。新版隔离测试和部署方法见 [P1 与 P2 验证](p1-p2-verification.md)和[部署与恢复](deploy.md)。

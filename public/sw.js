@@ -19,8 +19,21 @@ self.addEventListener('install', (event) =>
       )
         throw new Error('静态资源版本已更改，等待页面刷新')
 
+      // The authenticated workspace also needs chunks absent from index.html.
+      // Cache their bytes here without evaluating any feature on the login page.
+      const manifest = await fetch('/manifest.json', { cache: 'reload' })
+      if (!manifest.ok) throw new Error('离线资源清单加载失败')
+      const chunks = Object.values(await manifest.json())
+      if (!chunks.some(chunk => chunk.isEntry && assets.includes('/' + chunk.file)))
+        throw new Error('离线资源清单已更改，等待页面刷新')
+      const files = new Set(assets)
+      for (const chunk of chunks) {
+        for (const file of [chunk.file, ...(chunk.css || []), ...(chunk.assets || [])]) {
+          if (/^assets\/[\w.-]+$/.test(file)) files.add('/' + file)
+        }
+      }
       const cache = await caches.open(current)
-      await cache.addAll(assets)
+      await cache.addAll([...files])
       await cache.put('/', root)
       await self.skipWaiting()
     })(),

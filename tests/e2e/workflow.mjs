@@ -10,7 +10,7 @@ import { performance } from 'node:perf_hooks'
 import { chromium, request } from 'playwright-core'
 import { createManual } from './manual.mjs'
 
-const baseURL = process.env.E2E_ORIGIN || 'http://127.0.0.1:8080'
+const baseURL = process.env.E2E_ORIGIN || 'http://127.0.0.1:8923'
 const username = process.env.E2E_USER, password = process.env.E2E_PASSWORD
 if (!username || !password) throw Error('Set E2E_USER and E2E_PASSWORD to a disposable test account')
 const output = process.env.E2E_OUTPUT || '/tmp/longdoc-e2e'
@@ -93,6 +93,12 @@ try {
       await block(tab,target).waitFor({state:'visible'})
       const visible = await block(tab,target).evaluate(el=>{const r=el.getBoundingClientRect();return r.top>=0 && r.top<innerHeight})
       assert(visible)
+      const toggle = tab.getByRole('button',{name:'显示大纲',exact:true})
+      const bounds = await toggle.boundingBox()
+      assert(bounds && bounds.y >= 0 && bounds.y + bounds.height <= (await tab.locator('.ws-document').boundingBox()).y,
+        '手机大纲入口应在正文滚动区域上方')
+      await toggle.tap()
+      await tab.getByRole('button',{name:'收起大纲',exact:true}).tap()
     } finally { await mobile.close() }
   })
   await test('open-cold-warm', async () => {
@@ -111,6 +117,27 @@ try {
       } finally {await fresh.close()}
     }
     return {cold:stats(cold),warm:stats(warm)}
+  })
+  await test('outline-follows-document', async () => {
+    // Scroll only the writing surface. Clicking the outline would put the
+    // requested row in view automatically and could mask a missing follow.
+    for (const index of [77, 3]) {
+      const heading = manual.headings[index].id
+      await block(page, heading).evaluate(el => el.scrollIntoView({block:'start', behavior:'instant'}))
+      await page.waitForFunction(id => {
+        const row = document.querySelector('.editor-outline-row.active')
+        if (row?.dataset.outlineId !== id) return false
+        const title = document.querySelector('.editor-outline-title').getBoundingClientRect()
+        const list = row.parentElement.getBoundingClientRect()
+        const rect = row.getBoundingClientRect()
+        return title.top >= 0 && rect.top >= Math.max(list.top, title.bottom) - 1 &&
+          rect.bottom <= Math.min(innerHeight, list.bottom) + 1
+      }, heading)
+      assert(await block(page, heading).evaluate(el => {
+        const rect = el.getBoundingClientRect()
+        return rect.top >= 0 && rect.bottom <= innerHeight
+      }), '大纲跟随时不应把正文标题移出视口')
+    }
   })
   await test('chapter-jumps',async()=>{
     const times=[]
@@ -182,6 +209,12 @@ try {
     const focused=await page.evaluate(()=>!!document.activeElement?.closest('.tiptap'))
     assert(focused,'Jump did not focus writing surface')
     await page.keyboard.press('End');await page.keyboard.insertText('续写验证')
+    assert((await block(page,target).textContent()).endsWith('续写验证'), '续写应落在跳转到的章节标题')
+    await page.getByRole('button',{name:'收起大纲',exact:true}).click()
+    await page.getByRole('button',{name:'显示大纲',exact:true}).click()
+    assert(await editor.evaluate(el => el === document.activeElement), '开关大纲后应保留写作焦点')
+    assert(await block(page,target).evaluate(el => el.getBoundingClientRect().bottom > 0 && el.getBoundingClientRect().top < innerHeight),
+      '开关大纲后应保留阅读位置')
     await page.getByRole('button',{name:'收起大纲',exact:true}).click()
     await endOfParagraph(page)
     await page.keyboard.insertText('双栏收起继续写')

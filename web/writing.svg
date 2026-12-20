@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 174" fill="none" stroke="#302c2b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+  <!-- Desktop and shadows -->
+  <path fill="#f5eeeb" stroke="none" d="M14 145q107-10 214-5t116 8q0 9-155 13T14 145"/>
+  <path d="M10 143h13m6 0h292m8 0h16" stroke-width="1.6"/>
+  <!-- Books and sprig -->
+  <path fill="#cf5659" d="M116 119H44c-15-1-17 24-1 24h73z"/>
+  <path fill="#fffaf4" d="M117 123H44c-10 0-10 16 0 16h73q-5-7 0-16Z"/>
+  <path d="M47 127h27m-31 6h43" stroke="#c8bfb9" stroke-width="1.4"/>
+  <path fill="#373331" d="M48 101h61q8 8 0 18H48q-7-10 0-18Z"/>
+  <path d="M55 105v10m5-10v10m13-5h16" stroke="#fffaf4" stroke-width="1.6"/>
+  <path d="M66 79Q65 56 52 44m15 26q6-18 21-21"/>
+  <path fill="#373331" d="M60 54Q42 53 39 31q21 4 21 23Zm10 10q0-19 26-23-7 22-26 23ZM65 69Q51 75 41 59q15-2 24 10Z"/>
+  <path fill="#f4e8dc" d="M50 75h33l-5 26H55Z"/>
+  <path fill="#fffaf4" d="M48 73h37v6H48Z"/>
+  <path d="m59 84 1.5 11m4-11 .6 11" stroke-width="1.4"/>
+  <!-- Coffee -->
+  <path fill="#fff" d="M302 111c35-13 24 29-5 24l1-6q19 1 20-11 0-6-16-1Z"/>
+  <path fill="#e76b66" d="M259 105h49q0 34-14 38h-21q-14-4-14-38Z"/>
+  <path d="M266 112q.5 13 5 18" stroke="white" stroke-width="3"/>
+  <path d="M281 94c-13-13 15-14 1-30m12 31c-7-6 7-10 2-17" stroke-width="1.8"/>
+  <!-- Open notebook -->
+  <path fill="#cf5659" d="M102 105q41-5 79 3 44-10 77-3l22 42q1 5-4 5l-82-1q-13 7-26 0l-84 1q-6 0-4-5Z"/>
+  <path fill="#f5e6d8" d="M106 99q39-6 75 7 37-12 73-7l19 47q-51-5-92 5-42-9-94-5Z"/>
+  <path fill="#fffdf9" d="M111 91q36-7 70 10 31-15 68-10l17 49q-50-5-85 10-34-15-86-10Z"/>
+  <path d="m181 101 .3 48" stroke="#aca19a"/>
+  <path d="M120 104q21-2 43 5m-47 4q20-2 48 5m-52 4q19-2 32 1" stroke-width="1.7"/>
+  <path d="m125 141-7 15 9-2 6 5 7-17" fill="#e76b66" stroke-width="1.8"/>
+  <path d="M192 131c3-6 8-11 9-7s-4 9 0 7 7-8 9-6-2 6 4 4 7-5 12-2" stroke-width="1.7"/>
+  <!-- Pen -->
+  <g transform="translate(194 117) rotate(37)">
+    <path fill="#343130" d="M-9-93v-13a9 9 0 0 1 18 0v13z"/>
+    <path fill="#e76b66" d="M-9-100H9v69l-4 8H-5l-4-8z"/>
+    <path d="M-4-96v49" stroke="#fff7ed" stroke-width="3"/>
+    <path d="M9-94q7 0 7 6v26M-9-85H9m-18 53H9"/>
+    <path fill="#373331" d="M-5-27H5l2 9H-7Z"/>
+    <path fill="#f6d197" d="M-5-18H5l2 7L0 0l-7-11Z"/>
+    <path d="M0-9v8"/>
+    <circle cy="-10" r="1.9" fill="#302c2b" stroke="none"/>
+  </g>
+  <!-- Ink flourishes -->
+  <path d="M90 68c23-35 56 2 45 8s-18-30 27-44" stroke-dasharray="4 6" stroke-width="1.6"/>
+  <path fill="#e76b66" d="M171 9q1 12 11 13-10 2-11 13-1-11-11-13 10-1 11-13ZM307 36q0 9 8 10-8 2-8 10-1-8-8-10 7-1 8-10Z"/>
+  <path d="M194 57v10m-5-5h10m-88-33v10m-5-5h10m-96 66v8m-4-4h8"/>
+  <circle cx="151" cy="57" r="2.4" fill="#302c2b" stroke="none"/>
+  <circle cx="253" cy="71" r="2.5" fill="#cf5659" stroke="none"/>
+</svg>

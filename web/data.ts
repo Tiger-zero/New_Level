@@ -1,3 +1,6 @@
+import { uuid } from './uuid.js'
+export { uuid }
+
 export type Doc = { type: 'doc'; content: any[] }
 // Replace one contiguous range of top-level blocks. Unchanged JSON nodes are immutable.
 export type BlockEdit = { from: number; removed: number; blocks: any[] }
@@ -32,16 +35,10 @@ export async function api<T = any>(path: string, method = 'GET', data?: any): Pr
     headers: data !== undefined && !file ? { 'Content-Type': 'application/json' } : undefined,
     body: data === undefined ? undefined : file ? data : JSON.stringify(data),
   })
-  const payload = response.status === 204 ? {} : await response.json().catch(() => ({}))
-  if (!response.ok) throw new HttpError(response.status, payload)
-  return payload as T
-}
-export function uuid() {
-  const b = crypto.getRandomValues(new Uint8Array(16))
-  b[6] = (b[6] & 15) | 64
-  b[8] = (b[8] & 63) | 128
-  let h = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
-  return [h.slice(0, 8), h.slice(8, 12), h.slice(12, 16), h.slice(16, 20), h.slice(20)].join('-')
+  if (!response.ok) throw new HttpError(response.status, (await response.json().catch(() => null)) ?? {})
+  if (response.status === 204) return {} as T
+  // A truncated success response must never acknowledge a save or a cleanup.
+  return response.json()
 }
 let opened: Promise<IDBDatabase> | undefined
 function db() {
@@ -350,6 +347,7 @@ export class Writer {
     let confirmed = false
     try {
       const result = await api<{ version: number }>('pages/' + this.page.id + '/content', 'PUT', request)
+      if (result?.version !== request.baseVersion + 1) throw new Error('保存响应缺少正确的版本号')
       confirmed = true
       this.pending = undefined
       this.version = result.version

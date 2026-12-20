@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { verify } from '@node-rs/argon2'
 import { pool, writeTransaction } from './db.mjs'
+import { registerSetup } from './setup.mjs'
 
 const cookie = 'new_level_session'
 const ttl = 60 * 60 * 24 * 30
@@ -22,7 +23,7 @@ export function registerAuth(app) {
       if (req.headers['sec-fetch-site'] === 'cross-site' || (origin && origin !== expected))
         return reply.code(403).send({message:'仅允许从当前站点提交'})
     }
-    if (route === '/api/login') return
+    if (route === '/api/login' || route === '/api/setup') return
     const token = req.cookies[cookie]
     if (typeof token === 'string' && /^[0-9a-f]{64}$/.test(token)) {
       const { rows } = await pool.query(
@@ -32,6 +33,7 @@ export function registerAuth(app) {
     if (!req.user) return reply.code(401).send({message:'请登录工作区'})
   })
 
+  registerSetup(app)
   app.post('/api/login', {
     config: {rateLimit: {max: 20, timeWindow: '1 minute'}},
     schema: {body: {type:'object', required:['username','password'], properties:{

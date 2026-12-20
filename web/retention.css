@@ -1,0 +1,67 @@
+.retention {
+  display: grid;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--ws-secondary);
+}
+.retention p { margin: 0 }
+.retention label { color: var(--ws-text) }
+.retention .retention-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14px;
+  cursor: pointer;
+  margin-bottom: -6px;
+  min-height: 30px;
+}
+.retention-toggle input {
+  appearance: none;
+  margin: 0;
+  padding: 3px;
+  width: 36px;
+  height: 21px;
+  border-radius: 12px;
+  cursor: pointer;
+  background: var(--ws-icon);
+}
+.retention-toggle input::before {
+  content: '';
+  display: block;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--ws-paper);
+}
+.retention-toggle input:checked { background: var(--ws-button) }
+.retention-toggle input:checked::before { transform: translateX(15px) }
+.retention input:disabled { opacity: .65; cursor: default }
+.retention-periods {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  padding-top: 15px;
+  margin-top: 5px;
+  border-top: 1px solid var(--ws-line);
+}
+.retention-result:not(:empty) {
+  margin-top: 4px;
+  background: var(--ws-surface);
+  color: var(--ws-text);
+  padding: 9px 12px;
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.retention-result:empty { display: none }
+.retention [role='alert'], .retention-warning { color: var(--ws-danger) }
+.retention footer { color: var(--ws-text) }
+@media (max-width: 500px) {
+  .retention { gap: 8px; line-height: 1.55 }
+  .retention-periods { gap: 8px; margin-top: 3px; padding-top: 11px }
+  .ws-dialog .retention footer button { min-height: 40px; padding-inline: 10px }
+}
+@media (forced-colors: active) {
+  .retention-toggle input { appearance: auto }
+  .retention-toggle input::before { display: none }
+}

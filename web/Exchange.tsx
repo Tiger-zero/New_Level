@@ -111,7 +111,7 @@ export default function Exchange({doc,title,pageId,onImport}: Props) {
       <p>{preview.doc.content?.length || 0} 个顶层块 · {preview.pkg?.manifest.assets.length || 0} 个包内附件</p>
       <blockquote>{(preview.doc.content || []).slice(0,4).map(textOf).join(' ').slice(0,180) || '（无文本预览）'}</blockquote>
       {!!preview.warnings.length && <ul>{preview.warnings.map((w,i)=><li key={i}>{w}</li>)}</ul>}
-      <div className="exchange-actions"><button type="button" disabled={!!busy || !preview.title.trim()} onClick={()=>confirm(preview)}>确认导入</button><button type="button" disabled={!!busy} onClick={()=>setPreview(undefined)}>取消</button></div>
+      <div className="exchange-actions"><button className="ws-primary" type="button" disabled={!!busy || !preview.title.trim()} onClick={()=>confirm(preview)}>确认导入</button><button type="button" disabled={!!busy} onClick={()=>setPreview(undefined)}>取消</button></div>
     </div>}
     {(busy || notice) && <p role={failed?'alert':'status'} className={failed?'exchange-error':''}>{busy || notice}</p>}
   </section>

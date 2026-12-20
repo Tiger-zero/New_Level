@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { chromium } from 'playwright-core'
 
-const baseURL = process.env.E2E_ORIGIN || 'http://127.0.0.1:8080'
+const baseURL = process.env.E2E_ORIGIN || 'http://127.0.0.1:8923'
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',
   args: ['--no-sandbox', '--disable-dev-shm-usage'],
@@ -16,7 +16,13 @@ page.on('pageerror', (err) => errors.push(String(err)))
 try {
   await page.goto('/')
   await page.getByLabel('账号', { exact: true }).fill(process.env.E2E_USER)
-  await page.getByLabel('密码', { exact: true }).fill(process.env.E2E_PASSWORD)
+  const password = page.getByLabel('密码', { exact: true })
+  assert.equal(await password.getAttribute('type'), 'password')
+  await page.getByRole('button', { name: '显示密码' }).click()
+  assert.equal(await password.getAttribute('type'), 'text')
+  await page.getByRole('button', { name: '隐藏密码' }).click()
+  assert.equal(await password.getAttribute('type'), 'password')
+  await password.fill(process.env.E2E_PASSWORD)
   await page.getByRole('button', { name: '登录', exact: true }).click()
   const sidebar = page.locator('.ws-sidebar')
   await sidebar.getByRole('button', { name: '新建页面', exact: true }).click()
@@ -25,6 +31,12 @@ try {
   await page.locator('.ws-doc-heading').getByText(label, { exact: true }).waitFor()
   const oldURL = page.url()
   const editor = page.locator('.tiptap')
+  const tools = page.getByRole('toolbar', { name: '正文工具栏' })
+  assert(!(await tools.isVisible()))
+  await page.getByRole('button', { name: '固定编辑工具栏', exact: true }).click()
+  assert(await tools.isVisible())
+  await page.getByRole('button', { name: '取消固定编辑工具栏', exact: true }).click()
+  assert(!(await tools.isVisible()))
   const committed = []
   let dropped = false
   await context.route('**/api/pages/*/content', async (route) => {
@@ -37,6 +49,12 @@ try {
     await route.abort('failed')
   })
   await editor.click()
+  assert(await tools.isVisible())
+  const bold = page.getByRole('button', { name: '加粗', exact: true })
+  await bold.click()
+  assert.equal(await bold.getAttribute('aria-pressed'), 'true')
+  await bold.click()
+  assert.equal(await bold.getAttribute('aria-pressed'), 'false')
   await page.getByRole('button', { name: '切换页面树' }).click()
   assert(await page.evaluate(() => Boolean(document.activeElement?.closest('.tiptap'))))
   await page.getByRole('button', { name: '切换页面树' }).click()
@@ -81,8 +99,22 @@ try {
     .waitFor()
   const childURL = page.url()
   const childRow = findRow(label + ' 附录')
+  await row.getByRole('button', { name: '折叠 ' + label + ' 修订', exact: true }).click()
+  assert(await row.evaluate(el => el.classList.contains('chosen')))
+  assert(!(await childRow.isVisible()))
+  assert.equal(page.url(), childURL)
+  await sidebar.getByRole('button', { name: '最近文档' }).click()
+  await sidebar.locator('.ws-recents').getByText(label + ' 附录', { exact: true }).waitFor()
+  await page.keyboard.press('Escape')
+  await row.getByRole('button', { name: '展开 ' + label + ' 修订', exact: true }).click()
+  assert(await childRow.evaluate(el => el.classList.contains('chosen')))
   await childRow.hover()
   await childRow.getByRole('button', { name: '管理「' + label + ' 附录」' }).click()
+  assert(await childRow.locator('.ws-menu').evaluate(menu => {
+    const list = menu.closest('.ws-sidebar-scroll').getBoundingClientRect()
+    const rect = menu.getBoundingClientRect()
+    return rect.top >= list.top && rect.bottom <= list.bottom
+  }), '页面管理菜单应完整显示在侧栏内')
   await childRow.getByRole('button', { name: '移动到…' }).click()
   await page.getByLabel('上级页面').selectOption('')
   await page.getByRole('button', { name: '确定', exact: true }).click()

@@ -4,6 +4,7 @@ import { closeHistory } from '@tiptap/pm/history'
 import { Plugin, PluginKey, TextSelection, type Transaction } from '@tiptap/pm/state'
 import { ReplaceStep } from '@tiptap/pm/transform'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
+import { uuid } from '../uuid.js'
 
 export interface Chapter {
   id: string
@@ -138,7 +139,7 @@ export function uploadPositions() {
 export function duplicateFragment(fragment: Fragment) {
   const ids = new Map<string, string>()
   fragment.descendants(node => {
-    if (node.attrs.id) ids.set(node.attrs.id, crypto.randomUUID())
+    if (node.attrs.id) ids.set(node.attrs.id, uuid())
   })
   function copy(content: Fragment): Fragment {
     const nodes: DocNode[] = []

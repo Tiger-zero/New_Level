@@ -5,8 +5,9 @@ import { basename, join } from 'node:path'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import multipart from '@fastify/multipart'
-import Redis from 'ioredis'
 import { pool, writeTransaction, inspectDoc, outlineFromDoc, indexPage, uuid, fail } from './db.mjs'
+import { registerRetention } from './retention.mjs'
+import { registerBackups } from './backups.mjs'
 
 const fields = 'p.id,p.title,p.parent_id AS "parentId",p.deleted_at AS "deletedAt",p.position::float8,p.head_version AS version'
 const headJoin = 'JOIN page_versions r ON (r.page_id,r.version)=(p.id,p.head_version)'
@@ -48,14 +49,16 @@ async function syncContent(request, reply, restoreVersion) {
   const result = await writeTransaction(async client => {
     const locked = await client.query('SELECT head_version FROM pages WHERE id=$1 AND owner_id=$2 AND deleted_at IS NULL FOR UPDATE', [id,owner])
     if (!locked.rowCount) throw fail(404,'页面不存在')
-    const replay = await client.query('SELECT version,request_hash FROM page_versions WHERE page_id=$1 AND request_key=$2', [id,key])
-    if (replay.rowCount) {
-      if (replay.rows[0].request_hash !== hash) throw fail(400,'请求键已用于其他内容')
-      return {version:replay.rows[0].version}
-    }
-    if (locked.rows[0].head_version !== baseVersion) {
+    const {rows:[replay]} = await client.query(`SELECT version,request_hash,false AS pruned FROM page_versions WHERE page_id=$1 AND request_key=$2
+      UNION ALL SELECT version,request_hash,true FROM pruned_requests WHERE page_id=$1 AND request_key=$2`, [id,key])
+    if (replay && replay.request_hash !== hash) throw fail(400,'请求键已用于其他内容')
+    if (replay && !replay.pruned) return {version:replay.version}
+    // Acknowledging a pruned write as saved would discard the last offline
+    // copy. Keep the original request key consumed and offer the current head.
+    if (replay || locked.rows[0].head_version !== baseVersion) {
       const page = await current(client,owner,id)
-      return {conflict:true,version:page.version,doc:page.doc}
+      const message = replay ? `已提交的 v${replay.version} 已被清理，请核对服务器最新版本` : '服务器已有新版本'
+      return {message,version:page.version,doc:page.doc}
     }
     let content = doc
     if (restoreVersion) {
@@ -71,7 +74,7 @@ async function syncContent(request, reply, restoreVersion) {
     await client.query('UPDATE pages SET head_version=$2,updated_at=now() WHERE id=$1',[id,version])
     return { version }
   })
-  if (result.conflict) return reply.code(409).send({version:result.version,doc:result.doc,message:'服务器已有新版本'})
+  if (result.message) return reply.code(409).send(result)
   return result
 }
 async function linkAssets(client,id,version,assets) {
@@ -105,12 +108,26 @@ export default async function routes(app) {
   const maxSize = Number(process.env.MAX_UPLOAD_BYTES || 50 * 1024 * 1024)
   const tempDir = join(assetRoot,'.incoming')
   await app.register(multipart,{limits:{files:1,fileSize:maxSize,parts:2}})
-  const redis = process.env.REDIS_URL ? new Redis(process.env.REDIS_URL,{
-    enableOfflineQueue:false, maxRetriesPerRequest:0, commandTimeout:150, connectTimeout:500,
-    retryStrategy: attempt => Math.min(250*attempt,5000)
-  }) : null
-  redis?.on('error',() => {}) // The cache is optional; reads fall back immediately.
-  app.addHook('onClose',async () => { redis?.disconnect() })
+  const url = process.env.REDIS_URL
+  let redis
+  if (url) {
+    const {default: Redis} = await import('ioredis')
+    redis = new Redis(url,{
+      enableOfflineQueue:false, maxRetriesPerRequest:0, commandTimeout:150, connectTimeout:500,
+      retryStrategy: attempt => Math.min(250*attempt,5000)
+    })
+    redis.on('error',() => {}) // Do not log credentials. Reads fall back immediately.
+    let available
+    redis.on('ready',() => {
+      if (available !== true) app.log.info('Redis 大纲缓存已连接')
+      available = true
+    })
+    redis.on('close',() => {
+      if (available !== false) app.log.info('Redis 大纲缓存不可用，直接读取正文')
+      available = false
+    })
+    app.addHook('onClose',async () => { redis.disconnect() })
+  }
   app.addHook('preHandler',async request => {
     if (!request.user?.id) throw fail(401,'请先登录')
     if (request.params.id) request.params.id = idParam(request.params.id)
@@ -196,10 +213,31 @@ export default async function routes(app) {
     return {id,restored:restored.rowCount}
   }))
   app.put('/api/pages/:id/content',(req,reply)=>syncContent(req,reply))
-  app.get('/api/pages/:id/history',async req=>(await pool.query(`SELECT r.version,r.created_at AS "createdAt" FROM page_versions r JOIN pages p ON p.id=r.page_id
-    WHERE p.id=$1 AND p.owner_id=$2 AND p.deleted_at IS NULL ORDER BY r.version DESC`,[req.params.id,req.user.id])).rows)
+  registerRetention(app)
+  registerBackups(app)
+  app.get('/api/pages/:id/history',async req=>{
+    const { before, limit } = req.query
+    const cursor = before === undefined ? null : positiveVersion(before)
+    const size = limit === undefined ? (cursor === null ? null : 50) : positiveVersion(limit)
+    if (size > 200) throw fail(400,'每次最多读取 200 个版本')
+    return (await pool.query(`SELECT r.version,r.created_at AS "createdAt",r.pinned
+      FROM page_versions r JOIN pages p ON p.id=r.page_id
+      WHERE p.id=$1 AND p.owner_id=$2 AND p.deleted_at IS NULL AND ($3::int IS NULL OR r.version < $3)
+      ORDER BY r.version DESC LIMIT $4`,[req.params.id,req.user.id,cursor,size])).rows
+  })
+  app.patch('/api/pages/:id/history/:version',async req=>{
+    const version=positiveVersion(req.params.version), pinned=req.body?.pinned
+    if (typeof pinned !== 'boolean') throw fail(400,'请指定是否保护此版本')
+    return writeTransaction(async client=>{
+      const page=await client.query('SELECT id FROM pages WHERE id=$1 AND owner_id=$2 AND deleted_at IS NULL FOR UPDATE',[req.params.id,req.user.id])
+      if (!page.rowCount) throw fail(404,'页面不存在')
+      const {rows}=await client.query('UPDATE page_versions SET pinned=$3 WHERE page_id=$1 AND version=$2 RETURNING version,pinned',[req.params.id,version,pinned])
+      if (!rows.length) throw fail(404,'历史版本不存在')
+      return rows[0]
+    })
+  })
   app.get('/api/pages/:id/history/:version',async req=>{
-    const {rows}=await pool.query(`SELECT r.doc,r.version,r.created_at AS "createdAt" FROM page_versions r JOIN pages p ON p.id=r.page_id
+    const {rows}=await pool.query(`SELECT r.doc,r.version,r.created_at AS "createdAt",r.pinned FROM page_versions r JOIN pages p ON p.id=r.page_id
       WHERE p.id=$1 AND p.owner_id=$2 AND p.deleted_at IS NULL AND r.version=$3`,[req.params.id,req.user.id,positiveVersion(req.params.version)])
     if (!rows.length) throw fail(404,'历史版本不存在')
     return rows[0]

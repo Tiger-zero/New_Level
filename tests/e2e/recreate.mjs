@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {randomUUID} from 'node:crypto'
 
-const project=process.env.E2E_PROJECT, base=process.env.E2E_ORIGIN || 'http://127.0.0.1:8080'
+const project=process.env.E2E_PROJECT, base=process.env.E2E_ORIGIN || 'http://127.0.0.1:8923'
 if (!project || !process.env.E2E_USER || !process.env.E2E_PASSWORD)
   throw Error('需要 E2E_PROJECT、E2E_USER、E2E_PASSWORD 和已启动的测试实例')
 const compose=(...args)=>execFileSync('docker',['compose','-p',project,...args],{encoding:'utf8'}).trim()

@@ -1,0 +1,20 @@
+.ws-backup-notice {
+  position: fixed;
+  z-index: 9;
+  right: 16px;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: min(380px, calc(100vw - 32px));
+  padding: 14px 12px 14px 16px;
+  color: var(--ws-text);
+  background: var(--ws-paper);
+  border: 1px solid var(--ws-line);
+  border-radius: 8px;
+  box-shadow: var(--ws-shadow);
+}
+.ws-backup-notice > svg { margin-top: 2px; flex: none }
+.ws-backup-notice[role=alert] > svg { color: var(--ws-danger) }
+.ws-backup-notice small { display: block; margin-top: 3px; color: var(--ws-muted) }
+.ws-backup-notice .ws-icon { margin-top: -4px }

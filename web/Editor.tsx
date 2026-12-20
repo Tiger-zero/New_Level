@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { EditorContent, useEditor, type Editor as TiptapEditor } from '@tiptap/react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { EditorContent, useEditor, useEditorState, type Editor as TiptapEditor } from '@tiptap/react'
 import { Fragment, type Node as PMNode } from '@tiptap/pm/model'
 import { uuid, type BlockEdit } from './data'
 import { closeHistory } from '@tiptap/pm/history'
@@ -14,7 +14,8 @@ import { Icon } from './editor/icons'
 import './editor/editor.css'
 
 interface Props {
-  desktopOutline: boolean, onDesktopOutlineChange: (open: boolean) => void,
+  title: string,
+  desktopOutline: boolean, mobileOutline: boolean, onCloseOutline: () => void,
   initialOutline?: {id:string, level:number, text:string}[],
   content: any, readOnly?: boolean, jump?: {id: string, seq: number},
   onChange: (patch: BlockEdit) => void, onUpload: (file: File) => Promise<{id: string, name: string, mime: string}>
@@ -25,11 +26,11 @@ interface Gutter { id: string, top: number }
 const choices = [
   ['p','正文','T','段落 paragraph text'], ['h1','一级标题','H1','heading title 标题1 biaoti'],
   ['h2','二级标题','H2','heading title 标题2 biaoti'], ['h3','三级标题','H3','heading title 标题3 biaoti'],
+  ['bullet','无序列表','list','bullet list liebiao'], ['ordered','有序列表','ordered','ordered list liebiao'],
+  ['task','待办列表','task','task todo 任务清单 daiban'], ['quote','引用','quote','quote yinyong'],
+  ['image','图片','image','image tupian photo'], ['file','附件','attach','attachment file fujian'],
+  ['table','普通表格','table','table biaoge'], ['code','代码块','code','code daima'],
   ['h4','四级标题','H4','heading title 标题4'], ['h5','五级标题','H5','heading title 标题5'], ['h6','六级标题','H6','heading title 标题6'],
-  ['bullet','无序列表','•','bullet list liebiao'], ['ordered','有序列表','1.','ordered list liebiao'],
-  ['task','待办列表','☑','task todo 任务清单 daiban'], ['quote','引用','❝','quote yinyong'],
-  ['code','代码块','<>','code daima'], ['image','图片','▧','image tupian photo'],
-  ['file','附件','⌑','attachment file fujian'], ['table','普通表格','▦','table biaoge'],
 ]
 const filterChoices = (query: string) => choices.filter(c => c.join(' ').toLowerCase().includes(query.trim().toLowerCase()))
 const pageKey = () => location.pathname
@@ -39,8 +40,8 @@ function readFolds(): Set<string> {
 function place(x: number,y: number,height: number,width: number): CSSProperties {
   return {left: Math.max(6,Math.min(innerWidth-width-6,x)), top: Math.max(6, Math.min(innerHeight-height-6,y))}
 }
-function Button({label, icon, onClick, disabled = false}: {label: string, icon: string, onClick: () => void, disabled?: boolean}) {
-  return <button type="button" className="editor-tool" aria-label={label} title={label} disabled={disabled} onMouseDown={e => e.preventDefault()} onClick={onClick}><Icon name={icon}/></button>
+function Button({label, icon, onClick, pressed}: {label: string, icon: string, onClick: () => void, pressed?: boolean}) {
+  return <button type="button" className="editor-tool" aria-label={label} title={label} aria-pressed={pressed} onMouseDown={e => e.preventDefault()} onClick={onClick}><Icon name={icon} size={18}/></button>
 }
 function equalOutline(a: Chapter[], b: Chapter[]) {
   return a.length === b.length && a.every((s,i) => s.id === b[i].id && s.title === b[i].title && s.level === b[i].level && s.parent === b[i].parent)
@@ -79,7 +80,6 @@ export default function Editor(props: Props) {
   const [folded, setFolded] = useState<Set<string>>(readFolds)
   const [active, setActive] = useState('')
   const [moving, setMoving] = useState<string | null>(null)
-  const [mobileOutline, setMobileOutline] = useState(false)
   const [gutter, setGutter] = useState<Gutter | null>(null)
   const [blockMenu, setBlockMenu] = useState<(Point & { id: string }) | null>(null)
   const [menu, reactSetMenu] = useState<Menu | null>(null)
@@ -87,7 +87,7 @@ export default function Editor(props: Props) {
   const setMenu = (value: Menu | null) => { menuRef.current = value; reactSetMenu(value) }
   const [floating, setFloating] = useState<Point | null>(null)
   const [link, setLink] = useState<string | null>(null)
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState<ReactNode>('')
   const [files, setFiles] = useState<PendingFile[]>([])
   const [uploading, setUploading] = useState('')
   const busy = useRef(false)
@@ -105,11 +105,16 @@ export default function Editor(props: Props) {
     fileDrop:(files:File[], pos:number)=>void, pasteFiles:(files:PasteFile[])=>void,
   }>({update:()=>{},key:()=>false,fileDrop:()=>{},pasteFiles:()=>{}})
   const editor = useEditor({
+    // Wait until the lazy component has mounted before creating the editor view.
+    immediatelyRender: false,
     extensions: manuscriptExtensions,
     content: props.content ?? {type:'doc', content:[{type:'paragraph'}]},
     editable: !readOnly,
     shouldRerenderOnTransaction: false,
     editorProps: {
+      // Leave room for the sticky bar when moving the caret up with the keyboard.
+      scrollThreshold: { top: 76, bottom: 5, left: 0, right: 0 },
+      scrollMargin: { top: 84, bottom: 12, left: 0, right: 0 },
       attributes: { class:'editor-prose', lang:'zh-CN', 'aria-label':'文档正文', role:'textbox', 'aria-multiline':'true', spellcheck:'false' },
       handleKeyDown: (view, e) => actions.current.key(e,view),
       handleDOMEvents: {
@@ -156,6 +161,15 @@ export default function Editor(props: Props) {
       }
       if (!propsRef.current.readOnly) propsRef.current.onChange({from, removed: oldEnd - from, blocks})
     },
+  })
+  const format = useEditorState({
+    editor,
+    selector: ({editor: ed}) => ({
+      bold: ed?.isActive('bold'),
+      italic: ed?.isActive('italic'),
+      link: ed?.isActive('link'),
+      table: ed?.isActive('table'),
+    }),
   })
   function showGutter(view: EditorView, pos: number) {
     const node = view.state.doc.nodeAt(pos)
@@ -213,13 +227,14 @@ export default function Editor(props: Props) {
       const node = view.state.doc.nodeAt(pos)
       const caret = node?.isTextblock ? pos+1+node.content.size : pos
       view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(caret))))
-      view.dom.focus({preventScroll:true})
+      // Sync the DOM selection as well, otherwise the browser can restore the pre-jump caret.
+      view.focus()
     }
     const dom = view.nodeDOM(pos)
     if (dom instanceof Element) dom.scrollIntoView({block:'start',behavior:'instant'})
     setActive(id)
     if (writeHash) history.replaceState(history.state,'',location.pathname+location.search+'#b-'+encodeURIComponent(id))
-    setMobileOutline(false)
+    if (props.mobileOutline) props.onCloseOutline()
   }
   const jumpFn = useRef(jumpTo)
   jumpFn.current = jumpTo
@@ -422,6 +437,7 @@ export default function Editor(props: Props) {
     return node ? {pos,node,rect:top.getBoundingClientRect()} : null
   }
   function toolbarMenu(button:HTMLElement) {
+    if (menu?.kind === 'toolbar') { setMenu(null); return }
     const r=button.getBoundingClientRect()
     setMenu({kind:'toolbar',query:'',selected:0,start:0,x:r.left,y:r.bottom+4})
     setBlockMenu(null)
@@ -452,6 +468,15 @@ export default function Editor(props: Props) {
     if (!moved && source.type.name==='heading') setNotice('请拖到同一父章节下的同级标题之前或之后。')
     drag.current=''; setLine(null); setBlockMenu(null)
   }
+  async function copyBlockLink(id: string) {
+    const url = location.origin + location.pathname + '#b-' + encodeURIComponent(id)
+    try {
+      await navigator.clipboard.writeText(url)
+      setNotice('已复制块链接。')
+    } catch {
+      setNotice(<>请手动复制块链接<input aria-label="块链接" readOnly autoFocus value={url} onFocus={e=>e.currentTarget.select()} /></>)
+    }
+  }
   function blockAction(action:string) {
     if (!blockMenu || !editor) return
     const pos=blockOffset(editor.state.doc,blockMenu.id)
@@ -459,7 +484,7 @@ export default function Editor(props: Props) {
     const node=editor.state.doc.nodeAt(pos)!
     setBlockMenu(null)
     if (action==='link') {
-      navigator.clipboard?.writeText(location.origin+location.pathname+'#b-'+encodeURIComponent(blockMenu.id)).then(()=>setNotice('已复制块链接。'),()=>setNotice('复制失败，请检查浏览器权限。'))
+      void copyBlockLink(blockMenu.id)
     } else if (action==='copy' || action==='delete') {
       const tr = closeHistory(editor.state.tr)
       if (action==='copy') tr.insert(pos+node.nodeSize, duplicateFragment(Fragment.from(node)))
@@ -470,37 +495,31 @@ export default function Editor(props: Props) {
     } else if (action==='move') setMoving(blockMenu.id)
     else if (action==='fold') fold(blockMenu.id)
   }
-  function toggleOutline(open: boolean) {
-    if (matchMedia('(max-width: 760px)').matches) {
-      setMobileOutline(open)
-      return
-    }
-    props.onDesktopOutlineChange(open)
-    if (editor?.isEditable) editor.view.focus()
-  }
   const openLink=()=>{ setLink(String(editor?.getAttributes('link').href||'')); setFloating(null) }
   const formatTools=(float=false)=><>
-    <Button label={float?'选区加粗':'加粗'} icon="bold" onClick={()=>editor?.chain().focus().toggleBold().run()}/>
-    <Button label={float?'选区斜体':'斜体'} icon="italic" onClick={()=>editor?.chain().focus().toggleItalic().run()}/>
-    <Button label={float?'选区链接':'插入链接'} icon="link" onClick={openLink}/>
+    <Button label={float?'选区加粗':'加粗'} icon="bold" pressed={format?.bold} onClick={()=>editor?.chain().focus().toggleBold().run()}/>
+    <Button label={float?'选区斜体':'斜体'} icon="italic" pressed={format?.italic} onClick={()=>editor?.chain().focus().toggleItalic().run()}/>
+    <Button label={float?'选区链接':'插入链接'} icon="link" pressed={format?.link} onClick={openLink}/>
   </>
   const isHeadingMenu=blockMenu && outline.find(c=>c.id===blockMenu.id)
-  return <div className={'editor-manuscript'+(props.desktopOutline?'':' outline-closed')+(readOnly?' is-reading':'')}>
-    <button className="editor-outline-toggle" aria-label="显示大纲" title="显示大纲" onMouseDown={e => e.preventDefault()} onClick={() => toggleOutline(true)}><Icon name="outline"/>大纲</button>
+  return <div className={'editor-manuscript'+(props.desktopOutline?'':' outline-closed')+(outline.length?'':' outline-empty')+(readOnly?' is-reading':'')}>
     <div className="editor-work">
-      <div className="editor-toolbar" role="toolbar" aria-label="正文工具栏">
-        {!readOnly && <>
-          <button className="editor-insert" onMouseDown={e=>e.preventDefault()} onClick={e=>toolbarMenu(e.currentTarget)}><Icon name="plus"/>插入<Icon name="chevron" size={12}/></button>
-          <i/>{formatTools()}<i/>
-          <Button label="插入图片" icon="image" onClick={()=>choose('image')}/><Button label="插入表格" icon="table" onClick={()=>choose('table')}/>
-          <i/><Button label="撤销" icon="undo" onClick={()=>editor?.chain().focus().undo().run()}/><Button label="重做" icon="redo" onClick={()=>editor?.chain().focus().redo().run()}/>
-        </>}
+      <div className="ws-doc-heading">
+        <h1 title={props.title}>{props.title}</h1>
       </div>
-      {!readOnly && editor?.isActive('table') && <div className="editor-table-tools" role="toolbar" aria-label="表格工具">
-        <button onMouseDown={e=>e.preventDefault()} onClick={()=>editor.chain().focus().addRowAfter().run()}>增加一行</button>
-        <button onMouseDown={e=>e.preventDefault()} onClick={()=>editor.chain().focus().addColumnAfter().run()}>增加一列</button>
-        <button onMouseDown={e=>e.preventDefault()} onClick={()=>editor.chain().focus().deleteRow().run()}>删除行</button>
-        <button onMouseDown={e=>e.preventDefault()} onClick={()=>editor.chain().focus().deleteColumn().run()}>删除列</button>
+      {!readOnly && <div className="editor-controls">
+        <div className="editor-toolbar" role="toolbar" aria-label="正文工具栏">
+          <button className="editor-insert" aria-expanded={menu?.kind==='toolbar'} onMouseDown={e=>e.preventDefault()} onClick={e=>toolbarMenu(e.currentTarget)}><Icon name="plus"/>插入<Icon name="chevron" size={14}/></button>
+          <i/>{formatTools()}<i/>
+          <Button label="插入图片" icon="image" onClick={()=>choose('image')}/><Button label="插入表格" icon="table" pressed={format?.table} onClick={()=>choose('table')}/>
+          <i/><Button label="撤销" icon="undo" onClick={()=>editor?.chain().focus().undo().run()}/><Button label="重做" icon="redo" onClick={()=>editor?.chain().focus().redo().run()}/>
+          {editor && format?.table && <div className="editor-table-tools" role="group" aria-label="表格工具">
+            <button onMouseDown={e=>e.preventDefault()} onClick={()=>editor.chain().focus().addRowAfter().run()}>增加一行</button>
+            <button onMouseDown={e=>e.preventDefault()} onClick={()=>editor.chain().focus().addColumnAfter().run()}>增加一列</button>
+            <button onMouseDown={e=>e.preventDefault()} onClick={()=>editor.chain().focus().deleteRow().run()}>删除行</button>
+            <button onMouseDown={e=>e.preventDefault()} onClick={()=>editor.chain().focus().deleteColumn().run()}>删除列</button>
+          </div>}
+        </div>
       </div>}
       {notice && <div className="editor-notice" role="status">{notice}<Button label="关闭提示" icon="close" onClick={()=>setNotice('')}/></div>}
       {files.length>0 && <div className="editor-uploads">{files.map(p=><div key={p.id}><Icon name="attach"/><span>{p.file.name}</span>{uploading===p.id?'上传中…':<><span>待上传</span><button disabled={!!uploading||readOnly} onClick={async()=>{
@@ -530,20 +549,22 @@ export default function Editor(props: Props) {
         }}><EditorContent editor={editor}/></div>
       </div>
     </div>
-    <Outline items={outline} active={active} folded={folded} readOnly={readOnly} open={mobileOutline} moving={moving} setMoving={setMoving}
-      onClose={() => toggleOutline(false)} onJump={id=>jumpTo(id,true)} onMove={move} onFold={fold}/>
+    <Outline items={outline} active={active} folded={folded} readOnly={readOnly} open={props.mobileOutline} moving={moving} setMoving={setMoving}
+      onClose={props.onCloseOutline} onJump={id=>jumpTo(id,true)} onMove={move} onFold={fold}/>
     <input ref={uploader} type="file" hidden multiple aria-label="选择上传文件" onChange={e=>{const files=Array.from(e.target.files||[]);e.target.value='';void queueFiles(files,uploadAt.current??editor?.state.selection.from??1,fileKind.current)}}/>
     {blockMenu && <div role="menu" className="editor-popup editor-block-menu" style={place(blockMenu.x,blockMenu.y,isHeadingMenu?196:134,182)} onKeyDown={e=>{if (e.key==='Escape')setBlockMenu(null)}}>
       <button role="menuitem" onClick={()=>blockAction('copy')}>创建块副本</button><button role="menuitem" onClick={()=>blockAction('link')}>复制块链接</button>
       {isHeadingMenu && <><button role="menuitem" onClick={()=>blockAction('fold')}>{folded.has(isHeadingMenu.id)?'展开章节':'折叠章节'}</button><button role="menuitem" onClick={()=>blockAction('move')}>移动整章…</button></>}
-      <button role="menuitem" onClick={()=>blockAction('delete')}>删除此块</button>
+      <button role="menuitem" className="ws-danger" onClick={()=>blockAction('delete')}>删除此块</button>
     </div>}
     {menu && <div className="editor-popup editor-palette" style={place(menu.x,menu.y,Math.min(326,filterChoices(menu.query).length*33+47),230)}>
       {menu.kind==='slash' ? <div className="editor-palette-query">{menu.query?'匹配「'+menu.query+'」':'插入内容块'}</div> :
         <input autoFocus aria-label="搜索内容块" placeholder="搜索内容块…" value={menu.query} onChange={e=>setMenu({...menu,query:e.target.value,selected:0})}
           onKeyDown={e=>{if (editor && actions.current.key(e.nativeEvent,editor.view)) e.preventDefault()}}/>}
       <div className="editor-options" role="listbox" aria-label="插入内容块">{filterChoices(menu.query).map(([key,label,sign],i)=>
-        <button type="button" key={key} role="option" aria-selected={i===menu.selected} className={'editor-option'+(i===menu.selected?' selected':'')} onMouseDown={e=>e.preventDefault()} onClick={()=>choose(key)}><b>{sign}</b>{label}</button>)}
+        <button type="button" key={key} role="option" aria-selected={i===menu.selected} className={'editor-option'+(i===menu.selected?' selected':'')} onMouseDown={e=>e.preventDefault()} onClick={()=>choose(key)}>
+          <b aria-hidden="true">{sign === 'T' || sign.startsWith('H') ? sign : <Icon name={sign} size={18}/>}</b>{label}
+        </button>)}
         {!filterChoices(menu.query).length && <span>没有匹配的内容块</span>}</div>
     </div>}
     {floating && !menu && link===null && !readOnly && <div className="editor-float" role="toolbar" aria-label="选区格式" style={place(floating.x,floating.y,36,119)}>{formatTools(true)}</div>}
@@ -556,6 +577,6 @@ export default function Editor(props: Props) {
       else chain.unsetLink().run()
       setLink(null)
     }}><h3>编辑链接</h3><label>链接地址<input autoFocus value={link} onChange={e=>setLink(e.target.value)} placeholder="https:// 或 /p/…#b-…"/></label>
-      <div className="editor-modal-actions"><button type="button" onClick={()=>setLink(null)}>取消</button><button className="editor-primary">应用</button></div></form></div>}
+      <div className="editor-modal-actions"><button type="button" onClick={()=>setLink(null)}>取消</button><button className="ws-primary">应用</button></div></form></div>}
   </div>
 }

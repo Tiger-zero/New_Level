@@ -7,19 +7,11 @@ services:
       postgres:
         condition: service_healthy
     ports:
-      - "${BIND_IP:-127.0.0.1}:${HOST_PORT:-8080}:8080"
-    environment:
-      APP_ORIGIN: ${APP_ORIGIN:-}
-      DB_PASSWORD_FILE: /run/doc-auth/db-password
-      ASSET_DIR: /data/assets
-      BACKUP_DIR: /backups
-      REDIS_URL: redis://redis:6379
+      - "8923:8080"
     volumes:
       - db-auth:/run/doc-auth:ro
-      - ${ASSET_VOLUME:-assets}:/data/assets
-      - ${BACKUP_VOLUME:-backups}:/backups
-    # The image includes pg_dump. Only the database service needs PGDATA.
-    tmpfs: [/var/lib/postgresql/data]
+      - assets:/data/assets
+      - backups:/backups
     networks: [web, storage]
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/health').then(r=>process.exit(r.ok ? 0 : 1)).catch(()=>process.exit(1))"]
@@ -31,7 +23,6 @@ services:
     image: postgres:15-bookworm
     restart: unless-stopped
     environment:
-      POSTGRES_USER: postgres
       POSTGRES_DB: longdoc
       POSTGRES_PASSWORD_FILE: /run/doc-auth/admin-password
       POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C.utf8"
@@ -59,7 +50,7 @@ services:
         chown postgres:postgres /docker-entrypoint-initdb.d/10-longdoc.sql
         exec docker-entrypoint.sh postgres
     volumes:
-      - ${PG_VOLUME:-pgdata}:/var/lib/postgresql/data
+      - pgdata:/var/lib/postgresql/data
       - db-auth:/run/doc-auth
     networks: [storage]
     healthcheck:
@@ -67,12 +58,6 @@ services:
       interval: 3s
       timeout: 3s
       retries: 30
-  redis:
-    image: redis:7-alpine
-    profiles: [cache]
-    restart: unless-stopped
-    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
-    networks: [storage]
 networks:
   web: {}
   storage:

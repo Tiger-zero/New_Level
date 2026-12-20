@@ -18,7 +18,6 @@ on:
       - 'migrations/**'
       - 'deploy/**'
       - 'compose*.yaml'
-      - '.env.example'
       - '.github/workflows/dockerhub.yml'
       - '.github/scripts/smoke.sh'
       - 'scripts/publish_image.py'
@@ -51,18 +50,34 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - run: npm ci
+      - name: Use matching PostgreSQL tools for backup and restore tests
+        run: |
+          mkdir -p "$RUNNER_TEMP/pg-client"
+          for tool in pg_dump pg_restore; do
+            docker cp "${{ job.services.postgres.id }}:/usr/lib/postgresql/15/bin/$tool" "$RUNNER_TEMP/pg-client/$tool"
+            "$RUNNER_TEMP/pg-client/$tool" --version
+          done
+          echo "$RUNNER_TEMP/pg-client" >> "$GITHUB_PATH"
       - run: npm test
         env:
           TEST_DATABASE_URL: postgres://postgres:integration-test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
       - name: Test release numbering and recovery
         run: python3 -m unittest discover -s tests -p test_publish_image.py
-      - name: Validate both Compose deployments
-        env:
-          DOCKERHUB_IMAGE: example/new-level
-          APP_VERSION: '0.00'
+      - name: Validate all Compose deployments and compare NAS defaults
         run: |
-          docker compose config -q
-          docker compose -f compose.yaml -f compose.image.yaml config -q
+          for file in compose.yaml deploy/docker-compose.yml; do
+            docker compose -p jiance -f "$file" config --format json |
+              jq -e '(.services | keys == ["app", "postgres"]) and
+                (.services.app.ports | length == 1) and
+                (.services.app.ports[0] | .published == "8923" and .target == 8080) and
+                (.services.postgres.ports == null)'
+            docker compose -p jiance -f "$file" -f deploy/compose.cache.yaml config -q
+          done
+          docker compose -p jiance -f compose.yaml config --format json |
+            jq -S 'del(.services.app.build)' > "$RUNNER_TEMP/source.json"
+          docker compose -p jiance -f deploy/docker-compose.yml config --format json |
+            jq -S 'del(.services.app.image)' > "$RUNNER_TEMP/nas.json"
+          diff -u "$RUNNER_TEMP/source.json" "$RUNNER_TEMP/nas.json"
 
   image:
     needs: test
@@ -129,3 +144,15 @@ jobs:
           password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Publish or finish an interrupted release
         run: python3 scripts/publish_image.py
+      - name: Pin the standalone Compose file to the published commit
+        run: |
+          image="$DOCKERHUB_IMAGE:sha-$GITHUB_SHA"
+          file="$RUNNER_TEMP/docker-compose.yml"
+          sed "s#localhost/jiance:local#$image#" deploy/docker-compose.yml > "$file"
+          docker compose -p jiance --env-file /dev/null -f "$file" config --images | grep -Fx "$image"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: jiance-compose
+          path: ${{ runner.temp }}/docker-compose.yml
+          if-no-files-found: error
+          overwrite: true

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 
 const phase=process.argv[2]
 if (!['default','enabled','stopped','reconnected'].includes(phase)) throw Error('Expected cache phase')
-const baseURL=process.env.E2E_ORIGIN || 'http://127.0.0.1:8080'
+const baseURL=process.env.E2E_ORIGIN || 'http://127.0.0.1:8923'
 const api=await request.newContext({baseURL,extraHTTPHeaders:{origin:baseURL}})
 async function json(res){assert(res.ok(),res.status()+' '+(await res.text()).slice(0,120));return res.json()}
 await json(await api.post('/api/login',{data:{username:process.env.E2E_USER,password:process.env.E2E_PASSWORD}}))

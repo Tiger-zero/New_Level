@@ -1,0 +1,273 @@
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { api, type Page, type User } from './data'
+import { Brand, Tool } from './Controls'
+import { Icon, PageIcon } from './icons'
+import type { Modal } from './Dialog'
+
+function PageMenu({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const menu = ref.current!
+    const row = menu.parentElement!
+    const list = row.closest('.ws-sidebar-scroll')!
+    const position = () => {
+      const bounds = list.getBoundingClientRect()
+      const anchor = row.getBoundingClientRect()
+      const below = bounds.bottom - anchor.bottom - 8
+      const above = anchor.top - bounds.top - 8
+      const flip = below < menu.scrollHeight + 2 && above > below
+      menu.classList.toggle('above', flip)
+      menu.style.maxHeight = Math.max(40, flip ? above : below) + 'px'
+    }
+    position()
+    const observer = new ResizeObserver(position)
+    observer.observe(list)
+    return () => observer.disconnect()
+  }, [])
+  return <div ref={ref} className="ws-menu">{children}</div>
+}
+
+type Props = {
+  user: User
+  livePages: Page[]
+  current?: Page
+  recent: string[]
+  mobile: boolean
+  hidden: boolean
+  menu: string
+  busy: boolean
+  setMenu: (menu: string) => void
+  closeMobile: () => void
+  open: (id: string) => void
+  manage: (type: Modal['type'], page?: Page, parentId?: string) => void
+  ancestors: (page: Page) => Page[]
+  actionable: (fn: () => Promise<void>) => Promise<void>
+  pagesList: () => Promise<Page[]>
+}
+
+export default function Sidebar({
+  user, livePages, current, recent, mobile, hidden, menu, busy, setMenu,
+  closeMobile, open, manage, ancestors, actionable, pagesList,
+}: Props) {
+  const [showPages, setShowPages] = useState(true)
+  const [collapsed, setCollapsed] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem(user.id + '/collapsed') || '[]') }
+    catch { return [] }
+  })
+  const selectedRow = useRef<HTMLDivElement>(null)
+  const dragged = useRef<string | undefined>(undefined)
+  const [drop, setDrop] = useState<{ id: string; zone: 'before' | 'inside' | 'after' }>()
+
+  // Order each group of siblings once, including the order for keyboard moves.
+  const childrenByParent = useMemo(() => {
+    const groups = new Map<string | null, Page[]>()
+    for (const page of livePages) {
+      const group = groups.get(page.parentId)
+      if (group) group.push(page)
+      else groups.set(page.parentId, [page])
+    }
+    for (const group of groups.values()) {
+      group.sort((a, b) => a.position - b.position || a.title.localeCompare(b.title))
+    }
+    return groups
+  }, [livePages])
+  const branches = [...childrenByParent.keys()].filter(id => id !== null)
+  const selectedPage = current && (ancestors(current).find(p => collapsed.includes(p.id)) ?? current)
+  useLayoutEffect(() => {
+    selectedRow.current?.scrollIntoView({ block: 'nearest' })
+  }, [selectedPage?.id, mobile, hidden, showPages])
+  const recentPages = recent.map((id) => livePages.find((p) => p.id === id)).filter((p): p is Page => !!p)
+  const allFolded = branches.length > 0 && branches.every((id) => collapsed.includes(id))
+
+  function saveCollapsed(ids: string[]) {
+    setCollapsed(ids)
+    localStorage.setItem(user.id + '/collapsed', JSON.stringify(ids))
+  }
+  async function moveTree(source: Page, target: Page, zone: 'before' | 'after' | 'inside') {
+    if (source.id === target.id || ancestors(target).some((p) => p.id === source.id)) return
+    const parentId = zone === 'inside' ? target.id : target.parentId
+    const siblings = (childrenByParent.get(parentId) || []).filter(p => p.id !== source.id)
+    const position =
+      zone === 'inside'
+        ? siblings.length
+        : siblings.findIndex((p) => p.id === target.id) + Number(zone === 'after')
+    await api('pages/' + source.id, 'PATCH', { parentId, position })
+    if (zone === 'inside') saveCollapsed(collapsed.filter((id) => id !== target.id))
+    await pagesList()
+  }
+  function tree(parent: string | null, depth = 0): ReactNode {
+    const siblings = childrenByParent.get(parent) || []
+    return siblings.map((p, order) => {
+      const children = childrenByParent.has(p.id)
+      const isCollapsed = collapsed.includes(p.id)
+      return (
+        <div key={p.id} role="none">
+          <div
+            ref={selectedPage?.id === p.id ? selectedRow : undefined}
+            data-ws-menu
+            draggable
+            onDragStart={(e) => {
+              dragged.current = p.id
+              e.dataTransfer.setData('application/x-page-id', p.id)
+              e.dataTransfer.effectAllowed = 'move'
+            }}
+            onDragEnd={() => {
+              dragged.current = undefined
+              setDrop(undefined)
+            }}
+            onDragOver={(e) => {
+              if (
+                !dragged.current ||
+                dragged.current === p.id ||
+                ancestors(p).some((a) => a.id === dragged.current)
+              )
+                return
+              e.preventDefault()
+              const rect = e.currentTarget.getBoundingClientRect(),
+                ratio = (e.clientY - rect.top) / rect.height
+              setDrop({ id: p.id, zone: ratio < 0.3 ? 'before' : ratio > 0.7 ? 'after' : 'inside' })
+            }}
+            onDrop={(e) => {
+              e.preventDefault()
+              const source = livePages.find((item) => item.id === dragged.current)
+              if (source && drop?.id === p.id) void actionable(() => moveTree(source, p, drop.zone))
+              dragged.current = undefined
+              setDrop(undefined)
+            }}
+            className={
+              'ws-row ' +
+              (selectedPage?.id === p.id ? 'chosen ' : '') +
+              (drop?.id === p.id ? 'drop-' + drop.zone : '')
+            }
+            style={{ paddingLeft: `calc(${Math.min(depth, 6)} * var(--ws-indent))` }}
+          >
+            <button
+              className="ws-expander"
+              aria-label={children ? (isCollapsed ? '展开 ' : '折叠 ') + p.title : undefined}
+              aria-hidden={!children}
+              aria-expanded={children ? !isCollapsed : undefined}
+              disabled={!children}
+              onClick={() => saveCollapsed(isCollapsed ? collapsed.filter((x) => x !== p.id) : [...collapsed, p.id])}
+            >
+              {children && <Icon name={isCollapsed ? 'chev' : 'down'} size={16} />}
+            </button>
+            <button
+              className="ws-page-link"
+              title={p.title}
+              aria-current={current?.id === p.id ? 'page' : undefined}
+              onClick={() => void open(p.id)}
+            >
+              <PageIcon id={p.id} title={p.title} parent={children} />
+              <span>{p.title}</span>
+            </button>
+            <span className={'ws-actions ' + (menu === p.id ? 'shown' : '')}>
+              <Tool
+                name="plus"
+                label={'在「' + p.title + '」下新建子页'}
+                click={() => manage('new', undefined, p.id)}
+              />
+              <Tool
+                name="more"
+                label={'管理「' + p.title + '」'}
+                click={() => setMenu(menu === p.id ? '' : p.id)}
+              />
+            </span>
+            {menu === p.id && (
+              <PageMenu>
+                <button onClick={() => manage('rename', p)}><Icon name="newPage" />重命名</button>
+                <button onClick={() => manage('move', p)}><Icon name="move" />移动到…</button>
+                <button
+                  disabled={busy || order === 0}
+                  onClick={() => {
+                    setMenu('')
+                    void actionable(() => moveTree(p, siblings[order - 1], 'before'))
+                  }}
+                >
+                  <Icon name="up" />上移
+                </button>
+                <button
+                  disabled={busy || order === siblings.length - 1}
+                  onClick={() => {
+                    setMenu('')
+                    void actionable(() => moveTree(p, siblings[order + 1], 'after'))
+                  }}
+                >
+                  <Icon name="down" />下移
+                </button>
+                <button className="ws-danger" onClick={() => manage('delete', p)}><Icon name="trash" />移到回收站</button>
+              </PageMenu>
+            )}
+          </div>
+          {children && !isCollapsed && tree(p.id, depth + 1)}
+        </div>
+      )
+    })
+  }
+
+  return (
+    <aside className="ws-sidebar" aria-label="页面树">
+      <div className="ws-brandbar" data-ws-menu>
+        <button className="ws-account" aria-label="工作区菜单" aria-expanded={menu === 'workspace'}
+          onClick={() => setMenu(menu === 'workspace' ? '' : 'workspace')}>
+          <Brand />
+          <Icon name="down" />
+        </button>
+        {mobile && <Tool name="close" label="收起页面树" click={() => {
+          closeMobile()
+          setMenu('')
+        }} />}
+        {menu === 'workspace' && (
+          <div className="ws-menu">
+            <strong title={user.username}>{user.username}</strong>
+            <button onClick={() => manage('settings')}><Icon name="settings" />工作区设置</button>
+            <button onClick={() => manage('exchange')}><Icon name="exchange" />导入与导出</button>
+            <button onClick={() => manage('logout')}><Icon name="logout" />退出登录</button>
+          </div>
+        )}
+      </div>
+      <div className="ws-sidebar-top" role="group" aria-label="工作区快捷操作" data-ws-menu>
+        <Tool name="search" label="搜索工作区" click={() => manage('search')}
+          hint={/Mac|iPhone|iPad/.test(navigator.platform) ? '搜索工作区  ⌘ K' : '搜索工作区  Ctrl K'} />
+        <Tool name="branches" label={showPages && !allFolded ? '折叠全部子页' : '展开全部子页'}
+          disabled={!branches.length} click={() => {
+            saveCollapsed(showPages && !allFolded ? branches : [])
+            setShowPages(true)
+            setMenu('')
+          }} />
+        <Tool name="clock" label="最近文档" expanded={menu === 'recent'} disabled={!recentPages.length}
+          click={() => setMenu(menu === 'recent' ? '' : 'recent')} />
+        <Tool name="import" label="导入文件" click={() => manage('exchange')} />
+        <Tool name="newPage" label="新建页面" click={() => manage('new')} />
+        {menu === 'recent' && (
+          <div className="ws-recents ws-menu">
+            <h2>最近文档</h2>
+            {recentPages.map((p) => (
+              <button key={p.id} title={p.title} onClick={() => void open(p.id)}>
+                <PageIcon id={p.id} title={p.title} parent={childrenByParent.has(p.id)} />
+                <span>{p.title}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="ws-sidebar-scroll">
+        <h2 className="ws-tree-title">
+          <button aria-expanded={showPages} onClick={() => setShowPages(!showPages)}>
+            我的页面<Icon name={showPages ? 'down' : 'chev'} size={15} />
+          </button>
+        </h2>
+        {showPages && <nav aria-label="工作区页面">{tree(null)}</nav>}
+      </div>
+      <div className="ws-sidebar-foot">
+        <button onClick={() => manage('trash')}>
+          <Icon name="trash" size={20} />
+          回收站
+        </button>
+        <button onClick={() => manage('settings')}>
+          <Icon name="settings" size={20} />
+          设置
+        </button>
+      </div>
+    </aside>
+  )
+}

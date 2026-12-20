@@ -1,0 +1,79 @@
+.ws-dialog:has(.backups) { width: min(590px, calc(100vw - 30px)) }
+.backups, .backup-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ws-secondary);
+}
+.backups p, .backups h3 { margin: 0 }
+.backups h3, .backups strong { color: var(--ws-text); font-weight: 600 }
+.backups small { font-size: 12px; font-weight: 400; color: var(--ws-muted) }
+.backups h3 small { margin-left: 5px }
+.backups [role="alert"], .backups .ws-danger strong, .backup-guide strong { color: var(--ws-danger) }
+.backup-feedback:not(:empty) {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--ws-surface);
+  padding: 8px 10px;
+  border-radius: 5px;
+}
+.backup-feedback:empty { display: none }
+.backup-section {
+  margin-top: 5px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ws-line);
+}
+.backup-row, .backup-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.backup-periods {
+  display: grid;
+  grid-template-columns: 1fr 1.7fr 1fr;
+  gap: 12px;
+}
+.backup-periods input { height: 40px }
+.backups footer, .backups button:not(.ws-primary) { color: var(--ws-text) }
+.backup-list {
+  margin: 0;
+  padding: 0;
+  max-height: min(30dvh, 300px);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.backup-list li { padding: 10px 4px 10px 0 }
+.backup-list li + li { border-top: 1px solid var(--ws-line) }
+.backup-list small, .backup-list code { display: block }
+.backup-list code { font-size: 12px; color: var(--ws-muted) }
+.backup-actions { display: flex; gap: 4px; margin-left: auto }
+.ws-dialog .backup-actions button {
+  display: inline-flex;
+  align-items: center;
+  padding-inline: 8px;
+  border: none;
+}
+.backup-guide > button { justify-self: start }
+.backup-guide h3 { margin-top: 8px }
+.backup-guide pre {
+  padding: 12px;
+  margin: 0;
+  font-size: 12px;
+  background: var(--ws-surface);
+  border-radius: 6px;
+  white-space: pre-wrap;
+  user-select: all;
+}
+.backup-guide footer { align-items: center }
+@media (max-width: 520px) {
+  .backups, .backup-section { gap: 8px }
+  .backup-periods { grid-template-columns: 1fr 1fr; gap: 8px }
+  .backup-periods label:nth-child(2) { grid-area: 2 / 1 / auto / -1 }
+  .ws-dialog .backups button { min-height: 40px; padding-inline: 10px }
+  .backup-list { max-height: 40dvh }
+}

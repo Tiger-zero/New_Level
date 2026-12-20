@@ -4,42 +4,44 @@
 
 ## 在 NAS 上开始使用
 
-### 拉取 Docker Hub 固定版本
+需要 Docker Engine 和 Compose v2。新项目默认只运行简册和 PostgreSQL 15，只有主机的 **8923** 端口对外开放。无需创建 `.env`、指定项目名或填写数据库密码。已有实例请先看[升级与排查](docs/deploy.md#5-升级与排查)，保留原项目名和卷映射。
 
-准备支持 `!reset` 的 Docker Compose v2（已验证 v2.40.3），将 `compose.yaml`、`compose.image.yaml` 和 `.env.example` 放在 NAS 的项目目录中。已有部署请沿用原项目目录、Compose 项目名和 `.env` 中的卷映射。首次部署可执行 `cp -n .env.example .env`。在 `.env` 中填写以下设置，将镜像名替换为发布工作流使用的仓库，版本填 Docker Hub 已发布的标签。
+### 单文件部署
 
-```dotenv
-COMPOSE_FILE=compose.yaml:compose.image.yaml
-DOCKERHUB_IMAGE=your-namespace/your-repository
-APP_VERSION=0.00
-```
+在专用空目录准备好对应版本的 `docker-compose.yml`。
 
-在项目目录运行以下命令。首次启动会生成数据库口令并执行版本化迁移。私有镜像仓库须先在 NAS 上以有拉取权限的账号执行 `docker login`。
+- 在线安装可使用 GitHub Actions 的 **Docker Hub** 工作流发布成功后生成的 `jiance-compose` 文件包。解压后的配置已写入镜像地址和固定版本。私有仓库需先登录。
+- 离线安装使用包内配套的配置和镜像，先执行一次 `docker load -i jiance-linux-amd64.tar.gz`。仓库中的 [docker-compose.yml](deploy/docker-compose.yml) 使用本地镜像 `localhost/jiance:local`，制作方法见[部署手册](docs/deploy.md#1-初始化)。
+
+在该目录启动并查看首次初始化码。
 
 ```sh
-docker compose pull
-docker compose up -d --no-build --wait
-# 仅在全新数据库创建第一个管理员
-docker compose exec app node server/cli.mjs init admin
+docker compose up -d
+docker compose logs app
 ```
+
+等日志出现“简册首次初始化码”后，在浏览器访问 `http://NAS的局域网IP:8923`，本机可打开 [http://localhost:8923](http://localhost:8923)。输入最新的初始化码、账号和至少 12 个字符的密码即可创建管理员并登录。请在可信网络中使用，跨公网访问应先[配置 HTTPS](docs/deploy.md#网络与存储)。
+
+默认持久化到四个 Docker 命名卷。需要自定义 NAS 目录时，请在第一次启动前按[目录与权限](docs/deploy.md#nas-目录与权限)修改映射。可选的 [Redis 大纲缓存](docs/deploy.md#2-首次写作和大纲缓存)独立配置，不影响默认启动。
 
 ### 从源码构建
 
-在仓库根目录使用 Docker Compose v2，保留示例中已注释的镜像部署选项。首次部署执行以下命令。
+在仓库根目录直接执行以下命令。首次启动时 Compose 会自动构建应用，之后按上方步骤访问和建号。
 
 ```sh
-cp -n .env.example .env
-docker compose up -d --build --wait
-docker compose exec app node server/cli.mjs init admin
+docker compose up -d
+docker compose logs app
 ```
 
-通过本机 8080 端口或已有的 HTTPS 反向代理登录。按终端提示设置密码，新建页面后写入正文。看到“已保存到服务器”即可创建第一次备份。
+修改源码后执行 `docker compose up -d --build`。生产镜像基于 Node.js 24 Slim，内置 PostgreSQL 15 客户端，应用使用非 root 账号运行。需要在终端首次建号时可执行 `docker compose exec app node server/cli.mjs init admin`。
 
-```sh
-docker compose exec -T app node server/backup.mjs backup
-```
+### 历史版本与备份
 
-默认只运行 app 和 PostgreSQL。需要缓存版本化章节大纲时运行 `docker compose --profile cache up -d`。浏览器离线刷新需要 HTTPS 或 localhost。部署文档包含域名、数据目录、备份导出和全新卷恢复命令。[中文部署手册](docs/deploy.md)
+在“版本历史”点图钉可保护重要版本。打开“设置 → 历史版本保留”可预览清理数量和估算大小。**新安装和升级后默认关闭自动清理**。默认规则为最近 24 小时保留全部，至第 30 天每小时保留最新一份，更早的每天保留最新一份。规则按账号生效，保留当前版本、重要版本和附件，跳过回收站。
+
+手动清理需二次确认。开启自动清理前请完成[整站备份并导出](docs/deploy.md#3-创建第一次整站备份)。清理不可撤销，具体规则见[部署手册](docs/deploy.md#历史版本保留)。
+
+在“设置 → 备份与恢复”可立即创建、校验整站备份，为指定备份查看导出与空卷恢复命令。每日自动备份默认关闭，可设置时间、时区和保留天数。成功或失败会在工作区提示。备份保留与历史版本保留相互独立。
 
 ## 发布与更新
 
@@ -49,24 +51,29 @@ docker compose exec -T app node server/backup.mjs backup
 
 首个版本标签为 `0.00`，后续依次为 `0.0.1`、`0.0.2` 等。Git 标签 `v0.00`、`v0.0.1` 等指向对应源码。新提交发布成功时，固定版本、`sha-<完整提交 SHA>` 和 `latest` 指向同一个 amd64/arm64 镜像清单。中断后可在该次运行中选择 **Re-run failed jobs**，工作流会核对已有镜像摘要并补齐标签。较旧提交重跑时保留新版 `latest`。版本与重试规则可用 `python3 tests/test_publish_image.py` 验证。
 
-在 Actions 的发布结果和 Docker Hub 的 Tags 页核对版本后，将 NAS 的 `APP_VERSION` 固定为版本标签或完整 SHA 标签。现有实例的备份、换版命令及迁移说明见[中文部署手册](docs/deploy.md#5-升级与排查)。
+发布工作流为本次提交生成 `jiance-compose` 下载包。在线部署可换用更新后的文件，或直接修改 `app.image` 为目标镜像和标签。换版前请核对镜像和持久卷并完成[备份与升级](docs/deploy.md#5-升级与排查)。
 
 ## 编辑与数据
 
 - 页名位于正文上方。段首输入 `/` 选择块，或通过块边缘的按钮插入。普通表格可以在移动设备横向阅读。
 - 大纲中的“移动整章”移动当前标题至下一条同级或更高级标题前的全部块。块操作菜单可单独操作一个块。
 - 服务端使用 Fastify、PostgreSQL 与不可变 JSONB 快照。提交携带基线版本和幂等键。并发写入遇到冲突时，本地保留草稿，可对照或另存。IndexedDB 存浏览器草稿；服务器备份包含已提交数据与哈希校验过的附件。
-- 开发对应 Node.js 24、React、TypeScript、Vite 与 Tiptap 3。安装依赖用 `npm ci`；类型检查和生产构建用 `npm run build`。在已准备的 PostgreSQL 开发库设置 `DATABASE_URL` 和可写的 `ASSET_DIR`，用 `npm start` 运行 API，另开终端运行 `npm run dev`。离线刷新使用构建后的同源生产入口。
+- 开发对应 Node.js 24、React、TypeScript、Vite 与 Tiptap 3。安装依赖用 `npm ci`；类型检查和生产构建用 `npm run build`。在已准备的 PostgreSQL 开发库设置 `DATABASE_URL` 和可写的 `ASSET_DIR`，用 `npm start` 在 8923 端口运行 API，另开终端运行 `npm run dev`。离线刷新使用构建后的同源生产入口。
 - 三元索引支持较长的中文子串，短查询保留子串匹配。重建块定位和搜索索引可运行 `docker compose exec app node server/cli.mjs reindex`。
 
 首轮验收使用合成长文样本。实际测量、环境和仍待实机验证的项目见[验收记录](docs/verification.md)。原始[设计方案](中文长文档编辑器设计方案.md)保留设计背景，首版实际采用 PostgreSQL。
 
 ## 验收与复现
 
+[P1 与 P2 云端验证记录](docs/p1-p2-verification.md)包含镜像体积、首屏资源、NAS 目录、备份故障模拟、离线加载与 Redis 切换的复测方法。
+
 所有里程碑共用上述 Compose 启动方式。以下浏览器测试会创建页面，请使用独立测试项目和账号；E2E_ORIGIN、E2E_USER、E2E_PASSWORD 从本机环境传入。E2E_PROJECT 须与运行中的测试 Compose 项目名一致。可通过 CHROMIUM_PATH 指定 Chromium 可执行文件。测试前运行 `npm ci`。
 
 | 里程碑 | 实际执行的检查 | 复现入口 |
 | --- | --- | --- |
+| NAS 部署 | 空目录单文件启动、网页建号、手动与定时清理、重建容器、恢复重要版本和离线重试保护 | 预先加载两个本地镜像后执行 `E2E_WAIT_RETENTION=1 node tests/e2e/nas-compose.mjs`，脚本自行管理独立项目和账号 |
+| 备份与恢复 | 临时 NAS 目录、手动与定时备份、损坏检测、空卷恢复、拒绝覆盖 | `node tests/e2e/backup-compose.mjs`，在本机 Docker 守护进程和可绑定的临时目录中运行 |
+| 按需加载与缓存 | 登录页资源、离线模块、Redis 关闭、开启、中断和重连 | 构建后执行 `node tests/e2e/shell.mjs`，预先加载 `redis:7-alpine` 后执行 `node tests/e2e/cache-compose.mjs` |
 | M0 可运行写作 | 登录、新建页面、写两个中文段落、更换应用容器后沿用原会话打开原版本 | `node tests/e2e/recreate.mjs` |
 | M1 长文与页面树 | 创建子页、改名与原书签、移动页面、回收与恢复；真实浏览器中整章移动、撤销、跨块复制、斜杠菜单、手机大纲与长文测量 | `node tests/e2e/workspace.mjs`、`node tests/e2e/workflow.mjs` |
 | M2 保存与检索 | 离线刷新、多标签冲突、响应丢失后的幂等重试、历史恢复、索引重建、中文短词与三字检索 | 设置具有建库权限的独立 PostgreSQL 测试连接 TEST_DATABASE_URL 后运行 `npm test`、`node tests/db-search-plan.mjs` |

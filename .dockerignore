@@ -10,6 +10,10 @@ data
 backups
 backup-export
 .env.*
-!.env.example
 .testdata
-docs/screenshots
+docs
+tests
+*.md
+.github
+*.tar.gz
+*.zip

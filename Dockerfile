@@ -5,22 +5,24 @@ RUN --mount=type=secret,id=npm_ca \
     if [ -r /run/secrets/npm_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/npm_ca; fi && npm ci --no-audit --no-fund
 
 FROM dependencies AS build
-COPY . .
-RUN npm run build && npm prune --offline --omit=dev --no-audit
+RUN --mount=type=bind,source=web,target=/app/web \
+    --mount=type=bind,source=public,target=/app/public \
+    --mount=type=bind,source=index.html,target=/app/index.html \
+    --mount=type=bind,source=vite.config.ts,target=/app/vite.config.ts \
+    --mount=type=bind,source=tsconfig.json,target=/app/tsconfig.json \
+    npm run build && npm prune --offline --omit=dev --no-audit
 
-# Match the production server major so pg_dump and pg_restore are compatible.
-FROM postgres:15-bookworm AS runtime
+# Keep only the matching PostgreSQL client, never the database server.
+FROM node:24-bookworm-slim AS runtime
+RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client-15 && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY --from=build /usr/local/bin/node /usr/local/bin/node
-COPY --from=build --chown=1000:1000 /app/node_modules ./node_modules
-COPY --from=build --chown=1000:1000 /app/dist ./dist
-COPY --chown=1000:1000 server ./server
-COPY --chown=1000:1000 migrations ./migrations
-COPY --chown=1000:1000 deploy ./deploy
-COPY --chown=1000:1000 package.json ./
-RUN mkdir -p /data/assets /backups && chown 1000:1000 /data/assets /backups
+RUN --mount=type=bind,from=build,source=/app,target=/built \
+    --mount=type=bind,target=/src \
+    cp -R /built/node_modules /built/dist /src/server /src/migrations /src/package.json ./ && \
+    mkdir deploy && cp /src/deploy/*.mjs deploy/ && \
+    chmod -R a+rX /app && install -d -m 0700 -o 1000 -g 1000 /data/assets /backups && \
+    pg_dump --version && pg_restore --version
 ENV NODE_ENV=production PORT=8080 NODE_OPTIONS=--import=/app/deploy/database-url.mjs
 USER 1000:1000
 EXPOSE 8080
-ENTRYPOINT []
 CMD ["node", "server/main.mjs"]

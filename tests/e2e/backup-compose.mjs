@@ -1,0 +1,207 @@
+// Local Docker daemon and images only. Two independent NAS roots, one disposable drill.
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { chromium } from 'playwright-core'
+import { diagram } from './manual.mjs'
+import { downCompose, runCompose, setupCode, writeTestCompose } from './compose-helper.mjs'
+
+const prefix = 'jiance-drill-' + randomUUID()
+const dir = await mkdtemp(join(resolve(process.env.E2E_NAS_TMPDIR || tmpdir()), prefix + '-'))
+const source = 'source', target = 'target'
+const credentials = { username: 'admin', password: randomBytes(18).toString('hex') }
+function compose(site, ...args) {
+  return runCompose(join(dir, site), prefix + '-' + site, args)
+}
+const run = (site, ...args) => compose(site, 'run', '--rm', '--no-deps', '-T', '--pull', 'never', ...args)
+const up = (site, ...services) => compose(site, 'up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '180', ...services)
+const exec = (...args) => compose(source, 'exec', '-T', 'app', ...args)
+const verify = id => exec('node', 'server/backup.mjs', 'verify', id)
+const restore = id => run(target, '-v', join(dir, source, 'backups') + ':/backups:ro',
+  'app', 'node', 'server/backup.mjs', 'restore', id)
+
+async function api(page, route, method = 'GET', data) {
+  const result = await page.request.fetch('/api/' + route, { method, data })
+  assert(result.ok(), method + ' ' + route + ' HTTP ' + result.status())
+  return result.json()
+}
+async function screenshot(page, name) {
+  if (!process.env.E2E_SCREENSHOTS) return
+  await mkdir(process.env.E2E_SCREENSHOTS, { recursive: true })
+  await page.screenshot({ path: join(process.env.E2E_SCREENSHOTS, name + '.png'), animations: 'disabled' })
+}
+let browser
+async function login(site) {
+  const baseURL = 'http://' + compose(site, 'port', 'app', '8080')
+  const page = await browser.newPage({ baseURL, viewport: { width: 1366, height: 850 }, locale: 'zh-CN' })
+  page.setDefaultTimeout(15000)
+  assert.equal((await page.request.get('/api/backups')).status(), 401)
+  if (site === source) {
+    const token = setupCode(compose(site, 'logs', '--no-color', 'app'))
+    assert(token, '缺少自动生成的初始化码')
+    await api(page, 'setup', 'POST', { ...credentials, token })
+  }
+  assert.deepEqual(await api(page, 'setup'), { required: false })
+  await api(page, 'login', 'POST', credentials)
+  return page
+}
+
+try {
+  for (const site of [source, target]) {
+    await writeTestCompose(join(dir, site), { bind: true })
+    run(site, '--user', '0:0', 'app', 'node', 'deploy/prepare-data.mjs')
+  }
+  up(source)
+  browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',
+    args: ['--no-sandbox', '--disable-dev-shm-usage'],
+  })
+  const page = await login(source)
+  async function checkNotice(role) {
+    const other = await browser.newPage({storageState:{cookies:await page.context().cookies(),origins:[]}})
+    try {
+      await other.goto(page.url())
+      await other.locator('.ws-backup-notice[role=' + role + ']').waitFor({timeout:15000})
+      await other.getByRole('button',{name:'关闭备份通知'}).click()
+    } finally {
+      await other.close()
+      await page.bringToFront()
+    }
+  }
+  const account = await api(page, 'me')
+  const status = () => api(page, 'backups')
+  const defaults = { enabled: false, time: '03:00', timeZone: 'Asia/Shanghai', keepDays: 7 }
+  assert.deepEqual(await status(), { policy: defaults, last: null, items: [] })
+  for (const bad of [{ time: '24:00' }, { timeZone: 'Invalid/Zone' }, { keepDays: 0 }, { keepDays: 366 }]) {
+    const response = await page.request.put('/api/backups', { data: { ...defaults, ...bad } })
+    assert.equal(response.status(), 400)
+  }
+
+  const image = diagram(1)
+  const hash = createHash('sha256').update(image).digest('hex')
+  const blob = hash.slice(0, 2) + '/' + hash.slice(2)
+  const upload = await page.request.post('/api/assets', {
+    multipart: { file: { name: '配图.png', mimeType: 'image/png', buffer: image } },
+  })
+  assert(upload.ok())
+  const { id: assetId } = await upload.json()
+  const { id } = await api(page, 'pages', 'POST', { title: '装配手册' })
+  const route = 'pages/' + id
+  const doc = { type: 'doc', content: [
+    { type: 'paragraph', attrs: { id: randomUUID() }, content: [{ type: 'text', text: '检查风机安装位置' }] },
+    { type: 'image', attrs: { id: randomUUID(), src: '/api/assets/' + assetId, assetId, alt: '配图' } },
+  ] }
+  await api(page, route + '/content', 'PUT', { baseVersion: 1, key: randomUUID(), doc })
+  await api(page, route + '/history/1', 'PATCH', { pinned: true })
+  const original = await api(page, route)
+  const history = await api(page, route + '/history')
+  assert.deepEqual(history.map(v => [v.version, v.pinned]), [[2, false], [1, true]])
+
+  const button = name => page.getByRole('button', { name, exact: true })
+  async function click(label, method, path, expected = 200) {
+    const [result] = await Promise.all([
+      page.waitForResponse(r => new URL(r.url()).pathname === path && r.request().method() === method),
+      button(label).click(),
+    ])
+    assert.equal(result.status(), expected, label + ' HTTP ' + result.status())
+    return result.json()
+  }
+  await page.goto('/p/' + id)
+  await button('设置').click()
+  await button('备份与恢复').click()
+  const { id: manual } = await click('立即备份', 'POST', '/api/backups')
+  assert.match(manual, /^[0-9TZa-f-]+$/)
+  const first = await status()
+  assert.equal(first.items.length, 1)
+  const [item] = first.items
+  assert.equal(item.id, manual)
+  assert.equal(item.automatic, false)
+  assert.equal(item.assets, 1)
+  assert(item.bytes > image.length)
+  assert(first.last.ok && first.last.id === manual)
+  for (const name of ['data/pgdata', 'data/assets', 'backups']) assert((await stat(join(dir, source, name))).isDirectory())
+  assert.deepEqual(await click('校验备份 ' + manual, 'POST', '/api/backups/' + manual + '/verify'),
+    { id: manual, assets: 1, bytes: item.bytes })
+  await page.getByRole('status').filter({ hasText: '校验通过' }).waitFor()
+  assert(verify(manual).includes(manual))
+  await screenshot(page, '04-backup')
+  await button('恢复指引 ' + manual).click()
+  await page.locator('code').filter({ hasText: 'server/backup.mjs restore ' + manual }).waitFor()
+  await screenshot(page, '05-restore')
+  await button('返回备份列表').click()
+  console.log('PASS 本地目录绑定、单文件启动、手动备份、列表、网页和 CLI 校验')
+
+  // Change a byte without changing size. Corrupt only this drill's backup copy.
+  const copy = '/backups/' + manual + '/assets/' + blob
+  exec('node', '-e', 'const fs=require("node:fs"), p=process.argv[1], b=fs.readFileSync(p); b[0]^=1; fs.writeFileSync(p,b)', copy)
+  await click('校验备份 ' + manual, 'POST', '/api/backups/' + manual + '/verify', 422)
+  await page.getByRole('dialog').getByRole('alert').waitFor()
+  assert.throws(() => verify(manual), /附件|校验/)
+  const live = '/data/assets/' + blob
+  exec('mv', live, live + '.missing')
+  try {
+    await click('立即备份', 'POST', '/api/backups', 500)
+    await page.getByText('上次备份失败', { exact: true }).waitFor()
+    const failed = await status()
+    assert.equal(failed.last.ok, false)
+    assert.match(failed.last.message, /备份失败/)
+    assert.deepEqual(failed.items.map(v => v.id), [manual])
+    await checkNotice('alert')
+  } finally { exec('mv', live + '.missing', live) }
+  console.log('PASS 同大小附件损坏被检出，源附件缺失时记录失败且不发布残缺备份')
+
+  // Midnight is already due in Shanghai. Wait for the real minute timer, without touching SQL.
+  const policy = { enabled: true, time: '00:00', timeZone: 'Asia/Shanghai', keepDays: 2 }
+  await page.getByRole('checkbox', { name: '自动备份' }).check()
+  await page.getByLabel('每日时间').fill(policy.time)
+  await page.getByLabel('保留天数').fill(String(policy.keepDays))
+  assert.deepEqual(await click('保存计划', 'PUT', '/api/backups'), policy)
+  const deadline = Date.now() + 90000
+  let result = await status()
+  while (!result.items.some(v => v.automatic && v.id === result.last?.id) && Date.now() < deadline) {
+    await delay(1500)
+    result = await status()
+  }
+  const scheduled = result.items.find(v => v.automatic && v.id === result.last?.id)
+  assert(scheduled, '90 秒内未生成定时备份')
+  assert(result.items.some(v => v.id === manual))
+  assert(result.last.ok && result.last.id === scheduled.id)
+  assert.deepEqual(result.policy, policy)
+  assert.equal((await api(page, 'backups/' + scheduled.id + '/verify', 'POST')).assets, 1)
+  await checkNotice('status')
+  await button('刷新列表').click()
+  await button('校验备份 ' + scheduled.id).waitFor()
+  await page.getByText('上次备份成功', { exact: true }).waitFor()
+  await screenshot(page, '06-schedule')
+  console.log('PASS 到期计划自动执行、成功状态更新、保留手动备份')
+
+  up(target, 'postgres')
+  assert.throws(() => restore(manual), /附件|校验/)
+  run(target, 'app', 'touch', '/data/assets/keep')
+  assert.throws(() => restore(scheduled.id), /附件目录非空/)
+  run(target, 'app', 'rm', '/data/assets/keep')
+  restore(scheduled.id)
+  assert.throws(() => restore(scheduled.id), /数据库非空/)
+  up(target)
+  const recovered = await login(target)
+  assert.deepEqual(await api(recovered, 'me'), account)
+  assert.deepEqual(await api(recovered, route), original)
+  assert.deepEqual(await api(recovered, route + '/history'), history)
+  const asset = await recovered.request.get('/api/assets/' + assetId)
+  assert(asset.ok() && (await asset.body()).equals(image))
+  const backups = await api(recovered, 'backups')
+  assert.deepEqual(backups.policy, { ...policy, enabled: false })
+  assert.deepEqual(backups.items, [])
+  console.log('PASS 拒绝损坏或覆盖恢复，新卷登录、页面、重要标记和附件一致，恢复后自动备份关闭')
+} finally {
+  await browser?.close().catch(() => {})
+  for (const site of [target, source]) downCompose(join(dir, site), prefix + '-' + site)
+  // PostgreSQL owns PGDATA (0700). Restore host ownership only inside this new temporary directory.
+  execFileSync('docker', ['run', '--rm', '--pull', 'never', '--network', 'none', '--entrypoint', 'chown',
+    '--mount', 'type=bind,source=' + dir + ',target=/drill', 'postgres:15-bookworm', '-Rh', '--reference=/drill', '/drill'])
+  await rm(dir, { recursive: true, force: true })
+}

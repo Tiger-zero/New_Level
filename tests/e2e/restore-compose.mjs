@@ -4,17 +4,19 @@ import { createManual } from './manual.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { downCompose, runCompose, writeTestCompose } from './compose-helper.mjs'
 
-const prefix = 'longdoc-drill-' + randomUUID().slice(0, 8)
+const prefix = 'longdoc-drill-' + randomUUID()
+const dir = await mkdtemp(join(tmpdir(), prefix + '-'))
 const source = prefix + '-a'
 const target = prefix + '-b'
 const password = randomBytes(18).toString('hex')
+const image = process.env.JIANCE_IMAGE
 function compose(project, args, input) {
-  return execFileSync('docker', ['compose','-p',project,...args], {
-    env: { ...process.env, HOST_PORT: '0', BIND_IP: '127.0.0.1', APP_ORIGIN: '',
-      ASSET_VOLUME: 'assets', PG_VOLUME: 'pgdata', BACKUP_VOLUME: 'backups' },
-    encoding: 'utf8', maxBuffer: 4 * 1024 * 1024, input
-  }).trim()
+  return runCompose(join(dir, project), project, args, input)
 }
 async function login(project) {
   const origin = 'http://' + compose(project, ['port','app','8080'])
@@ -39,7 +41,10 @@ async function login(project) {
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
 
 try {
-  compose(source, ['up','--build','-d','--wait'])
+  for (const project of [source, target]) {
+    await writeTestCompose(join(dir, project), { build: !image })
+  }
+  compose(source, ['up',...(image ? ['--pull','never'] : ['--build']),'-d','--wait'])
   compose(source, ['exec','-T','app','node','server/cli.mjs','init','writer'], password + '\n')
   const api = await login(source)
   const manual = await createManual(prefix, async (buffer, fileName) => {
@@ -59,18 +64,22 @@ try {
   link.content[0].marks = [{type:'link',attrs:{href:bookmark}}]
   await api('/pages/'+page.id+'/content','PUT',{baseVersion:1,key:randomUUID(),doc})
   await api('/pages/'+removed.id,'DELETE')
+  await api('/pages/'+page.id+'/history/1','PATCH',{pinned:true})
+  const policy = await api('/retention','PUT',{enabled:false, fullHours:48, hourlyDays:60})
   const originalHistory = await api('/pages/'+page.id+'/history')
   const originalAccount = await api('/me')
   const first = await api('/pages/'+page.id+'/history/1')
   const head = await api('/pages/'+page.id)
   const backupId = compose(source, ['exec','-T','app','node','server/backup.mjs','backup'])
   assert.match(backupId,/^[0-9TZa-f-]+$/)
-  execFileSync('docker',['tag',source+'-app',target+'-app'])
-  compose(target,['up','-d','--wait','postgres'])
-  compose(target,['run','--rm','--no-deps','-v',source+'_backups:/import:ro','-e','BACKUP_DIR=/import',
+  if (!image) execFileSync('docker',['tag',source+'-app',target+'-app'])
+  compose(target,['up','-d','--wait','--pull','never','postgres'])
+  compose(target,['run','--rm','--no-deps','--pull','never','-v',source+'_backups:/backups:ro',
     'app','node','server/backup.mjs','restore',backupId])
-  compose(target,['up','-d','--wait'])
+  compose(target,['up','-d','--wait','--no-build','--pull','never'])
   const restored = await login(target)
+  assert.deepEqual(await restored('/setup'), {required:false})
+  assert.deepEqual(await restored('/retention'), policy)
   assert.deepEqual(await restored('/me'), originalAccount)
   assert.deepEqual(await restored('/pages/'+page.id), head)
   assert.deepEqual(await restored('/pages/'+page.id+'/history'), originalHistory)
@@ -99,7 +108,11 @@ try {
       return y >= 0 && y < innerHeight
     },heading.id,{timeout:12000})
   } finally { await browser.close() }
-  console.log('通过：全新数据库、凭据卷与附件卷恢复后可登录，正文、两个历史版本、回收站、原锚点浏览器跳转、三类中文搜索和 30 张图片哈希一致。')
+  console.log('通过：空卷恢复后可登录，正文、历史版本、重要标记、保留策略、回收站、原锚点浏览器跳转、三类中文搜索和 30 张图片哈希一致。')
 } finally {
-  for (const project of [target,source]) compose(project,['down','--remove-orphans','-v'])
+  try {
+    for (const project of [target,source]) downCompose(join(dir, project), project)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 }
