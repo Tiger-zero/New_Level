@@ -4,7 +4,9 @@
 
 ## 在 NAS 上开始使用
 
-需要 Docker Engine 和 Compose v2。新项目默认只运行简册和 PostgreSQL 15，只有主机的 **8923** 端口对外开放。无需创建 `.env`、指定项目名或填写数据库密码。已有实例请先看[升级与排查](docs/deploy.md#5-升级与排查)，保留原项目名和卷映射。
+需要 Docker Engine 和 Compose v2。新项目默认只运行简册和 PostgreSQL 17.6，只有主机的 **8923** 端口对外开放。无需创建 `.env`、指定项目名或填写数据库密码。
+
+**本版采用全新安装。** 使用过 PostgreSQL 15 的实例请另建项目，使用空卷。不要将原数据库目录挂载到 17.6。原数据不会自动导入或删除。
 
 ### 单文件部署
 
@@ -12,27 +14,25 @@
 
 ```sh
 docker compose up -d
-docker compose logs app
 ```
 
-[在线配置](nas/docker-compose.yml) 会从 Docker Hub 自动拉取公开镜像 [tiger2896/new_level:latest](https://hub.docker.com/r/tiger2896/new_level) 和 PostgreSQL 15，无需登录、导入镜像或下载源码。使用 NAS 容器管理器时，直接导入该 YAML 文件即可。
+首次启动后，在 NAS 管理器的 **app** 容器日志中查看“简册首次初始化码”，或执行 `docker compose logs app`。打开 `http://NAS的局域网IP:8923`，输入最新的初始化码、账号和至少 12 个字符的密码即可创建管理员并登录。本机可打开 [http://localhost:8923](http://localhost:8923)。请在可信网络中使用，跨公网访问应先[配置 HTTPS](docs/deploy.md#网络与存储)。
 
-等日志出现“简册首次初始化码”后，在浏览器访问 `http://NAS的局域网IP:8923`，本机可打开 [http://localhost:8923](http://localhost:8923)。输入最新的初始化码、账号和至少 12 个字符的密码即可创建管理员并登录。请在可信网络中使用，跨公网访问应先[配置 HTTPS](docs/deploy.md#网络与存储)。
+[在线配置](nas/docker-compose.yml) 会从 Docker Hub 自动拉取公开镜像 [tiger2896/new_level:latest](https://hub.docker.com/r/tiger2896/new_level) 和 [tiger2896/new_level:postgres-17.6](https://hub.docker.com/r/tiger2896/new_level/tags?name=postgres-17.6)，无需登录、导入镜像或下载源码。使用 NAS 容器管理器时，直接导入该 YAML 文件即可。
 
-默认持久化到四个 Docker 命名卷。需要自定义 NAS 目录时，请在第一次启动前按[目录与权限](docs/deploy.md#nas-目录与权限)修改映射。可选的 [Redis 大纲缓存](docs/deploy.md#2-首次写作和大纲缓存)独立配置，不影响默认启动。
+数据库镜像基于官方 `postgres:17.6-bookworm`，内置首次启动时的凭据生成和普通账号初始化。两个镜像都内置健康检查。默认持久化到四个 Docker 命名卷。需要自定义 NAS 目录时，请在第一次启动前按[目录与权限](docs/deploy.md#nas-目录与权限)修改映射。可选的 [Redis 大纲缓存](docs/deploy.md#2-首次写作和大纲缓存)独立配置，不影响默认启动。
 
 其他版本可在对应的 GitHub Actions 发布记录中下载 `jiance-compose`。无网络的主机请改用[离线配置](deploy/docker-compose.yml)，并按[离线部署说明](docs/deploy.md#离线制作与导入)导入配套镜像。
 
 ### 从源码构建
 
-在仓库根目录直接执行以下命令。首次启动时 Compose 会自动构建应用，之后按上方步骤访问和建号。
+在仓库根目录直接执行以下命令。首次启动时 Compose 会自动构建应用和数据库镜像，之后按上方步骤访问和建号。
 
 ```sh
 docker compose up -d
-docker compose logs app
 ```
 
-修改源码后执行 `docker compose up -d --build`。生产镜像基于 Node.js 24 Slim，内置 PostgreSQL 15 客户端，应用使用非 root 账号运行。需要在终端首次建号时可执行 `docker compose exec app node server/cli.mjs init admin`。
+修改源码后执行 `docker compose up -d --build`。生产镜像基于 Node.js 24 Slim，内置 PostgreSQL 17.6 客户端，应用使用非 root 账号运行。需要在终端首次建号时可执行 `docker compose exec app node server/cli.mjs init admin`。
 
 ### 历史版本与备份
 
@@ -48,9 +48,9 @@ docker compose logs app
 
 向默认分支首次合入发布配置，以及之后推送应用代码、依赖或构建配置变更时，**Docker Hub** 工作流会构建并发布镜像。仅修改文档会跳过自动发布。Pull Request 会测试构建，Docker Hub 凭据仅供发布作业使用。也可在 **Actions → Docker Hub → Run workflow** 选择默认分支手动触发。
 
-首个版本标签为 `0.00`，后续依次为 `0.0.1`、`0.0.2` 等。Git 标签 `v0.00`、`v0.0.1` 等指向对应源码。新提交发布成功时，固定版本、`sha-<完整提交 SHA>` 和 `latest` 指向同一个 amd64/arm64 镜像清单。中断后可在该次运行中选择 **Re-run failed jobs**，工作流会核对已有镜像摘要并补齐标签。较旧提交重跑时保留新版 `latest`。版本与重试规则可用 `python3 tests/test_publish_image.py` 验证。
+应用的首个版本标签为 `0.00`，后续依次为 `0.0.1`、`0.0.2` 等。Git 标签 `v0.00`、`v0.0.1` 等指向对应源码。新提交发布成功时，固定版本、`sha-<完整提交 SHA>` 和 `latest` 指向同一个 amd64/arm64 镜像清单。中断后可在该次运行中选择 **Re-run failed jobs**，工作流会核对已有镜像摘要并补齐标签。较旧提交重跑时保留新版 `latest`。版本与重试规则可用 `python3 tests/test_publish_image.py` 验证。
 
-NAS 在线配置跟随 `latest`。完成[备份](docs/deploy.md#5-升级与排查)后，在原项目目录执行 `docker compose up -d` 即可检查并拉取最新应用镜像。需要固定到某次提交时，可使用对应发布工作流生成的 `jiance-compose` 下载包。
+数据库发布使用 `postgres-17.6` 和 `postgres-17.6-sha-<完整提交 SHA>` 两个标签。NAS 在线配置仅让应用跟随 `latest`。完成[备份](docs/deploy.md#5-升级与排查)后，在原项目目录执行 `docker compose up -d` 即可检查并拉取最新应用镜像。需要固定到某次提交时，可使用对应发布工作流生成的 `jiance-compose` 下载包。
 
 ## 编辑与数据
 

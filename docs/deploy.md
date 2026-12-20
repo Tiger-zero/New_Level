@@ -1,20 +1,20 @@
 # NAS 部署、升级与第一次备份
 
-需要 Docker Engine、Docker Compose v2 和可用的 TCP 端口 **8923**。本文以 Linux x86-64 为例。新安装不需要环境文件。已部署实例请先看[升级与排查](#5-升级与排查)，尤其是曾指定项目名、挂载路径或 HTTPS 域名的实例。
+需要 Docker Engine、Docker Compose v2 和可用的 TCP 端口 **8923**。本文以 Linux x86-64 为例。新安装不需要环境文件。
+
+**首次部署 17.6 请使用新项目、空卷和独立目录。** 此次更新不兼容 PostgreSQL 15 的数据目录。已有实例需先释放 8923 端口，再用不同的项目名称启动新工作区。不要复用旧的数据库、凭据、附件或备份卷。
 
 ## 1. 初始化
 
 ### 单文件启动
 
-将 [NAS 在线配置](https://raw.githubusercontent.com/Tiger-zero/New_Level/main/nas/docker-compose.yml) 保存为专用空目录中的 `docker-compose.yml`。此文件使用公开的 `tiger2896/new_level:latest` 和 `postgres:15-bookworm`，每次执行 `docker compose up -d` 都会向 Docker Hub 检查最新的应用镜像，数据库继续使用 PostgreSQL 15。离线安装请使用下节的配套文件。使用 NAS 容器管理器时，导入该文件并启动项目即可。命令行在该文件所在目录执行以下命令。
+将 [NAS 在线配置](https://raw.githubusercontent.com/Tiger-zero/New_Level/main/nas/docker-compose.yml) 保存为专用空目录中的 `docker-compose.yml`。此文件使用公开的 `tiger2896/new_level:latest` 和 `tiger2896/new_level:postgres-17.6`，每次执行 `docker compose up -d` 都会向 Docker Hub 检查最新的应用镜像，数据库固定为 PostgreSQL 17.6。离线安装请使用下节的配套文件。使用 NAS 容器管理器时，导入该文件并启动项目即可。命令行在该文件所在目录执行以下命令。
 
 ```sh
 docker compose up -d
-docker compose ps
-docker compose logs app
 ```
 
-如需等待应用就绪再返回，可用 `docker compose up -d --wait`。首启时 PostgreSQL 会先初始化，两个服务均显示 healthy 后即可访问。默认项目名取自目录名，后续请在原目录执行命令。不要随意改名或移动目录，否则 Compose 可能创建另一组空卷。
+首次启动后，按[首个管理员](#首个管理员)的说明查看初始化码并在网页建号。可用 `docker compose ps` 检查启动进度，两个服务均显示 healthy 后即可访问。默认项目名取自目录名，后续请在原目录执行命令。不要随意改名或移动目录，否则 Compose 可能创建另一组空卷。
 
 ### 离线制作与导入
 
@@ -22,8 +22,8 @@ docker compose logs app
 
 ```sh
 docker build -t localhost/jiance:local .
-docker pull postgres:15-bookworm
-docker image save localhost/jiance:local postgres:15-bookworm | gzip > jiance-linux-amd64.tar.gz
+docker build -t localhost/jiance:postgres-17.6 ./deploy/postgres
+docker image save localhost/jiance:local localhost/jiance:postgres-17.6 | gzip > jiance-linux-amd64.tar.gz
 ```
 
 将镜像包及对应的单文件配置复制到 NAS 的独立目录。若有配套的 `SHA256SUMS`，先执行 `sha256sum -c SHA256SUMS`。再执行 `docker load -i jiance-linux-amd64.tar.gz` 并按上节启动。默认配置使用本地已有镜像，镜像包和配置的标签须一致。
@@ -31,6 +31,8 @@ docker image save localhost/jiance:local postgres:15-bookworm | gzip > jiance-li
 直接从源码启动见 [README](../README.md#从源码构建)。如构建网络使用自有 HTTPS 代理 CA，可先运行 `docker build --target dependencies --secret id=npm_ca,src=/etc/ssl/certs/ca-certificates.crt .`，将路径改成已信任的 CA 文件。
 
 ### NAS 目录与权限
+
+数据库镜像以官方 `postgres:17.6-bookworm` 为基础，将凭据生成和初始化 SQL 内置到镜像。应用镜像内的 `pg_dump` 和 `pg_restore` 取自同一版本。健康检查由两个镜像各自提供，NAS 不需要挂载任何脚本。
 
 默认命名卷无需手工创建目录。首启会生成两组随机数据库凭据，应用使用普通的 longdoc 账号，无法读取数据库超级用户的密码。应用与数据库重建时必须保留同一组卷。
 
@@ -53,7 +55,7 @@ docker compose run --rm --no-deps -T --user 0:0 app node deploy/prepare-data.mjs
 
 ### 首个管理员
 
-1. 在 NAS 管理器查看 **app** 容器日志，或执行 `docker compose logs app | grep '简册首次初始化码' | tail -1`。初始化前每次重启会更新初始化码，请限制日志访问权限。
+1. 在 NAS 管理器查看 **app** 容器日志，或执行 `docker compose logs app` 查看最新的“简册首次初始化码”。初始化前每次重启会更新初始化码，请限制日志访问权限。
 2. 在可信局域网访问 `http://NAS的局域网IP:8923`，主机本地可打开 [http://localhost:8923](http://localhost:8923)。
 3. 填写最新的初始化码、账号及两次密码。密码至少 12 个字符。创建成功后自动登录，初始化码失效。已有账号的实例直接登录。
 
@@ -164,19 +166,9 @@ docker compose -p longdoc-restore up -d --wait
 
 ## 5. 升级与排查
 
-先等待浏览器草稿同步，记下原镜像和源码版本，按第 3 节完成整站备份并导出。**先在原目录用旧配置检查 `docker compose ls` 和 `docker compose config`，保存实际项目名、端口、镜像、域名和四个卷的映射。** 配置可能包含敏感信息，请勿公开。
+### PostgreSQL 17.6 项目的日常更新
 
-### 从旧环境变量配置迁移
-
-- 保留项目名。原命令若指定了 `-p jiance`，升级和日常操作继续使用 `docker compose -p jiance …`。也可将同一名称写为主文件顶层的 `name: jiance`。避免多个项目共用一个名称。
-- 新版不读取旧的应用部署变量。使用过 `NAS_ROOT`、`PG_VOLUME`、`ASSET_VOLUME` 或 `BACKUP_VOLUME` 时，把旧配置展开后的实际路径或卷直接写进对应的挂载行。保留 `db-auth` 凭据卷。不要让默认空卷替代现有数据目录。
-- 旧版双文件部署改用配套的单文件配置。用实际发布镜像和标签替换 `app.image`，或导入配套离线包。备份后将旧的 `.env`、`compose.image.yaml` 和冲突的主配置移出目录，并检查终端或 NAS 面板是否仍指定旧的 `COMPOSE_FILE`。同一目录的 `compose.yaml` 优先于 `docker-compose.yml`。
-- 检查 [网络与存储](#网络与存储)。曾使用本机反代的部署应保留本机绑定并同步更新反代端口和 HTTPS 来源。原来开启缓存的实例改用第 2 节的可选配置。初始密码无需重设。
-- 首次切换前再次检查 `docker compose config`。升级后若意外看到创建管理员页面，请停止建号，先检查项目名和挂载，确认是否误连空库。
-
-### 日常更新
-
-NAS 在线配置使用 `latest`。已有固定版本的用户请在原文件的 `app` 服务中将 `image` 改为 `tiger2896/new_level:latest`，并在同级添加 `pull_policy: always`。保留原项目名、端口和卷映射。之后在原目录执行以下命令即可更新。运行中的容器不会在新版本发布时自行切换。临时无法访问 Docker Hub 时，可用 `docker compose up -d --pull never` 启动已有本地镜像。离线安装仍使用离线配置，更新前需先导入配套镜像。
+先等待浏览器草稿同步，按第 3 节完成整站备份并导出。保留原项目名和四个卷的映射。在原目录运行以下命令。在线配置的应用服务使用 `latest` 和 `pull_policy: always`，每次启动都检查应用更新，运行中的容器不会自行切换版本。离线安装需先导入配套镜像。
 
 ```sh
 docker compose up -d --wait
@@ -184,7 +176,11 @@ docker compose ps
 curl -fsS http://127.0.0.1:8923/api/health
 ```
 
-源码部署在检出新版本后执行 `docker compose up -d --build --wait`。应用启动时按顺序应用尚未登记的数据库迁移。用原账号登录，复查已有页面、历史版本和图片。PostgreSQL 跨主版本升级请走备份导出、新实例恢复流程。若需回退，用旧镜像与升级前的备份恢复到新项目，核对后切换反代。
+数据库使用独立的 `postgres-17.6` 标签。若要在保持 17.6 版本的前提下更新数据库镜像中的启动脚本，先运行 `docker compose pull postgres`。临时无法访问 Docker Hub 时，可用 `docker compose up -d --pull never` 启动已有本地镜像。需要固定应用和数据库镜像时，使用对应发布工作流生成的 `jiance-compose` 文件包。
+
+若日志提示主版本不兼容，停止该项目并确认挂载路径。若提示缺少数据库凭据，请核对原 `db-auth` 卷。不要修改 `PG_VERSION` 或手动重置凭据。已有工作区意外出现创建管理员页面时，请先检查是否连接了空库。
+
+源码部署在检出新版本后执行 `docker compose up -d --build --wait`。应用启动时按顺序应用尚未登记的数据库迁移。用原账号登录，复查已有页面、历史版本和图片。若需回退，用旧镜像与升级前的备份恢复到新项目，核对后切换反代。
 
 **日常更新请勿执行 `docker compose down -v`，该命令会删除项目命名卷。** 备份期间写入可能延迟。遇到保存失败请保留本地草稿，检查 `docker compose ps`、`docker compose logs --tail=100 app postgres`、磁盘和反代状态。若显示端口占用，请先检查主机上的 8923 端口。
 
