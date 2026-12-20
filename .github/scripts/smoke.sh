@@ -56,3 +56,6 @@ page=$("${http[@]}" -b "$work/cookie" -H 'Content-Type: application/json' --data
 backup=$("${http[@]}" -b "$work/cookie" -X POST "$base/api/backups" | jq -er '.id')
 "${compose[@]}" exec -T app node server/backup.mjs verify "$backup"
 echo 'PASS PostgreSQL health, frontend JS, native password hashing, login, page creation and readback'
+if [[ -n "${CHROMIUM_PATH:-}" ]]; then
+  E2E_ORIGIN="$base" E2E_USER=smoke E2E_PASSWORD="$password" node "$root/tests/e2e/save-safety.mjs"
+fi

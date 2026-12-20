@@ -70,6 +70,7 @@ docker compose up -d
 
 | 里程碑 | 实际执行的检查 | 复现入口 |
 | --- | --- | --- |
+| 编辑与保存 | 上传期间切换窄屏、历史恢复后读取失败、冲突另存期间继续输入 | `node tests/e2e/save-safety.mjs`。在 x86-64 镜像发布前自动运行。用本地镜像复测可执行 `CHROMIUM_PATH=/usr/bin/chromium .github/scripts/smoke.sh localhost/jiance:local localhost/jiance:postgres-17.6`，脚本会创建并清理独立测试项目。 |
 | NAS 部署 | 空目录单文件启动、网页建号、手动与定时清理、重建容器、恢复重要版本和离线重试保护 | 预先加载两个本地镜像后执行 `E2E_WAIT_RETENTION=1 node tests/e2e/nas-compose.mjs`，脚本自行管理独立项目和账号 |
 | 备份与恢复 | 临时 NAS 目录、手动与定时备份、损坏检测、空卷恢复、拒绝覆盖 | `node tests/e2e/backup-compose.mjs`，在本机 Docker 守护进程和可绑定的临时目录中运行 |
 | 按需加载与缓存 | 登录页资源、离线模块、Redis 关闭、开启、中断和重连 | 构建后执行 `node tests/e2e/shell.mjs`，预先加载 `redis:7-alpine` 后执行 `node tests/e2e/cache-compose.mjs` |

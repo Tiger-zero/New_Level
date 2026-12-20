@@ -1,3 +1,4 @@
+import type { Node as EditorNode } from '@tiptap/pm/model'
 import { uuid } from './uuid.js'
 export { uuid }
 
@@ -277,7 +278,15 @@ export class Writer {
     })
     return this.writes
   }
-  editBlocks(patch: BlockEdit) {
+  editBlocks(patch: BlockEdit, before: EditorNode, after: EditorNode) {
+    // A positional patch is safe only on the matching block range. Include
+    // both neighbors for insertions. On drift, checkpoint the visible document.
+    const blocks = this.doc.content
+    if (blocks.length !== before.childCount) return this.edit(after.toJSON())
+    const end = Math.min(blocks.length, patch.from + patch.removed + 1)
+    for (let i = Math.max(0, patch.from - 1); i < end; i++) {
+      if (blocks[i].attrs?.id !== before.child(i).attrs.id) return this.edit(after.toJSON())
+    }
     this.edit(applyEdit(this.doc, patch), patch)
   }
   edit(doc: Doc, patch?: BlockEdit) {

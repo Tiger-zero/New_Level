@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { EditorContent, useEditor, useEditorState, type Editor as TiptapEditor } from '@tiptap/react'
 import { Fragment, type Node as PMNode } from '@tiptap/pm/model'
 import { uuid, type BlockEdit } from './data'
@@ -18,7 +18,8 @@ interface Props {
   desktopOutline: boolean, mobileOutline: boolean, onCloseOutline: () => void,
   initialOutline?: {id:string, level:number, text:string}[],
   content: any, readOnly?: boolean, jump?: {id: string, seq: number},
-  onChange: (patch: BlockEdit) => void, onUpload: (file: File) => Promise<{id: string, name: string, mime: string}>
+  onChange: (patch: BlockEdit, before: PMNode, after: PMNode) => void
+  onUpload: (file: File) => Promise<{id: string, name: string, mime: string}>
 }
 interface Point { x: number, y: number }
 interface Menu extends Point { kind: 'slash' | 'plus' | 'toolbar', query: string, start: number, selected: number, anchor?: string }
@@ -159,7 +160,9 @@ export default function Editor(props: Props) {
           setOutline(old => equalOutline(old,next) ? old : next)
         }
       }
-      if (!propsRef.current.readOnly) propsRef.current.onChange({from, removed: oldEnd - from, blocks})
+      // A desktop upload can finish in reading mode. Every accepted change
+      // must reach the writer before the next position-based patch.
+      propsRef.current.onChange({from, removed: oldEnd - from, blocks}, before, after)
     },
   })
   const format = useEditorState({
@@ -200,17 +203,30 @@ export default function Editor(props: Props) {
     if (!typed.startsWith('/')) dismissedSlash.current = ''
   }
   actions.current.update = refreshSelection
-  useEffect(() => {
+  useLayoutEffect(() => {
     alive.current = true
+    return () => { alive.current = false }
+  }, [editor])
+  useEffect(() => {
     if (!editor) return
     const initial = chapters(editor.state.doc)
     setOutline(cached => equalOutline(cached,initial) ? cached : initial)
     applyFold(editor.view,readFolds())
     const page = pageKey()
     storedFiles(page).then(restored => { if (alive.current && pageKey()===page) setFiles(restored) }).catch(()=>{})
-    return () => { alive.current=false }
   },[editor])
-  useEffect(() => { editor?.setEditable(!readOnly,false) },[editor,readOnly])
+  useLayoutEffect(() => {
+    editor?.setEditable(!readOnly, false)
+    if (!readOnly) return
+    // Close desktop controls that can dispatch commands even on a non-editable view.
+    setMenu(null)
+    setBlockMenu(null)
+    setFloating(null)
+    setLink(null)
+    setMoving(null)
+    drag.current = ''
+    setLine(null)
+  }, [editor, readOnly])
   const saveFolds = (ids:Set<string>) => {
     setFolded(ids)
     if (editor) applyFold(editor.view,ids)
@@ -527,7 +543,7 @@ export default function Editor(props: Props) {
         busy.current=true;setUploading(p.id)
         try {await sendFile(p,editor,true)} catch(e) {setNotice(String(e))} finally {busy.current=false;setUploading('')}
       }}>重试</button><button disabled={!!uploading||readOnly} onClick={async()=>{try{await removePending(p)
-        if (editor && !editor.isDestroyed) {
+        if (alive.current && editor && !editor.isDestroyed && p.page === pageKey()) {
           const marker = markerRange(p,editor.view)
           if (marker && marker.from < marker.to) editor.commands.deleteRange(marker)
         }}catch(e){setNotice(String(e))}}}>移除</button></>}</div>)}</div>}

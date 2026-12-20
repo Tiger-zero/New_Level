@@ -39,6 +39,11 @@ const Retention = feature('历史版本保留', () => import('./Retention'))
 const Backups = feature('备份与恢复', () => import('./Backups'))
 
 type Hit = { pageId: string; title: string; blockId: string | null; text: string }
+type OpenOptions = {
+  selectedDraft?: string
+  afterRestore?: boolean
+  canSwitch?: () => boolean
+}
 function highlight(text: string, search: string) {
   const query = search.trim()
   const start = text.toLowerCase().indexOf(query.toLowerCase())
@@ -62,6 +67,8 @@ function readIds(key: string) {
 export default function Workspace({ user, signout }: { user: User; signout: () => void }) {
   const [pages, setPages] = useState<Page[]>([]),
     [active, setActive] = useState<Writer>(),
+    [restoring, setRestoring] = useState<Writer>(),
+    [reloadId, setReloadId] = useState<string>(),
     [, setRevision] = useState(0)
   const [loading, setLoading] = useState(true),
     [error, setError] = useState(''),
@@ -138,7 +145,10 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
   function repaint() {
     setRevision((v) => v + 1)
   }
-  async function open(id: string, block?: string, mode: 'push' | 'replace' | 'pop' = 'push', selectedDraft?: string) {
+  async function open(
+    id: string, block?: string, mode: 'push' | 'replace' | 'pop' = 'push',
+    { selectedDraft, afterRestore, canSwitch }: OpenOptions = {},
+  ) {
     void Editor.preload()
     const counter = ++request.current
     setLoading(true)
@@ -153,18 +163,20 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
       if (!w || selectedDraft || (!w.dirty && activeRef.current !== w)) {
         const key = user.id + '/page/' + id
         let page: Snapshot | undefined
+        // After a committed restore the cached snapshot is known to be stale.
+        if (afterRestore) await store([[key, undefined]]).catch(() => {})
         try {
           page = await api<Snapshot>('pages/' + id)
           await store([[key, page]]).catch(() => {})
         } catch (e) {
-          if (!(e instanceof TypeError)) throw e
+          if (afterRestore || !(e instanceof TypeError)) throw e
           page = await read<Snapshot>(key)
           fromCache = true
         }
         if (!page) throw new Error('本机还没有这个页面的离线副本')
         if (counter !== request.current) return
         const next = await Writer.open(user, page, selectedDraft)
-        if (counter !== request.current) {
+        if (counter !== request.current || (canSwitch && !canSwitch())) {
           next.stop()
           return
         }
@@ -189,6 +201,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
       w.onUpdate = repaint
       activeRef.current = w
       setActive(w)
+      setReloadId(undefined)
       if (mode !== 'pop') {
         const url = pageUrl(id, block)
         if (location.pathname + location.hash !== url)
@@ -208,8 +221,9 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
         }
       }
       w.schedule()
+      return counter === request.current && activeRef.current === w
     } catch (e) {
-      if (counter === request.current) setError(e instanceof Error ? e.message : String(e))
+      if (counter === request.current && !afterRestore) setError(e instanceof Error ? e.message : String(e))
     } finally {
       if (counter === request.current) setLoading(false)
     }
@@ -340,11 +354,15 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     setModal({ type, page, parentId })
     setError('')
   }
-  async function create(title: string, doc?: Doc, parentId?: string) {
-    const page = await api('pages', 'POST', { title, parentId: parentId || null, ...(doc ? { doc } : {}) })
+  async function createPage(title: string, doc?: Doc, parentId?: string) {
+    const page = await api<{ id: string }>('pages', 'POST', { title, parentId: parentId || null, ...(doc ? { doc } : {}) })
     await pagesList()
+    return page.id
+  }
+  async function create(title: string, doc?: Doc, parentId?: string) {
+    const id = await createPage(title, doc, parentId)
     close()
-    await open(page.id)
+    await open(id)
   }
   async function formSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -408,9 +426,45 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     return chain
   }
   async function saveConflictCopy(w: Writer) {
-    await create(w.page.title + '（草稿副本）', copyDoc(w.doc, w.page.id), w.page.parentId || undefined)
-    await w.discard()
+    const seq = w.seq, navigation = request.current
+    const copyId = await createPage(w.page.title + '（草稿副本）', copyDoc(w.doc, w.page.id), w.page.parentId || undefined)
+    if (navigation !== request.current || activeRef.current !== w) return
+    close()
+    // The source stays editable during both the POST and the subsequent read.
+    const canSwitch = () => {
+      if (activeRef.current === w && w.seq === seq) return true
+      setError('已创建草稿副本。另存期间的修改仍在原页草稿中，请继续处理。')
+      return false
+    }
+    if (!canSwitch()) return
+    const switched = await open(copyId, undefined, 'push', { canSwitch })
+    if (!switched) return
+    if (writers.current.get(w.page.id) !== w || w.seq !== seq) return
     writers.current.delete(w.page.id)
+    await w.discard()
+  }
+  async function restoreVersion(w: Writer, version: number, key: string) {
+    if (w.dirty || w.saving) throw new Error('请先处理未同步草稿。')
+    const id = w.page.id
+    setRestoring(w)
+    try {
+      await api('pages/' + id + '/history/' + version + '/restore', 'POST', {
+        baseVersion: w.version, key,
+      })
+      if (activeRef.current !== w) return
+      close()
+      // A pending upload may have finished while the server was restoring.
+      // Let that writer resolve the version conflict instead of discarding it.
+      if (w.dirty || w.saving) return
+      activeRef.current = undefined
+      setActive(undefined)
+      writers.current.delete(id)
+      w.stop()
+      setReloadId(id)
+      await open(id, undefined, 'replace', { afterRestore: true })
+    } finally {
+      setRestoring(undefined)
+    }
   }
   function downloadDraft() {
     if (!active) return
@@ -628,12 +682,19 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
                 }
               }}
               initialOutline={active.initialOutline}
-              onChange={(patch) => active.editBlocks(patch)}
+              onChange={(patch, before, after) => active.editBlocks(patch, before, after)}
               onUpload={upload}
-              readOnly={mobileRead}
+              readOnly={mobileRead || restoring === active}
               jump={jump}
             />
           </main>
+        ) : reloadId && !loading ? (
+          <div className="ws-loading" role="alert">
+            <p>历史版本已恢复，暂时无法读取最新正文。</p>
+            <button className="ws-primary" onClick={() => void open(reloadId, undefined, 'replace', { afterRestore: true })}>
+              重新加载页面
+            </button>
+          </div>
         ) : !loading ? (
           <main className="ws-empty">
             <img className="ws-writing" src={writing} alt="" />
@@ -771,16 +832,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
           {modal.type === 'history' && active && (
             <VersionHistory key={active.page.id + '/' + active.version} pageId={active.page.id} version={active.version}
               unsaved={active.dirty || active.saving} busy={busy} onSettings={() => manage('retention')}
-              onRestore={(version, key) => actionable(async () => {
-                const id = active.page.id
-                await api('pages/' + id + '/history/' + version + '/restore', 'POST', {
-                  baseVersion: active.version, key,
-                })
-                writers.current.delete(id)
-                active.stop()
-                close()
-                await open(id)
-              })}
+              onRestore={(version, key) => actionable(() => restoreVersion(active, version, key))}
             />
           )}
           {modal.type === 'compare' && active?.conflict && (
@@ -822,7 +874,9 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
                   </span>
                   <button
                     disabled={busy || active.dirty || active.saving}
-                    onClick={() => actionable(() => open(active.page.id, undefined, 'replace', d.session))}
+                    onClick={() => actionable(async () => {
+                      await open(active.page.id, undefined, 'replace', { selectedDraft: d.session })
+                    })}
                   >
                     在原页继续编辑
                   </button>
