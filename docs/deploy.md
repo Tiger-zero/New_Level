@@ -6,7 +6,7 @@
 
 ### 单文件启动
 
-将 [NAS 在线配置](https://raw.githubusercontent.com/Tiger-zero/New_Level/main/nas/docker-compose.yml) 保存为专用空目录中的 `docker-compose.yml`。此文件使用公开的 `tiger2896/new_level:0.0.1` 和 `postgres:15-bookworm`，Compose 会自动拉取本机缺少的镜像。离线安装请使用下节的配套文件。使用 NAS 容器管理器时，导入该文件并启动项目即可。命令行在该文件所在目录执行以下命令。
+将 [NAS 在线配置](https://raw.githubusercontent.com/Tiger-zero/New_Level/main/nas/docker-compose.yml) 保存为专用空目录中的 `docker-compose.yml`。此文件使用公开的 `tiger2896/new_level:latest` 和 `postgres:15-bookworm`，每次执行 `docker compose up -d` 都会向 Docker Hub 检查最新的应用镜像，数据库继续使用 PostgreSQL 15。离线安装请使用下节的配套文件。使用 NAS 容器管理器时，导入该文件并启动项目即可。命令行在该文件所在目录执行以下命令。
 
 ```sh
 docker compose up -d
@@ -176,7 +176,7 @@ docker compose -p longdoc-restore up -d --wait
 
 ### 日常更新
 
-在线镜像使用目标发布附带的文件或修改其中的 `app.image`，核对原有映射后执行 `docker compose pull app`。离线安装请先导入配套镜像，并跳过拉取。随后执行以下命令。
+NAS 在线配置使用 `latest`。已有固定版本的用户请在原文件的 `app` 服务中将 `image` 改为 `tiger2896/new_level:latest`，并在同级添加 `pull_policy: always`。保留原项目名、端口和卷映射。之后在原目录执行以下命令即可更新。运行中的容器不会在新版本发布时自行切换。临时无法访问 Docker Hub 时，可用 `docker compose up -d --pull never` 启动已有本地镜像。离线安装仍使用离线配置，更新前需先导入配套镜像。
 
 ```sh
 docker compose up -d --wait

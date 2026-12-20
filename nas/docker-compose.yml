@@ -2,7 +2,8 @@
 # 访问 http://NAS地址:8923。升级时请保留原项目名及四个卷的映射。
 services:
   app:
-    image: tiger2896/new_level:0.0.1
+    image: tiger2896/new_level:latest
+    pull_policy: always
     restart: unless-stopped
     init: true
     depends_on:

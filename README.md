@@ -15,7 +15,7 @@ docker compose up -d
 docker compose logs app
 ```
 
-[在线配置](nas/docker-compose.yml) 会从 Docker Hub 自动拉取公开镜像 [tiger2896/new_level:0.0.1](https://hub.docker.com/r/tiger2896/new_level) 和 PostgreSQL 15，无需登录、导入镜像或下载源码。使用 NAS 容器管理器时，直接导入该 YAML 文件即可。
+[在线配置](nas/docker-compose.yml) 会从 Docker Hub 自动拉取公开镜像 [tiger2896/new_level:latest](https://hub.docker.com/r/tiger2896/new_level) 和 PostgreSQL 15，无需登录、导入镜像或下载源码。使用 NAS 容器管理器时，直接导入该 YAML 文件即可。
 
 等日志出现“简册首次初始化码”后，在浏览器访问 `http://NAS的局域网IP:8923`，本机可打开 [http://localhost:8923](http://localhost:8923)。输入最新的初始化码、账号和至少 12 个字符的密码即可创建管理员并登录。请在可信网络中使用，跨公网访问应先[配置 HTTPS](docs/deploy.md#网络与存储)。
 
@@ -50,7 +50,7 @@ docker compose logs app
 
 首个版本标签为 `0.00`，后续依次为 `0.0.1`、`0.0.2` 等。Git 标签 `v0.00`、`v0.0.1` 等指向对应源码。新提交发布成功时，固定版本、`sha-<完整提交 SHA>` 和 `latest` 指向同一个 amd64/arm64 镜像清单。中断后可在该次运行中选择 **Re-run failed jobs**，工作流会核对已有镜像摘要并补齐标签。较旧提交重跑时保留新版 `latest`。版本与重试规则可用 `python3 tests/test_publish_image.py` 验证。
 
-发布工作流为本次提交生成 `jiance-compose` 下载包。在线部署可换用更新后的文件，或直接修改 `app.image` 为目标镜像和标签。换版前请核对镜像和持久卷并完成[备份与升级](docs/deploy.md#5-升级与排查)。
+NAS 在线配置跟随 `latest`。完成[备份](docs/deploy.md#5-升级与排查)后，在原项目目录执行 `docker compose up -d` 即可检查并拉取最新应用镜像。需要固定到某次提交时，可使用对应发布工作流生成的 `jiance-compose` 下载包。
 
 ## 编辑与数据
 
