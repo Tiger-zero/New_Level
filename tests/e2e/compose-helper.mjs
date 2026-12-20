@@ -12,27 +12,22 @@ delete env.COMPOSE_PROFILES
 
 // Keep test changes confined to a temporary copy of the deployment file.
 export async function writeTestCompose(dir, { build = false, bind = false } = {}) {
-  const source = join(root, build ? 'compose.yaml' : 'deploy/docker-compose.yml')
+  const source = join(root, build ? 'compose.yaml' : bind ? 'nas/local/docker-compose.yml' : 'deploy/docker-compose.yml')
   let yaml = await readFile(source, 'utf8')
   function replace(pattern, value) {
     assert.match(yaml, pattern, 'Compose 配置已变化，请检查测试副本 ' + pattern)
     yaml = yaml.replace(pattern, () => value)
   }
-  replace(/^      - "8923:8080"$/m, '      - "127.0.0.1:0:8080"')
+  replace(/"8923:8080"/, '"127.0.0.1:0:8080"')
   if (build) {
     // Both build contexts must refer back to the checkout.
     replace(/^    build: \.$/m, '    build: ' + JSON.stringify(root))
     replace(/^    build: \.\/deploy\/postgres$/m, '    build: ' + JSON.stringify(join(root, 'deploy/postgres')))
-  } else if (env.JIANCE_IMAGE) {
-    replace(/^    image: "?localhost\/jiance:local"?$/m, '    image: ' + JSON.stringify(env.JIANCE_IMAGE))
-  }
-  if (!build && env.JIANCE_POSTGRES_IMAGE) {
-    replace(/^    image: "?localhost\/jiance:postgres-17\.6"?$/m, '    image: ' + JSON.stringify(env.JIANCE_POSTGRES_IMAGE))
-  }
-  if (bind) {
-    replace(/^      - assets:\/data\/assets$/m, '      - ./data/assets:/data/assets')
-    replace(/^      - backups:\/backups$/m, '      - ./backups:/backups')
-    replace(/^      - pgdata:\/var\/lib\/postgresql\/data$/m, '      - ./data/pgdata:/var/lib/postgresql/data')
+  } else {
+    const app = env.JIANCE_IMAGE || 'localhost/jiance:local'
+    const postgres = env.JIANCE_POSTGRES_IMAGE || 'localhost/jiance:postgres-17.6'
+    replace(bind ? /tiger2896\/new_level:latest/g : /localhost\/jiance:local/, app)
+    replace(bind ? /tiger2896\/new_level:postgres-17\.6/ : /localhost\/jiance:postgres-17\.6/, postgres)
   }
   await mkdir(dir, { recursive: true })
   await writeFile(join(dir, 'docker-compose.yml'), yaml, { flag: 'wx' })

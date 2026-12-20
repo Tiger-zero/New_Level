@@ -8,13 +8,15 @@
 
 ### 单文件启动
 
-将 [NAS 在线配置](https://raw.githubusercontent.com/Tiger-zero/New_Level/main/nas/docker-compose.yml) 保存为专用空目录中的 `docker-compose.yml`。此文件使用公开的 `tiger2896/new_level:latest` 和 `tiger2896/new_level:postgres-17.6`，每次执行 `docker compose up -d` 都会向 Docker Hub 检查最新的应用镜像，数据库固定为 PostgreSQL 17.6。离线安装请使用下节的配套文件。使用 NAS 容器管理器时，导入该文件并启动项目即可。命令行在该文件所在目录执行以下命令。
+新安装推荐[本地目录版](../nas/local/docker-compose.yml)。把这一个文件保存为 `/volume1/docker/jiance/docker-compose.yml`，也可以选择其他私有空目录。在该目录启动项目，或将 NAS 容器管理器的项目路径设为该目录。无需手工创建子目录或填写连接密钥。
+
+已有[命名卷版](../nas/docker-compose.yml)项目请继续使用原文件。两种配置都从 Docker Hub 拉取 `tiger2896/new_level:latest` 和 `tiger2896/new_level:postgres-17.6`。每次启动都会检查最新应用镜像。
 
 ```sh
 docker compose up -d
 ```
 
-首次启动后，按[首个管理员](#首个管理员)的说明查看初始化码并在网页建号。可用 `docker compose ps` 检查启动进度，两个服务均显示 healthy 后即可访问。默认项目名取自目录名，后续请在原目录执行命令。不要随意改名或移动目录，否则 Compose 可能创建另一组空卷。
+通过 `docker compose ps -a` 查看状态。目录版的 `prepare` 显示 `Exited (0)` 表示准备成功。等 `postgres` 和 `app` 都显示 `healthy` 后，按[首个管理员](#首个管理员)的说明在网页建号。
 
 ### 离线制作与导入
 
@@ -32,30 +34,22 @@ docker image save localhost/jiance:local localhost/jiance:postgres-17.6 | gzip >
 
 ### NAS 目录与权限
 
-数据库镜像以官方 `postgres:17.6-bookworm` 为基础，将凭据生成和初始化 SQL 内置到镜像。应用镜像内的 `pg_dump` 和 `pg_restore` 取自同一版本。健康检查由两个镜像各自提供，NAS 不需要挂载任何脚本。
+目录版的相对路径以主 Compose 文件所在目录为准。**选择存放 YAML 的目录即可确定所有数据的位置。** 请使用 NAS 本地磁盘，限制整个项目目录的访问权限，避免公开共享或同步密钥。
 
-默认命名卷无需手工创建目录。首启会生成两组随机数据库凭据，应用使用普通的 longdoc 账号，无法读取数据库超级用户的密码。应用与数据库重建时必须保留同一组卷。
-
-首次初始化时，镜像在 `db-auth` 记录安装标识。业务账号和库所有权设置提交后，镜像才会将匹配的完成标识写入 `pgdata`。每次健康检查都使用应用账号通过 TCP 连接业务库并查询库所有权。已有的无标识 PostgreSQL 17.6 卷仍可使用，必须通过同一项连接检查。
-
-出现“初始化中断”、卷不匹配或数据库持续不健康时，先检查 `docker compose logs --tail=100 postgres` 并核对原卷。不要手工写入完成标识或删除凭据。首次安装可换一个独立项目名用空卷重试，已有数据应保留原卷并先查明原因。
-
-| 命名卷 | 容器内用途 | 可选的 NAS 目录映射示例 |
+| 目录版自动创建的路径 | 命名卷版对应卷 | 内容 |
 | --- | --- | --- |
-| `pgdata` | PostgreSQL 数据 | `./data/pgdata:/var/lib/postgresql/data` |
-| `assets` | 文档附件 | `./data/assets:/data/assets` |
-| `backups` | 整站备份 | `./backups:/backups` |
-| `db-auth` | 数据库凭据 | 保留该命名卷和应用只读挂载 |
+| `./data/pgdata` | `pgdata` | PostgreSQL 17.6 数据库 |
+| `./data/assets` | `assets` | 文档附件 |
+| `./data/backups` | `backups` | 整站备份 |
+| `./data/db-auth` | `db-auth` | 自动生成的数据库凭据和初始化标识 |
 
-仅在需要宿主机文件夹时，将对应服务 `volumes` 下的挂载行替换为上表示例。相对路径以主 Compose 文件所在目录为准，也可直接使用专用绝对路径。**只给全新部署使用空目录，修改路径不会自动搬迁任何数据。** PostgreSQL 使用本地磁盘，交给数据库入口程序管理权限，避免共享网络文件系统。
+若要把备份放到另一块硬盘，只需在**第一次启动前**把 `&backups ./data/backups:/backups` 中的 `./data/backups` 改成专用空目录的绝对路径，例如 `/volume2/jiance-backups`。保留 `&backups` 和右侧的容器路径，准备程序会复用同一映射。若 NAS 管理器不支持相对路径，将文件里的所有 `./data/` 统一替换成同一个专用绝对路径，例如 `/volume1/docker/jiance/data/`。
 
-如果绑定附件或备份目录，在第一次启动前执行以下命令，或通过 NAS 管理器给容器内 UID/GID 1000:1000 授予这两个目录的读写权限。
+启动时，`prepare` 不连接网络，只挂载附件和备份目录。它为这两个空目录设置容器内 UID/GID 1000:1000 和 0700 权限，再用应用账号检查读写权限。非空目录只检查，不递归修改权限。若准备失败，请核对挂载目录、NAS 的 ACL 以及 rootless Docker 的 UID 映射。非 root 应用只读挂载凭据，使用普通数据库账号，无法读取数据库超级用户密码。
 
-```sh
-docker compose run --rm --no-deps -T --user 0:0 app node deploy/prepare-data.mjs
-```
+PostgreSQL 镜像在首次安装时生成两份随机密钥，并在 `db-auth` 和 `pgdata` 写入配对标识。健康检查实际连接业务库并核对所有权。出现“初始化中断”、标识不匹配或数据库持续不健康时，先检查 `docker compose logs --tail=100 postgres` 和原存储路径。不要手写标识、删除密钥或单独替换这两个目录。
 
-准备程序只修改空的附件和备份目录，设为 0700，然后切换到应用账号检查读写权限。已有数据只检查，绝不递归改权限。rootless Docker 需注意 UID/GID 映射。
+**切换模板或改路径不会自动搬迁数据。** 日常更新请使用原项目名、原文件和原存储路径。若要从命名卷切换到目录版，先完成[整站备份](#3-创建第一次整站备份)，再按第 4 节恢复到独立空目录。核对成功前保留原站及其数据。
 
 ### 首个管理员
 
@@ -152,9 +146,9 @@ docker compose cp app:/backups/实际备份目录名 ./backup-export/
 
 切回原站点地址后，如果浏览器提示核对草稿，请点“查看两个版本”。左侧保留本机草稿，右侧是恢复站的正文。可编辑右侧后选择“采用合并稿并保存”，或将草稿另存为新页。即使两个站点的页号和版本号相同，也不会自动提交旧草稿。升级前未记录实例标识的草稿同样需要核对。
 
-在目标主机的独立空目录准备与来源匹配的应用镜像、PostgreSQL 主版本和默认单文件配置，放入含完整备份的 `backup-export` 目录。**检查目标项目名从未使用，保留默认命名卷，不要挂载原数据目录。** 若原项目仍在同一主机运行，先将目标文件的映射从 `8923:8080` 改为 `127.0.0.1:18923:8080`，避免端口冲突。
+在目标主机的独立空目录准备与来源匹配的应用镜像、PostgreSQL 主版本和默认单文件配置，放入含完整备份的 `backup-export` 目录。**检查目标项目名从未使用。目录版须使用全新空目录和默认相对路径，命名卷版须使用全新卷。仅更改项目名不会隔离本地绑定目录，切勿沿用指向原站的绝对路径。** 若原项目仍在同一主机运行，先将目标文件的映射从 `8923:8080` 改为 `127.0.0.1:18923:8080`，避免端口冲突。
 
-先只启动数据库。不要提前启动应用，否则自动迁移会导致目标库非空。以下示例使用独立项目 `longdoc-restore`。请把“实际备份目录名”换成第 3 节导出的完整目录名。
+先启动数据库，目录版会自动先准备附件和备份目录。不要提前启动应用，否则自动迁移会导致目标库非空。以下示例使用独立项目 `longdoc-restore`。请把“实际备份目录名”换成第 3 节导出的完整目录名。
 
 ```sh
 docker compose -p longdoc-restore up -d --wait postgres
@@ -177,7 +171,7 @@ docker compose -p longdoc-restore up -d --wait
 
 ### PostgreSQL 17.6 项目的日常更新
 
-先等待浏览器草稿同步，按第 3 节完成整站备份并导出。保留原项目名和四个卷的映射。在原目录运行以下命令。在线配置的应用服务使用 `latest` 和 `pull_policy: always`，每次启动都检查应用更新，运行中的容器不会自行切换版本。离线安装需先导入配套镜像。
+先等待浏览器草稿同步，按第 3 节完成整站备份并导出。保留原项目名和四个本地目录或命名卷的映射。在原目录运行以下命令。在线配置的应用服务使用 `latest` 和 `pull_policy: always`，每次启动都检查应用更新，运行中的容器不会自行切换版本。离线安装需先导入配套镜像。
 
 ```sh
 docker compose up -d --wait
@@ -187,7 +181,7 @@ curl -fsS http://127.0.0.1:8923/api/health
 
 数据库使用独立的 `postgres-17.6` 标签。若要在保持 17.6 版本的前提下更新数据库镜像中的启动脚本，先运行 `docker compose pull postgres`。临时无法访问 Docker Hub 时，可用 `docker compose up -d --pull never` 启动已有本地镜像。需要固定应用和数据库镜像时，使用对应发布工作流生成的 `jiance-compose` 文件包。
 
-若日志提示主版本不兼容，停止该项目并确认挂载路径。若提示缺少数据库凭据，请核对原 `db-auth` 卷。不要修改 `PG_VERSION` 或手动重置凭据。已有工作区意外出现创建管理员页面时，请先检查是否连接了空库。
+若日志提示主版本不兼容，停止该项目并确认挂载路径。若提示缺少数据库凭据，请核对原 `db-auth` 目录或卷。不要修改 `PG_VERSION` 或手动重置凭据。已有工作区意外出现创建管理员页面时，请先检查是否连接了空库。
 
 源码部署在检出新版本后执行 `docker compose up -d --build --wait`。应用启动时按顺序应用尚未登记的数据库迁移。用原账号登录，复查已有页面、历史版本和图片。若需回退，用旧镜像与升级前的备份恢复到新项目，核对后切换反代。
 

@@ -1,34 +1,23 @@
-# 简册 · 执行 docker compose up -d，首次初始化码见 app 日志。
-# 访问 http://NAS地址:8923。首次安装 PostgreSQL 17.6 请使用新项目和空卷。
+# Docker 命名卷版。已有项目请保留原项目名和卷，首次初始化码见 app 日志。
+# 执行 docker compose up -d 后访问 http://NAS地址:8923。
 services:
   app:
     image: tiger2896/new_level:latest
+    ports: ["8923:8080"]
+    volumes: ["db-auth:/run/doc-auth:ro", "assets:/data/assets", "backups:/backups"]
+    depends_on: {postgres: {condition: service_healthy}}
+    init: true
     pull_policy: always
     restart: unless-stopped
-    init: true
-    depends_on:
-      postgres:
-        condition: service_healthy
-    ports:
-      - "8923:8080"
-    volumes:
-      - db-auth:/run/doc-auth:ro
-      - assets:/data/assets
-      - backups:/backups
     networks: [web, storage]
+
   postgres:
     image: tiger2896/new_level:postgres-17.6
+    volumes: ["pgdata:/var/lib/postgresql/data", "db-auth:/run/doc-auth"]
     restart: unless-stopped
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-      - db-auth:/run/doc-auth
     networks: [storage]
+
 networks:
   web: {}
-  storage:
-    internal: true
-volumes:
-  pgdata: {}
-  db-auth: {}
-  assets: {}
-  backups: {}
+  storage: {internal: true}
+volumes: {pgdata: {}, db-auth: {}, assets: {}, backups: {}}

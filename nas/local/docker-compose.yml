@@ -1,0 +1,36 @@
+# 新安装：放在 NAS 私有空目录，执行 docker compose up -d。数据和自动生成的密钥保存在 ./data/。
+# 访问 http://NAS地址:8923，首次初始化码见 app 日志。已有命名卷的项目请沿用原文件。
+services:
+  app:
+    image: tiger2896/new_level:latest
+    ports: ["8923:8080"]
+    volumes:
+      - &assets ./data/assets:/data/assets
+      - &backups ./data/backups:/backups
+      - ./data/db-auth:/run/doc-auth:ro
+    depends_on: {postgres: {condition: service_healthy}}
+    init: true
+    restart: unless-stopped
+    pull_policy: always
+    networks: [web, storage]
+
+  postgres:
+    image: tiger2896/new_level:postgres-17.6
+    volumes:
+      - ./data/pgdata:/var/lib/postgresql/data
+      - ./data/db-auth:/run/doc-auth
+    depends_on: {prepare: {condition: service_completed_successfully}}
+    restart: unless-stopped
+    networks: [storage]
+
+  # 只准备附件和备份目录，完成后退出。
+  prepare:
+    image: tiger2896/new_level:latest
+    user: "0:0"
+    network_mode: none
+    command: [node, deploy/prepare-data.mjs]
+    volumes: [*assets, *backups]
+
+networks:
+  web: {}
+  storage: {internal: true}

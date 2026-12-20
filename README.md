@@ -4,23 +4,21 @@
 
 ## 在 NAS 上开始使用
 
-需要 Docker Engine 和 Compose v2。新项目默认只运行简册和 PostgreSQL 17.6，只有主机的 **8923** 端口对外开放。无需创建 `.env`、指定项目名或填写数据库密码。
-
-**本版采用全新安装。** 使用过 PostgreSQL 15 的实例请另建项目，使用空卷。不要将原数据库目录挂载到 17.6。原数据不会自动导入或删除。
+需要 Docker Engine 和 Compose v2。只开放 **8923** 端口。数据库连接密钥自动生成，无需填写密码、创建 `.env` 或另配脚本。
 
 ### 单文件部署
 
-将 [docker-compose.yml](https://raw.githubusercontent.com/Tiger-zero/New_Level/main/nas/docker-compose.yml) 保存到 NAS 的专用空目录，进入该目录执行以下命令。
+**首次安装**，将[本地目录版 docker-compose.yml](nas/local/docker-compose.yml) 保存到 NAS 的私有空目录，例如 `/volume1/docker/jiance/`。进入该目录执行一条命令即可。
 
 ```sh
 docker compose up -d
 ```
 
-首次启动后，在 NAS 管理器的 **app** 容器日志中查看“简册首次初始化码”，或执行 `docker compose logs app`。打开 `http://NAS的局域网IP:8923`，输入最新的初始化码、账号和至少 12 个字符的密码即可创建管理员并登录。本机可打开 [http://localhost:8923](http://localhost:8923)。请在可信网络中使用，跨公网访问应先[配置 HTTPS](docs/deploy.md#网络与存储)。
+在 NAS 管理器的 **app** 日志中查看“简册首次初始化码”，或执行 `docker compose logs app`。打开 `http://NAS的局域网IP:8923`，输入初始化码、账号和至少 12 个字符的密码即可创建管理员。请在可信网络中使用，跨公网访问应先[配置 HTTPS](docs/deploy.md#网络与存储)。
 
-[在线配置](nas/docker-compose.yml) 会从 Docker Hub 自动拉取公开镜像 [tiger2896/new_level:latest](https://hub.docker.com/r/tiger2896/new_level) 和 [tiger2896/new_level:postgres-17.6](https://hub.docker.com/r/tiger2896/new_level/tags?name=postgres-17.6)，无需登录、导入镜像或下载源码。使用 NAS 容器管理器时，直接导入该 YAML 文件即可。
+目录版将数据库、附件、备份和密钥放在文件旁的 `data/` 下。请限制目录访问权限，不要将它设为公共共享。启动时 `prepare` 准备目录后正常退出，只有简册和 PostgreSQL 17.6 常驻。需要将备份单独存放时见[目录与权限](docs/deploy.md#nas-目录与权限)。
 
-数据库镜像基于官方 `postgres:17.6-bookworm`，内置首次启动时的凭据生成和普通账号初始化。两个镜像都内置健康检查。默认持久化到四个 Docker 命名卷。需要自定义 NAS 目录时，请在第一次启动前按[目录与权限](docs/deploy.md#nas-目录与权限)修改映射。可选的 [Redis 大纲缓存](docs/deploy.md#2-首次写作和大纲缓存)独立配置，不影响默认启动。
+**已有项目升级**，请保留原配置、项目名和存储映射。原[命名卷版](nas/docker-compose.yml)仍可直接使用，换成目录版不会自动搬迁数据。请勿将 PostgreSQL 15 数据目录挂载到 17.6。两种配置都使用 Docker Hub 的 [latest](https://hub.docker.com/r/tiger2896/new_level) 与 [postgres-17.6](https://hub.docker.com/r/tiger2896/new_level/tags?name=postgres-17.6) 镜像。
 
 其他版本可在对应的 GitHub Actions 发布记录中下载 `jiance-compose`。无网络的主机请改用[离线配置](deploy/docker-compose.yml)，并按[离线部署说明](docs/deploy.md#离线制作与导入)导入配套镜像。
 

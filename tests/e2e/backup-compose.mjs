@@ -21,7 +21,7 @@ const run = (site, ...args) => compose(site, 'run', '--rm', '--no-deps', '-T', '
 const up = (site, ...services) => compose(site, 'up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '180', ...services)
 const exec = (...args) => compose(source, 'exec', '-T', 'app', ...args)
 const verify = id => exec('node', 'server/backup.mjs', 'verify', id)
-const restore = id => run(target, '-v', join(dir, source, 'backups') + ':/backups:ro',
+const restore = id => run(target, '-v', join(dir, source, 'data/backups') + ':/backups:ro',
   'app', 'node', 'server/backup.mjs', 'restore', id)
 
 async function api(page, route, method = 'GET', data) {
@@ -52,11 +52,10 @@ async function login(site) {
 }
 
 try {
-  for (const site of [source, target]) {
-    await writeTestCompose(join(dir, site), { bind: true })
-    run(site, '--user', '0:0', 'app', 'node', 'deploy/prepare-data.mjs')
-  }
+  for (const site of [source, target]) await writeTestCompose(join(dir, site), { bind: true })
   up(source)
+  assert.equal(exec('id', '-u'), '1000')
+  exec('sh', '-ec', 'test -r /run/doc-auth/db-password && test ! -r /run/doc-auth/admin-password')
   browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',
     args: ['--no-sandbox', '--disable-dev-shm-usage'],
@@ -146,7 +145,7 @@ try {
   assert.equal(item.assets, 1)
   assert(item.bytes > image.length)
   assert(first.last.ok && first.last.id === manual)
-  for (const name of ['data/pgdata', 'data/assets', 'backups']) assert((await stat(join(dir, source, name))).isDirectory())
+  for (const name of ['pgdata', 'db-auth', 'assets', 'backups']) assert((await stat(join(dir, source, 'data', name))).isDirectory())
   assert.deepEqual(await click('校验备份 ' + manual, 'POST', '/api/backups/' + manual + '/verify'),
     { id: manual, assets: 1, bytes: item.bytes })
   await page.getByRole('status').filter({ hasText: '校验通过' }).waitFor()
@@ -156,7 +155,7 @@ try {
   await page.locator('code').filter({ hasText: 'server/backup.mjs restore ' + manual }).waitFor()
   await screenshot(page, '05-restore')
   await button('返回备份列表').click()
-  console.log('PASS 本地目录绑定、单文件启动、手动备份、列表、网页和 CLI 校验')
+  console.log('PASS NAS 单文件自动准备四个本地目录、非特权账号运行、手动备份、列表、网页和 CLI 校验')
 
   // Change a byte without changing size. Corrupt only this drill's backup copy.
   const copy = '/backups/' + manual + '/assets/' + blob

@@ -6,15 +6,15 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from scripts.check_compose import CACHE, NAS, OFFLINE, SOURCE, check
+from scripts.check_compose import CACHE, LOCAL, NAS, OFFLINE, SOURCE, check
 
 
 class ComposeTest(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        for name in (SOURCE, OFFLINE, NAS, CACHE):
+        for name in (SOURCE, OFFLINE, NAS, LOCAL, CACHE):
             file = self.root / name
-            file.parent.mkdir(exist_ok=True)
+            file.parent.mkdir(parents=True, exist_ok=True)
             file.write_bytes((ROOT / name).read_bytes())
 
     def reject(self, name, old, new, message):
@@ -49,3 +49,25 @@ class ComposeTest(unittest.TestCase):
 
     def test_offline_drift(self):
         self.reject(OFFLINE, 'init: true', 'init: false', 'differs from compose.yaml')
+
+    def test_local_database_path(self):
+        self.reject(LOCAL, './data/pgdata:', './data/assets:', 'postgres mounts')
+
+    def test_local_credential_path(self):
+        self.reject(LOCAL, './data/db-auth:/run/doc-auth:ro', './data/other:/run/doc-auth:ro', 'app mounts')
+
+    def test_local_writable_credentials(self):
+        self.reject(LOCAL, '/run/doc-auth:ro', '/run/doc-auth:rw', 'app mounts')
+
+    def test_prepare_cannot_read_credentials(self):
+        self.reject(LOCAL, '[*assets, *backups]', '[*assets, *backups, "./data/db-auth:/run/doc-auth:ro"]',
+                    'prepare mounts')
+
+    def test_prepare_network_isolation(self):
+        self.reject(LOCAL, 'network_mode: none', 'network_mode: host', 'invalid prepare service')
+
+    def test_prepare_command(self):
+        self.reject(LOCAL, 'deploy/prepare-data.mjs', 'server/main.mjs', 'invalid prepare service')
+
+    def test_preparation_must_succeed(self):
+        self.reject(LOCAL, 'service_completed_successfully', 'service_started', 'wait for successful preparation')

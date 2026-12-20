@@ -7,6 +7,7 @@ test-results
 playwright-report
 *.log
 data
+nas/local/data
 backups
 backup-export
 .env.*
