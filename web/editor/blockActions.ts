@@ -49,16 +49,23 @@ export function canConvert(node?: Node | null) {
   return node?.type.name === 'paragraph' || node?.type.name === 'heading'
 }
 
-export function convertBlock(state: EditorState, at: number, key: string) {
+export function convertBlock(state: EditorState, at: number, key: string, typed?: {start:number, end:number}) {
   const source = state.doc.nodeAt(at)
   if (!source || !canConvert(source) || state.doc.resolve(at).depth ||
       !conversions.some(([type]) => type === key)) return
   const schema = state.schema
   // Carry the paragraph's anchor and all inline marks into the new block.
   const attrs = {id: source.attrs.id}
-  const paragraph = schema.node('paragraph',attrs,source.content)
+  let content = source.content
+  if (typed) {
+    const start = typed.start - at - 1, end = typed.end - at - 1
+    if (start < 0 || start >= end || end > content.size) return
+    const gap = start > 0 && source.textBetween(start-1,start) === ' ' ? 1 : 0
+    content = content.cut(0,start-gap).append(content.cut(end))
+  }
+  const paragraph = schema.node('paragraph',attrs,content)
   let result: Node
-  if (key.startsWith('h')) result = schema.node('heading',{...attrs,level:Number(key[1])},source.content)
+  if (key.startsWith('h')) result = schema.node('heading',{...attrs,level:Number(key[1])},content)
   else if (key === 'paragraph') result = paragraph
   else if (key === 'blockquote') result = schema.node(key,{id:uuid()},paragraph)
   else result = schema.node(key,{id:uuid()},schema.node(key === 'taskList' ? 'taskItem' : 'listItem',{id:uuid()},paragraph))

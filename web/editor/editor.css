@@ -554,3 +554,6 @@
 .ws-dialog .block-picker button { flex: 1; display: block }
 .ws-dialog .block-picker small { display: block; margin-top: 3px; color: var(--ws-muted) }
 .ws-dialog .block-picker + small { color: var(--ws-muted) }
+#page-action-list { margin-top: 12px }
+#page-action-list small { display:block; font-size:12px; color:var(--ws-muted) }
+.editor-notice .editor-open-child { color:var(--ws-active); text-decoration:underline; text-underline-offset:3px }

@@ -28,7 +28,20 @@ export const blockCommands = [
   ['time','当前时间','clock','sj','shijian'],
   ['week','当前星期几','today','xq','xingqi 周几'],
   ['now','当前日期和时间','clock','xz','xianzai 现在'],
+  ['page','新建子页面','page','page','ym yemian 页面 子页'],
   ['rule','分割线','rule','fgx','divider horizontal rule fengexian'],
+]
+
+// Conversion targets only affect an existing text block. Keep ordinary slash
+// commands (including the order of headings) unchanged.
+const convertAliases = [
+  ['taskList','待办列表','task','zhdb'],
+  ['paragraph','正文','T','zhwb'],
+  ['bulletList','无序列表','list','zhlb'],
+  ['orderedList','有序列表','ordered','zhszlb'],
+  ['blockquote','引用','quote','zhyswz'],
+  ...['zhzbt','zhdbt','zhzhbt','zhxbt','zhh5','zhh6'].map((alias,i) =>
+    ['h'+(i+1),'标题 H'+(i+1),'H'+(i+1),alias]),
 ]
 
 // The first number is the column count. Reject overlarge requests instead
@@ -56,11 +69,13 @@ export function typedCommand(pos: ResolvedPos): MenuQuery | undefined {
   const parent = pos.parent
   if (!parent.isTextblock || parent.type.spec.code || pos.marks().some(m => m.type.name === 'code')) return
   const text = parent.textBetween(Math.max(0,pos.parentOffset-66),pos.parentOffset,'','\n')
-  if (parent.type.name === 'paragraph') {
+  if (parent.type.name === 'paragraph' || parent.type.name === 'heading') {
     // Chinese enumeration commas in a sentence and slashes inside a URL stay literal.
     const start = pos.parentOffset <= 33 && /^[/、]/.test(text) ? 0 : text.search(/(?<=\s)\/[^/、\s]{0,32}$/)
     if (start >= 0 && /^[/、][^/、\s]{0,32}$/.test(text.slice(start))) {
-      return {kind: 'slash', start: pos.pos - text.length + start, query: text.slice(start+1)}
+      const query = text.slice(start+1)
+      if (parent.type.name === 'paragraph' || /^zh/i.test(query))
+        return {kind: 'slash', start: pos.pos - text.length + start, query}
     }
   }
   if (pos.marks().some(m => m.type.name === 'link')) return
@@ -86,10 +101,16 @@ export function menuOptions(menu: MenuQuery, pages: Map<string,Page>,
   }
   const q = menu.query.trim().toLowerCase()
   if (menu.kind !== 'reference') {
+    if (menu.kind === 'slash' && q.startsWith('zh')) {
+      const filter = q === 'zhw' ? '' : q.slice(2)
+      return convertAliases.filter(([key,label, ,alias]) =>
+        alias.slice(2).startsWith(filter) || key.toLowerCase().startsWith(filter) || label.toLowerCase().includes(filter))
+        .map(([key,label,sign,alias]) => ({key:'convert:'+key, label:'转为'+label, sign, hint:'/'+alias}))
+    }
     const size = tableSize(q)
     if (size) return [{key: 'table', label: `表格 · ${size.cols} 列 ${size.rows} 行`, sign: 'table', hint: '/' + q}]
-    const rank = ([key, , , alias]: string[]) =>
-      key === q || alias === q ? 0 : key.startsWith(q) || alias.startsWith(q) ? 1 : 2
+    const rank = ([key, , , alias, terms]: string[]) =>
+      key === q || alias === q || terms.split(' ').includes(q) ? 0 : key.startsWith(q) || alias.startsWith(q) ? 1 : 2
     return blockCommands.filter(c => c.join(' ').toLowerCase().includes(q))
       .sort((a,b) => rank(a) - rank(b))
       .map(([key,label,sign,alias]) => ({key, label, sign, hint: '/' + alias}))

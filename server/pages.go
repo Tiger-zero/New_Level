@@ -15,6 +15,8 @@ import (
 )
 
 func (a *App) registerPages(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/capture", a.handle(a.captureTargets))
+	mux.HandleFunc("POST /api/capture", a.handle(a.capture))
 	mux.HandleFunc("GET /api/pages", a.handle(a.listPages))
 	mux.HandleFunc("POST /api/pages", a.handle(a.createPage))
 	mux.HandleFunc("POST /api/pages/today", a.handle(a.todayPage))
@@ -139,6 +141,7 @@ func nextPosition(ctx context.Context, tx pgx.Tx, owner string, parent *string) 
 
 func (a *App) createPage(w http.ResponseWriter, r *http.Request) error {
 	var body struct {
+		Key      string          `json:"key"`
 		Title    string          `json:"title"`
 		ParentID *string         `json:"parentId"`
 		Doc      json.RawMessage `json:"doc"`
@@ -153,7 +156,7 @@ func (a *App) createPage(w http.ResponseWriter, r *http.Request) error {
 	if body.Doc == nil {
 		body.Doc = json.RawMessage(defaultDoc)
 	}
-	return a.createPageFromDoc(w, r, pageMeta{Title: name, ParentID: body.ParentID}, nil, body.Doc)
+	return a.createPageFromDoc(w, r, pageMeta{Title: name, ParentID: body.ParentID}, nil, body.Doc, body.Key)
 }
 
 func (a *App) todayPage(w http.ResponseWriter, r *http.Request) error {
@@ -168,10 +171,18 @@ func (a *App) todayPage(w http.ResponseWriter, r *http.Request) error {
 	if err != nil || day.Year() == 0 {
 		return fail(400, "请提供 YYYY-MM-DD 格式的有效日期")
 	}
-	return a.createPageFromDoc(w, r, pageMeta{Title: body.Date}, &day, body.Doc)
+	return a.createPageFromDoc(w, r, pageMeta{Title: body.Date}, &day, body.Doc, "")
 }
 
-func (a *App) createPageFromDoc(w http.ResponseWriter, r *http.Request, page pageMeta, day *time.Time, raw json.RawMessage) error {
+func (a *App) createPageFromDoc(w http.ResponseWriter, r *http.Request, page pageMeta, day *time.Time, raw json.RawMessage, key string) error {
+	if key != "" && !validUUID(key) {
+		return fail(400, "创建请求键无效")
+	}
+	var fingerprint string
+	if key != "" {
+		payload, _ := json.Marshal([]any{page.Title, page.ParentID, raw})
+		fingerprint = sessionDigest("create:" + string(payload))
+	}
 	doc, err := inspectDocument(raw, true)
 	if err != nil {
 		return err
@@ -182,6 +193,17 @@ func (a *App) createPageFromDoc(w http.ResponseWriter, r *http.Request, page pag
 	err = a.write(ctx, func(tx pgx.Tx) error {
 		if err := lockTree(ctx, tx, owner); err != nil {
 			return err
+		}
+		if key != "" {
+			id, err := previousAction(ctx, tx, owner, key, fingerprint)
+			if err != nil {
+				return err
+			}
+			if id != "" {
+				page.ID = id
+				status = http.StatusOK
+				return pageError(tx.QueryRow(ctx, "SELECT head_version,"+instanceField+" FROM pages WHERE id=$1 AND owner_id=$2 AND deleted_at IS NULL", id, owner).Scan(&page.Version, &instance))
+			}
 		}
 		// Look up the date under the same owner lock used by deletes and restores.
 		if day != nil {
@@ -216,7 +238,13 @@ func (a *App) createPageFromDoc(w http.ResponseWriter, r *http.Request, page pag
 		if err != nil {
 			return err
 		}
-		return insertVersion(ctx, tx, owner, page.ID, page.Version, doc, versionRequest{})
+		if err := insertVersion(ctx, tx, owner, page.ID, page.Version, doc, versionRequest{}); err != nil {
+			return err
+		}
+		if key != "" {
+			return recordAction(ctx, tx, owner, key, fingerprint, page.ID)
+		}
+		return nil
 	})
 	if err != nil {
 		return err

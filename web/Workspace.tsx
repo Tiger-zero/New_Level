@@ -10,6 +10,7 @@ import {
   type FormEvent,
 } from 'react'
 import { ThemePicker } from './Theme'
+import QuickNote from './QuickNote'
 import BackupNotice from './BackupNotice'
 import { Tool } from './Controls'
 import CommandHelp from './CommandHelp'
@@ -479,8 +480,8 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     addEventListener('pointerdown', handler)
     return () => removeEventListener('pointerdown', handler)
   }, [menu])
-  async function createPage(title: string, doc?: Doc, parentId?: string) {
-    const page = await api<{ id: string }>('pages', 'POST', { title, parentId: parentId || null, ...(doc ? { doc } : {}) })
+  async function createPage(title: string, doc?: Doc, parentId?: string, key?: string) {
+    const page = await api<{ id: string }>('pages', 'POST', { title, key, parentId: parentId || null, ...(doc ? { doc } : {}) })
     await pagesList()
     return page.id
   }
@@ -874,6 +875,8 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
               title={current.title}
               pages={livePages}
               onHelp={showHelp}
+              createChild={(name,doc,key)=>createPage(name,doc,active.page.id,key)}
+              openTool={tool=>manage(tool)}
               subpages={subpages}
               onOpenPage={open}
               content={active.initial}
@@ -913,6 +916,14 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
           <p className="ws-loading">正在读取页面…</p>
         )}
       </div>
+      {mobileRead && <QuickNote user={user.id} blocked={id=>{
+        const w=writers.current.get(id)
+        return !!(w?.dirty || w?.saving || w?.room?.dirty)
+      }} refresh={async id=>{
+        await pagesList()
+        if(activeRef.current?.page.id===id && !activeRef.current.dirty && !activeRef.current.saving)
+          await open(id,undefined,'replace',{refresh:true,canSwitch:()=>!activeRef.current?.dirty})
+      }}/>}
       {presentation && <Presentation {...presentation} close={()=>setPresentation(undefined)} />}
       {reference && <ReferencePane key={reference.seq} target={reference} userId={user.id}
         mobile={mobileRead} close={closeReference} onOpen={open} onReference={showReference}/>}

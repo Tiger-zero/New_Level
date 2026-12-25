@@ -6,7 +6,8 @@ import { liveExtensions, LiveBar, useLive } from './live'
 import { useBlockReferences } from './editor/useBlockReferences'
 import { inlineCommand, localStamp, menuOptions, tableSize, typedCommand, type MenuQuery } from './editor/commands'
 import { BlockPicker, type PickBlock } from './editor/BlockPicker'
-import { canConvert, splitDistinctCells } from './editor/blockActions'
+import { PageActions, type CreateChild, type PageAction } from './editor/PageActions'
+import { canConvert, commitBlock, convertBlock, splitDistinctCells } from './editor/blockActions'
 import { PageDetails, useEditProtection } from './editor/PageDetails'
 import { Icon as WorkspaceIcon } from './icons'
 import { blockEdit, type BlockEdit } from './editor/changes'
@@ -27,6 +28,7 @@ import './editor/editor.css'
 
 interface Props {
   title: string, onHelp: () => void,
+  createChild?: CreateChild, openTool?: (tool: 'search'|'graph') => void,
   userId: string, pageId: string, pages: Page[], subpages: {id:string, title:string}[], onOpenPage: (id:string, block?:string) => void,
   onReference: (id:string, block?:string) => void, onGraph: () => void,
   desktopOutline: boolean, outlineDrawerOpen: boolean, onCloseOutline: () => void,
@@ -75,6 +77,7 @@ function Editor(props: Props) {
   })
   const [folded, setFolded] = useState<Set<string>>(readFolds)
   const [active, setActive] = useState('')
+  const [pageAction,setPageAction] = useState<PageAction>()
   const [pickBlock,setPickBlock] = useState<PickBlock>()
   const [moving, setMoving] = useState<string | null>(null)
   const [gutter, setGutter] = useState<Gutter | null>(null)
@@ -278,6 +281,7 @@ function Editor(props: Props) {
     editor?.setEditable(!readOnly, false)
     if (!readOnly) return
     setGallery(false)
+    setPageAction(undefined)
     // Close desktop controls that can dispatch commands even on a non-editable view.
     setMenu(null)
     setBlockMenu(null)
@@ -517,6 +521,40 @@ function Editor(props: Props) {
       editor.view.focus()
       return
     }
+    if (key.startsWith('convert:') && m?.kind === 'slash') {
+      const {selection}=editor.state
+      const {$from,from}=selection
+      const typed=typedCommand($from)
+      if (!selection.empty || typed?.kind!=='slash' || typed.start!==m.start || typed.query!==m.query) {
+        setNotice('正文已更新，请重新选择转换方式。')
+        return
+      }
+      const tr=$from.depth===1 && convertBlock(editor.state,$from.before(),key.slice(8),{start:m.start,end:from})
+      if (!tr) setNotice('请在列表、表格或引用以外的正文和标题中转换。')
+      else commitBlock(editor.view,tr)
+      editor.view.focus()
+      return
+    }
+    if (key==='page' && props.createChild) {
+      const {selection,doc}=editor.state
+      const {$from}=selection
+      if (m?.kind==='plus' && m.anchor) {
+        const at=blockOffset(doc,m.anchor)
+        if (at===null) return
+        const end=at+doc.nodeAt(at)!.nodeSize
+        setPageAction({kind:'child',doc,from:end,to:end,afterBlock:true})
+        return
+      }
+      const from=m?.kind==='slash'?m.start:selection.from
+      if (!selection.empty || $from.depth!==1 || $from.parent.type.name!=='paragraph' ||
+          from!==$from.start() || selection.from!==$from.end()) {
+        setNotice('请在单独的空段落中新建子页。')
+        return
+      }
+      if (m?.kind==='slash') dismissed.current=m.start
+      setPageAction({kind:'child',doc,from,to:selection.from})
+      return
+    }
     if (key === 'toc' && m?.kind !== 'plus' && editor.state.selection.$from.depth > 1) {
       setNotice('请在列表、引用或表格外的正文中插入页面目录。')
       editor.view.focus()
@@ -683,9 +721,23 @@ function Editor(props: Props) {
     else if (action==='fold') fold(blockMenu.id)
   }
   const openLink=()=>{ setLink(String(editor?.getAttributes('link').href||'')); setFloating(null) }
+  function referenceSelection() {
+    if (!editor?.isEditable) return
+    const {selection,doc,schema}=editor.state
+    const {from,to,$from,$to}=selection
+    setFloating(null)
+    if (!(selection instanceof TextSelection) || selection.empty || !$from.sameParent($to) ||
+        $from.parent.type.spec.code || doc.rangeHasMark(from,to,schema.marks.code)) {
+      setNotice('请在同一段中选择普通文字。')
+      return
+    }
+    const query=doc.textBetween(from,to,' ',' ').trim()
+    if (query) setPageAction({kind:'reference',doc,from,to,query})
+  }
   const formatTools=(float=false)=><>
     <Button label={float?'选区加粗':'加粗'} icon="bold" pressed={format?.bold} onClick={()=>editor?.chain().focus().toggleBold().run()}/>
     <Button label={float?'选区斜体':'斜体'} icon="italic" pressed={format?.italic} onClick={()=>editor?.chain().focus().toggleItalic().run()}/>
+    {float && <Button label="引用页面" icon="page" onClick={referenceSelection}/>}
     <Button label={float?'选区链接':'插入链接'} icon="link" pressed={format?.link} onClick={openLink}/>
   </>
   const menuHeight = Math.min(270,innerHeight/2,Math.max(1,options.length)*(menu?.kind==='blockReference'?84:34)) + 84
@@ -771,6 +823,23 @@ function Editor(props: Props) {
       }).run()) setNotice('请在普通段落中插入图片。')
     }}/>}
     <input ref={uploader} type="file" hidden multiple aria-label="选择上传文件" onChange={e=>{const files=Array.from(e.target.files||[]);e.target.value='';void queueFiles(files,uploadAt.current??editor?.state.selection.from??1,fileKind.current)}}/>
+    {pageAction && editor && !readOnly && <PageActions editor={editor} request={pageAction} pages={pages}
+      parent={props.pageId} create={props.createChild} close={()=>{
+        setPageAction(undefined)
+        requestAnimationFrame(()=>{ if (!editor.isDestroyed) editor.view.focus() })
+      }} placed={(id,title,inserted)=>{
+        if (editor.isDestroyed) return
+        const path='/p/'+id
+        setNotice(<>{inserted ? '已插入子页链接' : '正文已变更，未插入链接。子页已保留'}「{title}」
+          <button className="editor-open-child" onClick={()=>{setNotice('');props.onReference(id)}}>在右侧打开</button>
+          {!inserted && <input readOnly aria-label="子页链接" value={location.origin+path} onFocus={e=>e.currentTarget.select()}/>}
+        </>)
+        if (inserted && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          editor.view.dom.querySelector('a[href="'+path+'"]')?.animate(
+            [{backgroundColor:'var(--ws-tint)'},{backgroundColor:'transparent'}],{duration:950},
+          )
+        }
+      }} />}
     {pickBlock && editor && <BlockPicker request={pickBlock} editor={editor} close={() => {
       setPickBlock(undefined)
       requestAnimationFrame(() => { if (!editor.isDestroyed) editor.view.focus() })
@@ -803,7 +872,7 @@ function Editor(props: Props) {
         }}>帮助</button>
       </div>
     </div>}
-    {floating && !menu && link===null && !readOnly && <div className="editor-float" role="toolbar" aria-label="选区格式" style={place(floating.x,floating.y,36,119)}>{formatTools(true)}</div>}
+    {floating && !menu && link===null && !readOnly && <div className="editor-float" role="toolbar" aria-label="选区格式" style={place(floating.x,floating.y,38,138)}>{formatTools(true)}</div>}
     {link!==null && editor && <div className="editor-shade"><form className="editor-move-modal" role="dialog" aria-label="编辑链接" onKeyDown={e=>{
       if (e.key==='Escape' && !e.nativeEvent.isComposing) { e.preventDefault(); setLink(null); editor.view.focus() }
     }} onSubmit={e=>{

@@ -96,7 +96,7 @@ func (a *App) feedback(guest bool) handler {
 			if err != nil {
 				return err
 			}
-			if guest && formOnly {
+			if (guest && formOnly) || r.URL.Query().Get("form") == "1" {
 				result = M{"fields": fields, "revision": revision}
 				return nil
 			}

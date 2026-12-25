@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import SharePreview from './SharePreview'
 import { api } from './data'
 import { Icon } from './icons'
 import { Discussion, FormSetup, Responses, message, type Access } from './Participation'
@@ -16,6 +17,7 @@ export default function SharePanel({pageId, title, quote, blockId, discussion, o
   const [grant,setGrant] = useState<Grant>()
   const [choice,setChoice] = useState<'read'|'write'|'form'>('read')
   const [confirm,setConfirm] = useState<'replace'|'stop'>()
+  const [preview,setPreview] = useState(false)
   const [pending,setPending] = useState(false)
   const [tab,setTab] = useState(tabs[discussion ? 1 : 0])
   const [error,setError] = useState('')
@@ -89,6 +91,9 @@ export default function SharePanel({pageId, title, quote, blockId, discussion, o
           仅允许提交表单
         </label>}
       </fieldset>
+      <button disabled={pending || unsaved || !!confirm} onClick={() => setPreview(true)}>访客预览</button>
+      {preview && <SharePreview mode={choice} pageId={pageId} close={() => setPreview(false)}
+        configure={() => {setPreview(false);setTab('表单')}}/>}
       {choice==='form' && <p className="share-hint">访客可以阅读和填写表单，无法编辑正文、参与讨论或查看答卷。请在「表单」中设置问题。</p>}
       {choice==='write' && <p className="share-warning">链接可被转发，任何持有者都能修改本页。请只发给可信的人。</p>}
       {grant.live && choice === 'write' && <p className="share-hint">实时协作已开启。正文修改自动同步，编辑时可看到彼此的光标。</p>}

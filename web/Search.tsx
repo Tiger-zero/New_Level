@@ -209,7 +209,7 @@ export default function Search({ initialQuery, currentId, userId, pages: allPage
         }} />
         本页及子页
       </label>}
-      <span><kbd>↑</kbd> <kbd>↓</kbd> 选择　<kbd>Enter</kbd> 打开　<kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'} + 点击</kbd> 新标签页</span>
+      <span><kbd>↑</kbd> <kbd>↓</kbd> 选择　<kbd>Enter</kbd> 打开　<kbd>Alt + Enter</kbd> 右侧打开　<kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'} + 点击</kbd> 新标签页</span>
     </div>
     <div className="ws-search-dates">
       <label>最近更新

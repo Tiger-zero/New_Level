@@ -43,6 +43,7 @@ export default function Dialog({ title, close, children }: { title: string; clos
       className="ws-dialog"
       aria-label={title}
       onCancel={(e) => {
+        e.stopPropagation()
         e.preventDefault()
         close()
       }}

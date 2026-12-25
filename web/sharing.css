@@ -165,3 +165,13 @@
 }
 .share-summary a { flex: none; color: var(--ws-active); text-underline-offset: 3px }
 .guest-actions sup { margin-left: 2px; color: var(--ws-active); font-weight: 600 }
+
+.ws-dialog:has(.share-inspect) { width:min(720px,calc(100vw - 24px)) }
+.share-inspect { display:grid; gap:16px; font-size:14px; overflow-wrap:anywhere }
+.share-inspect > * { min-width:0 }
+.share-inspect .share-summary { gap:6px }
+.share-inspect .share-summary strong { margin-right:4px }
+.share-inspect .share-sample { padding:16px; border:1px solid var(--ws-border); border-radius:8px }
+.share-inspect .ws-preview { border:none; margin:12px 0 0; padding:0; max-height:none; overflow:visible }
+.share-inspect .share-sample { max-height:45dvh; overflow:auto }
+.share-inspect .ws-preview p { color:var(--ws-text) }
