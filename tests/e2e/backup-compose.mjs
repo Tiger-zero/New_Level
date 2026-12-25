@@ -74,7 +74,7 @@ async function login(site) {
 }
 
 try {
-  for (const site of [source, target]) await writeTestCompose(join(dir, site), { bind: true })
+  for (const site of [source, target]) await writeTestCompose(join(dir, site), prefix + '-' + site, { bind: true })
   up(source)
   const storage = compose(source, 'exec', '-T', 'postgres', 'psql', '-XwAt', '-U', 'postgres', '-d', 'postgres', '-c',
     "SELECT current_setting('server_version_num'), current_setting('data_directory')")

@@ -15,7 +15,7 @@ const address = () => 'http://' + compose('port', 'app', '8080')
 const readCode = () => setupCode(compose('logs', '--no-color', 'app'))
 let browser
 try {
-  await writeTestCompose(dir)
+  await writeTestCompose(dir, project)
   start()
   let origin = address()
   browser = await chromium.launch({

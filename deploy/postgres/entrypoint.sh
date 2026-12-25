@@ -11,14 +11,14 @@ for key in DB_NAME DB_USER; do
     value=${!key:-}
     if [[ ! $value =~ ^[A-Za-z_][A-Za-z0-9_-]{0,62}$ || ${value,,} =~ ^(postgres$|template[01]$|pg_) ]] ||
        [[ $key == DB_USER && ${value,,} =~ ^(public|none)$ ]]; then
-        echo "$key 格式不正确或为保留名称，请检查项目环境变量。" >&2
+        echo "$key 格式不正确或为保留名称，请检查 compose.yaml 中的数据库配置。" >&2
         exit 1
     fi
 done
 for key in DB_PASSWORD POSTGRES_PASSWORD; do
     value=${!key:-}
     if [[ ! $value =~ [^[:space:]] || $value == *$'\n'* || $value == *$'\r'* ]]; then
-        echo "$key 不能为空或包含换行，请检查项目环境变量。" >&2
+        echo "$key 不能为空或包含换行，请检查 compose.yaml 中的数据库配置。" >&2
         exit 1
     fi
 done

@@ -6,11 +6,10 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 
 const root = resolve(import.meta.dirname, '../..')
-export const cacheFile = join(root, 'deploy/compose.cache.yaml')
 const env = { ...process.env }
 delete env.COMPOSE_FILE
 delete env.COMPOSE_PROFILES
-// Local NAS templates interpolate these. Do not inherit the developer's IDs.
+// Do not inherit the developer's NAS IDs.
 delete env.PUID
 delete env.PGID
 
@@ -36,32 +35,43 @@ export function psqlArgs(project) {
 }
 
 // Keep test changes confined to a temporary copy of the deployment file.
-export async function writeTestCompose(dir, { build = false, bind = false } = {}) {
-  const source = join(root, build ? 'compose.yaml' : bind ? 'nas/local/docker-compose.yml' : 'deploy/docker-compose.yml')
-  let yaml = await readFile(source, 'utf8')
+export async function writeTestCompose(dir, project, { build = false, bind = false } = {}) {
+  let yaml = await readFile(join(root, 'compose.yaml'), 'utf8')
   function replace(pattern, value) {
-    assert.match(yaml, pattern, 'Compose 配置已变化，请检查测试副本 ' + pattern)
+    assert(pattern.test(yaml), 'Compose 配置已变化，请检查测试副本 ' + pattern)
     yaml = yaml.replace(pattern, () => value)
   }
   replace(/"8923:8080"/, '"127.0.0.1:0:8080"')
+  // Exercise the same inline values as a private deployment, including Compose's dollar escaping.
+  for (const [key, value] of Object.entries(database(project))) {
+    const field = new RegExp('(?<=^ +)' + key + ': .*$', 'gm')
+    replace(field, key + ': ' + JSON.stringify(value.replaceAll('$', () => '$$')))
+  }
+  if (!bind) {
+    // Restore drills share the source project's backups as a read-only named volume.
+    replace(/\.\/data\/app\/assets:/, 'assets:')
+    replace(/\.\/data\/app\/backups:/, 'backups:')
+    replace(/\.\/data\/pgdata:/, 'pgdata:')
+    yaml += '\nvolumes: {assets: {}, backups: {}, pgdata: {}}\n'
+  }
   if (build) {
     // Both build contexts must refer back to the checkout.
-    replace(/^    build: \.$/m, '    build: ' + JSON.stringify(root))
-    replace(/^    build: \.\/deploy\/postgres$/m, '    build: ' + JSON.stringify(join(root, 'deploy/postgres')))
+    replace(/image: tiger2896\/new_level:latest/, 'build: ' + JSON.stringify(root))
+    replace(/image: tiger2896\/new_level:postgres-18\.7/, 'build: ' + JSON.stringify(join(root, 'deploy/postgres')))
+    replace(/^    pull_policy: always\n/gm, '')
   } else {
-    const app = env.THINKFLOW_IMAGE || 'localhost/thinkflow:local'
-    const postgres = env.THINKFLOW_POSTGRES_IMAGE || 'localhost/thinkflow:postgres-18.7'
-    replace(bind ? /tiger2896\/new_level:latest/g : /localhost\/thinkflow:local/, app)
-    replace(bind ? /tiger2896\/new_level:postgres-18\.7/ : /localhost\/thinkflow:postgres-18\.7/, postgres)
+    replace(/tiger2896\/new_level:latest/, env.THINKFLOW_IMAGE || 'localhost/thinkflow:local')
+    replace(/tiger2896\/new_level:postgres-18\.7/, env.THINKFLOW_POSTGRES_IMAGE || 'localhost/thinkflow:postgres-18.7')
+    replace(/pull_policy: always/g, 'pull_policy: never')
   }
   await mkdir(dir, { recursive: true })
-  await writeFile(join(dir, 'docker-compose.yml'), yaml, { flag: 'wx' })
+  await writeFile(join(dir, 'docker-compose.yml'), yaml, { flag: 'wx', mode: 0o600 })
 }
 
 export function runCompose(dir, project, args, input, identity = {}) {
   try {
     return execFileSync('docker', ['compose', '--env-file', '/dev/null', '-p', project, '-f', 'docker-compose.yml', ...args], {
-      env: { ...env, ...database(project), ...identity }, cwd: dir, encoding: 'utf8', input, maxBuffer: 4 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...env, ...identity }, cwd: dir, encoding: 'utf8', input, maxBuffer: 4 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'],
     }).trim()
   } catch (error) {
     // A failed read may include the setup code or rendered database passwords.

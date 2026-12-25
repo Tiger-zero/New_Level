@@ -81,7 +81,7 @@ jobs:
           TEST_DATABASE_URL: postgres://postgres:integration-test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
       - name: Test release numbering and recovery
         run: python3 -m unittest discover -s tests -p test_publish_image.py
-      - name: Compare source, offline and public NAS deployments
+      - name: Validate the standalone Compose template
         run: python3 scripts/check_compose.py
       - name: Check the backup panel and notification acknowledgements
         run: |
@@ -185,12 +185,14 @@ jobs:
           image="$DOCKERHUB_IMAGE:sha-$GITHUB_SHA"
           database="$DOCKERHUB_IMAGE:postgres-18.7-sha-$GITHUB_SHA"
           file="$RUNNER_TEMP/docker-compose.yml"
-          sed -e "s#localhost/thinkflow:local#$image#" -e "s#localhost/thinkflow:postgres-18\.7#$database#" \
-            deploy/docker-compose.yml > "$file"
-          # Render only for validation. Upload the template with unexpanded placeholders.
-          DB_NAME=release_check DB_USER=check_writer DB_PASSWORD="$(openssl rand -hex 24)" POSTGRES_PASSWORD="$(openssl rand -hex 24)" \
-            docker compose -p thinkflow --env-file /dev/null -f "$file" config --format json |
-            jq -e --arg app "$image" --arg db "$database" '.services.app.image == $app and .services.postgres.image == $db'
+          sed -e "s#tiger2896/new_level:latest#$image#" -e "s#tiger2896/new_level:postgres-18\.7#$database#" \
+            compose.yaml > "$file"
+          docker compose -p thinkflow --env-file /dev/null -f "$file" config --format json |
+            jq -e --arg app "$image" --arg db "$database" '
+              .services.app.image == $app and .services.postgres.image == $db
+              and .services.app.environment.DB_PASSWORD == ""
+              and .services.postgres.environment.DB_PASSWORD == ""
+              and .services.postgres.environment.POSTGRES_PASSWORD == ""'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: thinkflow-compose

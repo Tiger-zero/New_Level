@@ -1,6 +1,6 @@
 # P1 与 P2 云端验证
 
-> 本页记录当时的版本。新版默认通过主机端口 8923 访问，直接在 Compose 中配置挂载，可选缓存使用独立文件。部署请使用[当前手册](deploy.md)。
+> 本页记录当时的版本。新版默认通过主机端口 8923 访问，直接在 Compose 中配置挂载。部署请使用[当前手册](deploy.md)。
 
 本轮在云端 Linux amd64 上使用 Docker Engine 29.9.2、Compose 2.40.3、Node.js 24.22.3、PostgreSQL 15.20 与 Chromium 156。容器运行真实服务，NAS 的存储由临时绑定目录模拟。使用独立项目、随机账号凭据和合成文档。未连接实际 NAS，未发布镜像，未验证特定 NAS 的图形化界面、文件系统 ACL 或 ARM64 硬件。
 
@@ -35,7 +35,7 @@
 
 项目根目录安装依赖并准备 Chromium。使用当前代码复现时，`TEST_DATABASE_URL` 应指向有建库权限的独立 PostgreSQL 18.7 测试实例，PATH 中提供同版本的 pg_dump 和 pg_restore。本轮 24 项全部通过且未跳过，另有 8 项发布脚本测试通过。
 
-本文记录重构前的实测结果。以下复现命令已按 Thinkflow Go 版更新，需要本机 Docker 守护进程、可绑定的临时目录、可用的 Docker Compose v2 和三个本地镜像。脚本为每次演练创建临时项目，结束时仅清理所建测试项目的容器和卷。
+本文记录重构前的实测结果。以下复现命令已按 Thinkflow Go 版更新，需要本机 Docker 守护进程、可绑定的临时目录、可用的 Docker Compose v2 和两个本地镜像。脚本为每次演练创建临时项目，结束时仅清理所建测试项目的容器和卷。
 
 ```sh
 npm ci
@@ -43,13 +43,11 @@ npm run build
 node tests/e2e/shell.mjs
 node tests/e2e/backup-ui.mjs
 export THINKFLOW_IMAGE=localhost/thinkflow:local
-# 也可用 docker load 导入已验证的离线包，跳过下面三个镜像准备命令
+# 也可用 docker load 导入已验证的离线包，跳过下面两个镜像准备命令
 docker build -t "$THINKFLOW_IMAGE" .
 docker build -t localhost/thinkflow:postgres-18.7 ./deploy/postgres
-docker pull redis:7-alpine
 .github/scripts/smoke.sh "$THINKFLOW_IMAGE"
 node tests/e2e/backup-compose.mjs
-node tests/e2e/cache-compose.mjs
 E2E_WAIT_RETENTION=1 node tests/e2e/nas-compose.mjs
 node tests/e2e/restore-compose.mjs
 ```

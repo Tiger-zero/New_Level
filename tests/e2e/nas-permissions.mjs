@@ -33,7 +33,7 @@ async function checkSite() {
 }
 
 try {
-  await writeTestCompose(dir, { bind: true })
+  await writeTestCompose(dir, project, { bind: true })
   // Supply the IDs through the Compose environment, without rewriting the template.
   const { PUID, PGID } = JSON.parse(compose('config', '--format', 'json')).services.app.environment
   assert.deepEqual({ PUID, PGID }, identity)

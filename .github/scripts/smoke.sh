@@ -8,7 +8,9 @@ fi
 database=${2:-localhost/thinkflow:postgres-18.7}
 docker image inspect "$1" "$database" --format 'Testing {{.Id}} ({{.Os}}/{{.Architecture}})'
 root=$(cd "$(dirname "$0")/../.." && pwd)
+umask 077
 work=$(mktemp -d)
+unset PUID PGID
 project="newlevel-smoke-$(openssl rand -hex 8)"
 DB_PASSWORD="$(openssl rand -hex 24)@:/?#%"
 POSTGRES_PASSWORD="$(openssl rand -hex 24)@:/#"
@@ -16,7 +18,13 @@ export DB_NAME=Smoke_notes DB_USER=smoke_writer DB_PASSWORD POSTGRES_PASSWORD
 # Exercise the public NAS file with the candidate images and an isolated port.
 sed -e "s#tiger2896/new_level:latest#$1#" -e "s#tiger2896/new_level:postgres-18\.7#$database#" \
   -e 's/"8923:8080"/"127.0.0.1:0:8080"/' \
-  "$root/nas/docker-compose.yml" > "$work/docker-compose.yml"
+  "$root/compose.yaml" | awk '
+    $1 == "DB_NAME:" || $1 == "DB_USER:" || $1 == "DB_PASSWORD:" || $1 == "POSTGRES_PASSWORD:" {
+      key = substr($1, 1, length($1)-1)
+      sub(/"[^"]*"/, "\"" ENVIRON[key] "\"")
+    }
+    { print }
+  ' > "$work/docker-compose.yml"
 grep -Fq '"127.0.0.1:0:8080"' "$work/docker-compose.yml"
 compose=(docker compose --env-file /dev/null -p "$project" -f "$work/docker-compose.yml")
 cleanup() {
@@ -27,12 +35,19 @@ cleanup() {
     ' >&2 || true
   fi
   "${compose[@]}" down --volumes --remove-orphans || status=1
+  # Reclaim only this test's bind mounts, including the private database directory.
+  if [[ -d "$work/data" ]]; then
+    docker run --rm --pull never --network none --entrypoint chown \
+      --mount "type=bind,source=$work,target=/drill" "$database" -Rh --reference=/drill /drill/data || status=1
+  fi
   rm -rf "$work"
   exit "$status"
 }
 trap cleanup EXIT
 "${compose[@]}" config --format json | jq -e --arg app "$1" --arg db "$database" \
   '.services.app.image == $app and .services.postgres.image == $db and .services.app.pull_policy == "always"
+   and (.services | keys == ["app","postgres"])
+   and (.services.app.environment | has("POSTGRES_PASSWORD") | not)
    and .services.app.environment.DB_PASSWORD == env.DB_PASSWORD
    and .services.postgres.environment.DB_PASSWORD == env.DB_PASSWORD
    and .services.postgres.environment.POSTGRES_PASSWORD == env.POSTGRES_PASSWORD
@@ -41,7 +56,7 @@ trap cleanup EXIT
 "${compose[@]}" exec -T postgres sh -ec 'test "$PGDATA" = /var/lib/postgresql/18/docker && test "$(cat "$PGDATA/PG_VERSION")" = 18'
 "${compose[@]}" exec -T postgres psql -U "$DB_USER" -d "$DB_NAME" -Atc \
   "SELECT current_setting('server_version_num'), rolsuper FROM pg_roles WHERE rolname = current_user" | grep -Fx '180007|f'
-"${compose[@]}" exec -T app sh -ec 'test "$(id -u)" = 1000 && ! command -v node && test -n "$DB_PASSWORD" && test -z "${POSTGRES_PASSWORD+x}" && test ! -e /run/doc-auth'
+"${compose[@]}" exec -T app sh -ec 'grep -Eq "^Uid:[[:space:]]+1000[[:space:]]" /proc/1/status && ! command -v node && test -n "$DB_PASSWORD" && test -z "${POSTGRES_PASSWORD+x}" && test ! -e /run/doc-auth'
 for tool in pg_dump pg_restore; do
   "${compose[@]}" exec -T app "$tool" --version | grep -F '(PostgreSQL) 18.7 '
 done

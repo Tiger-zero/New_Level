@@ -27,7 +27,7 @@ async function waitForLock(where, min = 1) {
 }
 
 try {
-  await writeTestCompose(dir)
+  await writeTestCompose(dir, project)
   compose('up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '180')
   const base = 'http://' + compose('port', 'app', '8080') + '/api/'
   const user = { username: 'writer', password: randomUUID() }

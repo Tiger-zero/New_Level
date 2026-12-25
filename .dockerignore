@@ -8,6 +8,7 @@ playwright-report
 *.log
 data
 nas/local/data
+compose.yaml
 backups
 backup-export
 **/.env.*

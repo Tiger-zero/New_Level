@@ -2,46 +2,51 @@
 
 一份手册可以写在一个页面内。左侧页面树管理文档，连续画布支持跨段选区，右侧大纲随正文标题更新。章节移动保留标题、段落、图表及其定位链接，整章可一次撤销。
 
-**本版固定使用 PostgreSQL 18.7，只支持全新安装。** 请使用独立的 Compose 项目和空目录或空卷。不要沿用旧版数据或整站备份。
+**本版固定使用 PostgreSQL 18.7，只支持全新安装。** 请使用独立的 Compose 项目和私有空目录。不要沿用旧版数据或整站备份。
 
 ## 在 NAS 上开始使用
 
-需要 Docker Engine 和 Compose v2。只开放 **8923** 端口。数据库账号和密码由你在 NAS 的 Compose 项目环境中设置，镜像和模板均不提供默认密码。
+需要 Docker Engine 和 Compose v2。部署只启动 `app` 和 `postgres`，仅对外开放应用端口 **8923**。
 
 ### 单文件部署
 
-**首次安装**，将[本地目录版 docker-compose.yml](nas/local/docker-compose.yml) 保存到 NAS 的私有空目录，例如 `/volume1/docker/thinkflow/`。在 NAS 的 **项目环境变量** 中填写以下四项。每项只填一次，应用和数据库会共用前三项。
+将仓库根目录的 [compose.yaml](compose.yaml) 复制到 NAS 的私有空目录，例如 `/volume1/docker/thinkflow/`。在该目录执行 `chmod 600 compose.yaml`。**只编辑仓库外的私有副本**，直接在文件内填写数据库配置，无需另建 `.env`。
 
-| 必填变量 | 用途 |
-| --- | --- |
-| `DB_NAME` | 数据库名，例如 `thinkflow` |
-| `DB_USER` | 普通业务用户名，例如 `thinkflow_app`，不能使用 `postgres` |
-| `DB_PASSWORD` | 自行设置的业务连接密码 |
-| `POSTGRES_PASSWORD` | 独立的数据库管理员密码，仅传给 PostgreSQL |
+在 `services.app.environment` 和 `services.postgres.environment` 中，`DB_NAME`、`DB_USER` 和 `DB_PASSWORD` 必须逐项一致。库名和业务账号可保留默认值 `thinkflow` 和 `thinkflow_app`。
 
-两个密码必须不同。命令行部署可用同目录的 `.env`，详见[数据库环境变量](docs/deploy.md#数据库环境变量)。目录版可另填 [`PUID` 和 `PGID`](docs/deploy.md#nas-账号映射) 指定文件归属，未设置的项默认取 `1000`。在项目目录中启动服务。
+在私有终端运行两次 `openssl rand -hex 32`，生成两个不同的密码。
+
+1. 将第一个密码填入 **两处** `DB_PASSWORD`。
+2. 将第二个密码只填入 `postgres` 的 `POSTGRES_PASSWORD`。
+
+不要将填写后的文件提交到 Git 或公开分享。详见[数据库配置](docs/deploy.md#数据库配置)。如需指定附件和备份的文件归属，可设置 [`PUID` 和 `PGID`](docs/deploy.md#nas-账号映射)，默认均为 `1000`。
+
+在私有目录中执行以下命令。
 
 ```sh
-docker compose up -d
+docker compose config --quiet
+docker compose up -d --wait
+docker compose logs app
 ```
 
-在 NAS 管理器的 **app** 日志中查看“Thinkflow 首次初始化码”，或执行 `docker compose logs app`。打开 `http://NAS的局域网IP:8923`，输入初始化码、账号和至少 12 个字符的密码即可创建管理员。请在可信网络中使用，跨公网访问应先[配置 HTTPS](docs/deploy.md#网络与存储)。
+在 **app** 日志中查看“Thinkflow 首次初始化码”。打开 `http://NAS的局域网IP:8923`，输入初始化码、账号和至少 12 个字符的密码即可创建管理员。请在可信网络中使用，跨公网访问应先[配置 HTTPS](docs/deploy.md#网络与存储)。
 
-默认只创建 `app` 和 `postgres` 两个容器。目录版由 Go 应用在启动时自动设置空目录权限，随后以非 root 账号运行。附件和备份分别存放在 `./data/app/assets` 和 `./data/app/backups`，数据库存放在 `./data/pgdata`。请单独保存环境变量，整站备份不包含连接密码。请勿公开共享 `data/`。如需更改备份位置或核对进程权限，见[目录与权限](docs/deploy.md#nas-目录与权限)。
+应用在启动时自动设置空目录权限，随后以非 root 账号运行。附件和备份分别存放在 `./data/app/assets` 和 `./data/app/backups`，数据库存放在 `./data/pgdata`。请妥善保管配置文件和 `data/`，整站备份不包含连接密码。如需更改备份位置或核对进程权限，见[目录与权限](docs/deploy.md#nas-目录与权限)。
 
-也可选择 [Docker 命名卷版](nas/docker-compose.yml)。两种配置都使用 Docker Hub 的 [latest](https://hub.docker.com/r/tiger2896/new_level) 与 [postgres-18.7](https://hub.docker.com/r/tiger2896/new_level/tags?name=postgres-18.7) 镜像。容器内的数据库挂载点为 `/var/lib/postgresql`，请保留配置中的路径。
-
-其他版本可在对应的 GitHub Actions 发布记录中下载 `thinkflow-compose`。无网络的主机请改用[离线配置](deploy/docker-compose.yml)，并按[离线部署说明](docs/deploy.md#离线制作与导入)导入配套镜像。
+默认使用 Docker Hub 的 [latest](https://hub.docker.com/r/tiger2896/new_level) 与 [postgres-18.7](https://hub.docker.com/r/tiger2896/new_level/tags?name=postgres-18.7) 镜像。需要固定到某次发布或离线运行时，仍使用同一份模板，详见[发布与更新](#发布与更新)及[离线部署说明](docs/deploy.md#离线制作与导入)。
 
 ### 从源码构建
 
-在未部署过旧站的仓库目录设置上文的四项数据库环境变量，再执行以下命令。首次启动时 Compose 会自动构建应用和数据库镜像，之后按上方步骤访问和建号。
+在源码根目录构建两个本地镜像。
 
 ```sh
-docker compose up -d
+docker build -t localhost/thinkflow:local .
+docker build -t localhost/thinkflow:postgres-18.7 ./deploy/postgres
 ```
 
-修改源码后执行 `docker compose up -d --build`。生产镜像使用 Debian Slim，内置 Go 可执行文件、前端静态资源和 PostgreSQL 18.7 客户端。服务使用非 root 账号运行，Node.js 仅用于前端构建和测试。需要在终端首次建号时可执行 `docker compose exec app thinkflow init admin`。
+在上文的私有 `compose.yaml` 中，将 `services.app.image` 和 `services.postgres.image` 分别改为上述两个本地镜像名，将两处 `pull_policy` 都改为 `never`。填好数据库配置后，在私有目录中运行 `docker compose up -d --wait`。修改源码后重新构建相应镜像，再在私有目录执行同一启动命令。
+
+生产镜像使用 Debian Slim，内置 Go 可执行文件、前端静态资源和 PostgreSQL 18.7 客户端。Node.js 仅用于前端构建和测试。需要在终端首次建号时可执行 `docker compose exec app thinkflow init admin`。
 
 ### 历史版本与备份
 
@@ -57,11 +62,11 @@ docker compose up -d
 
 向默认分支首次合入发布配置，以及之后推送应用代码、依赖或构建配置变更时，**Docker Hub** 工作流会构建并发布镜像。仅修改文档会跳过自动发布。Pull Request 会测试构建，Docker Hub 凭据仅供发布作业使用。也可在 **Actions → Docker Hub → Run workflow** 选择默认分支手动触发。
 
-仅更新 `nas/` 时，独立的只读工作流会核对公开部署文件、源码与离线部署配置，并分别检查 Redis 叠加配置。这个工作流不会发布镜像。可在本地运行 `python3 scripts/check_compose.py` 复查。发布新镜像前，另用公开 NAS 文件的临时副本、候选镜像和随机回环端口启动独立项目。
+独立的只读工作流检查根目录的 `compose.yaml`。可在本地运行 `python3 scripts/check_compose.py` 复查。发布新镜像前，工作流会使用模板的临时副本、候选镜像和随机回环端口启动独立测试项目。
 
 应用的首个版本标签为 `0.00`，后续依次为 `0.0.1`、`0.0.2` 等。Git 标签 `v0.00`、`v0.0.1` 等指向对应源码。新提交发布成功时，固定版本、`sha-<完整提交 SHA>` 和 `latest` 指向同一个 amd64/arm64 镜像清单。中断后可在该次运行中选择 **Re-run failed jobs**，工作流会核对已有镜像摘要并补齐标签。较旧提交重跑时保留新版 `latest`。版本与重试规则可用 `python3 tests/test_publish_image.py` 验证。
 
-数据库发布使用 `postgres-18.7` 和 `postgres-18.7-sha-<完整提交 SHA>` 两个标签。NAS 在线配置使用 `latest` 和固定的 `postgres-18.7` 标签，每次部署检查两个镜像的更新。在确认新版支持当前 18.7 站点、完成[备份](docs/deploy.md#3-创建第一次整站备份)后，在原项目目录执行 `docker compose up -d` 即可拉取配套镜像。需要固定到某次提交时，可使用对应发布工作流生成的 `thinkflow-compose` 下载包。
+数据库发布使用 `postgres-18.7` 和 `postgres-18.7-sha-<完整提交 SHA>` 两个标签。默认使用 `latest` 和固定的 `postgres-18.7` 标签，每次部署检查两个镜像的更新。在确认新版支持当前 18.7 站点、完成[备份](docs/deploy.md#3-创建第一次整站备份)后，在原项目目录执行 `docker compose up -d` 即可拉取配套镜像。需要固定到某次提交时，从对应发布工作流的 `thinkflow-compose` 下载包中获取两个镜像标签，更新私有副本中的 `image`，保留原凭据和挂载路径。
 
 ## 编辑与数据
 
@@ -80,7 +85,7 @@ docker compose up -d
 
 ## 验收与复现
 
-[P1 与 P2 云端验证记录](docs/p1-p2-verification.md)记录了旧版镜像体积、首屏资源、NAS 目录、备份故障模拟、离线加载与 Redis 切换的复测方法。
+[P1 与 P2 云端验证记录](docs/p1-p2-verification.md)记录了旧版镜像体积、首屏资源、NAS 目录、备份故障模拟、离线加载的复测方法。
 
 执行 `npm test` 运行编辑器和交换测试，`go test ./...` 运行 Go 测试。数据库测试需设置可创建临时数据库的独立 `TEST_DATABASE_URL`，未配置时跳过。检索计划实验另加 `RUN_SEARCH_PLAN=1`。前端构建后可运行 `node tests/e2e/editor-input.mjs` 验证中文输入法、表格局部编辑、离线重放和大纲定位。
 
@@ -95,7 +100,7 @@ docker compose up -d
 | NAS 目录权限 | 空目录初始化、非 root 运行、环境变量传入、上传附件与备份归属、权限异常 | `node tests/e2e/nas-permissions.mjs`，使用本地镜像，可用 `THINKFLOW_IMAGE` 和 `THINKFLOW_POSTGRES_IMAGE` 指定测试镜像 |
 | 备份期间并发访问 | 真实备份、16 个排队的写请求、正文读取和健康检查 | `node tests/e2e/backup-concurrency.mjs`，脚本会启动并清理独立项目 |
 | 备份与恢复 | 两容器启动、NAS 目录权限与非 root 进程、手动与定时备份、多标签通知确认、进程中断后补做、损坏检测、空目录恢复、拒绝覆盖 | `node tests/e2e/backup-compose.mjs`，在本机 Docker 守护进程和可绑定的临时目录中运行 |
-| 按需加载与缓存 | 登录页资源、离线模块、Redis 关闭、开启、中断和重连 | 构建后执行 `node tests/e2e/shell.mjs`，预先加载 `redis:7-alpine` 后执行 `node tests/e2e/cache-compose.mjs` |
+| 按需加载与缓存 | 登录页资源、离线模块 | 构建后执行 `node tests/e2e/shell.mjs` |
 | M0 可运行写作 | 登录、新建页面、写两个中文段落、更换应用容器后沿用原会话打开原版本 | `node tests/e2e/recreate.mjs` |
 | M1 长文与页面树 | 创建子页、改名与原书签、移动页面、回收与恢复；真实浏览器中整章移动、撤销、跨块复制、斜杠菜单、手机大纲与长文测量 | `node tests/e2e/workspace.mjs`、`node tests/e2e/workflow.mjs` |
 | M2 保存与检索 | 离线刷新、多标签冲突、响应丢失后的幂等重试、历史恢复、索引重建、中文短词与三字检索 | 设置具有建库权限的独立 PostgreSQL 测试连接 TEST_DATABASE_URL 后运行 `RUN_SEARCH_PLAN=1 go test -count=1 -v ./server` |

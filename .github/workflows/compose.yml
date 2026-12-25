@@ -4,17 +4,13 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - 'nas/**'
-      - 'deploy/*compose*'
-      - 'compose.yaml'
+      - '**/*compose*.y*ml'
       - 'scripts/check_compose.py'
       - 'tests/test_compose.py'
       - '.github/workflows/compose.yml'
   pull_request:
     paths:
-      - 'nas/**'
-      - 'deploy/*compose*'
-      - 'compose.yaml'
+      - '**/*compose*.y*ml'
       - 'scripts/check_compose.py'
       - 'tests/test_compose.py'
       - '.github/workflows/compose.yml'

@@ -8,7 +8,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/redis/go-redis/v9"
 	"io/fs"
 	"log"
 	"net"
@@ -23,7 +22,6 @@ import (
 
 type App struct {
 	db                                       *pgxpool.Pool
-	redis                                    *redis.Client
 	databaseURL, assetDir, backupDir, origin string
 	maxUpload                                int64
 	writes                                   chan struct{}
@@ -181,19 +179,6 @@ func (a *App) serve(ctx context.Context, web fs.FS) error {
 			return errors.New("APP_ORIGIN 无效")
 		}
 		a.origin = u.Scheme + "://" + u.Host
-	}
-	if raw := os.Getenv("REDIS_URL"); raw != "" {
-		cfg, err := redis.ParseURL(raw)
-		if err != nil {
-			return errors.New("REDIS_URL 无效")
-		}
-		cfg.MaxRetries = -1
-		cfg.DialTimeout = 250 * time.Millisecond
-		cfg.ReadTimeout = 150 * time.Millisecond
-		cfg.WriteTimeout = 150 * time.Millisecond
-		cfg.ContextTimeoutEnabled = true
-		a.redis = redis.NewClient(cfg)
-		defer a.redis.Close()
 	}
 	if err := a.initializeSetup(ctx); err != nil {
 		return err

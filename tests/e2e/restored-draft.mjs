@@ -55,7 +55,7 @@ async function leaveDraft(page, snapshot) {
 
 let browser
 try {
-  for (const site of [source, target]) await writeTestCompose(join(root, site))
+  for (const site of [source, target]) await writeTestCompose(join(root, site), site)
   up(source)
   runCompose(join(root, source), source, ['exec', '-T', 'app', 'thinkflow', 'init', credentials.username],
     credentials.password + '\n')

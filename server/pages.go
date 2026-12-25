@@ -62,16 +62,15 @@ func (a *App) listPages(w http.ResponseWriter, r *http.Request) error {
 
 func (a *App) getPage(w http.ResponseWriter, r *http.Request) error {
 	var page pageSnapshot
-	var created time.Time
-	ctx := r.Context()
-	err := a.db.QueryRow(ctx, `SELECT `+pageFields+","+instanceField+`,v.doc,v.created_at
+	err := a.db.QueryRow(r.Context(), `SELECT `+pageFields+","+instanceField+`,v.doc
         FROM pages p JOIN page_versions v ON (v.page_id,v.version)=(p.id,p.head_version)
         WHERE p.id=$1 AND p.owner_id=$2 AND p.deleted_at IS NULL`, r.PathValue("id"), ownerID(r)).
-		Scan(&page.ID, &page.Title, &page.ParentID, &page.DeletedAt, &page.Position, &page.Version, &page.InstanceID, &page.Doc, &created)
+		Scan(&page.ID, &page.Title, &page.ParentID, &page.DeletedAt, &page.Position, &page.Version, &page.InstanceID, &page.Doc)
 	if err != nil {
 		return pageError(err)
 	}
-	if err := a.loadOutline(ctx, &page, created); err != nil {
+	page.Outline, err = pageOutline(page.Doc)
+	if err != nil {
 		return err
 	}
 	return respond(w, 200, page)

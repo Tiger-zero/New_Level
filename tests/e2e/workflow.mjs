@@ -219,7 +219,8 @@ try {
     await endOfParagraph(page)
     await page.keyboard.insertText('双栏收起继续写')
     await pollPage(v=>JSON.stringify(v.doc).includes('双栏收起继续写'))
-    await pollPage(v=>JSON.stringify(v.doc).includes('续写验证'))
+    const snapshot = await pollPage(v=>JSON.stringify(v.doc).includes('续写验证'))
+    assert(snapshot.outline.some(h=>h.id===target && h.text.endsWith('续写验证')))
     await toggle.click()
   })
   await test('input-latency',async()=>{

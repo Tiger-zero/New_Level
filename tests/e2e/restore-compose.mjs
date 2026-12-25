@@ -46,7 +46,7 @@ const sha = bytes => createHash('sha256').update(bytes).digest('hex')
 
 try {
   for (const project of [source, target]) {
-    await writeTestCompose(join(dir, project), { build: !image })
+    await writeTestCompose(join(dir, project), project, { build: !image })
   }
   compose(source, ['up',...(image ? ['--pull','never'] : ['--build']),'-d','--wait'])
   checkPostgres(source)

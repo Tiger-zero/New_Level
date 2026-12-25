@@ -1,54 +1,49 @@
 # NAS 部署、升级与第一次备份
 
-需要 Docker Engine、Docker Compose v2 和可用的 TCP 端口 **8923**。本文以 Linux x86-64 为例。支持在 NAS 项目中直接填写环境变量，也可使用同目录的 `.env` 文件。
+需要 Docker Engine、Docker Compose v2 和可用的 TCP 端口 **8923**。本文以 Linux x86-64 为例，在线、离线与源码部署均使用仓库根目录的 [compose.yaml](../compose.yaml)。
 
-**本版固定使用 PostgreSQL 18.7，只支持全新安装。** 使用未用过的 Compose 项目名、空卷和独立空目录，切勿挂载旧版数据库、密钥、附件或备份。下文的更新和恢复步骤仅适用于本版创建的站点。
+**本版固定使用 PostgreSQL 18.7，只支持全新安装。** 使用未用过的 Compose 项目名和独立空目录，切勿挂载旧版数据库、密钥、附件或备份。下文的更新和恢复步骤仅适用于本版创建的站点。
 
 ## 1. 初始化
 
 ### 单文件启动
 
-新安装推荐[本地目录版](../nas/local/docker-compose.yml)。把这一个文件保存为 `/volume1/docker/thinkflow/docker-compose.yml`，也可以选择其他私有空目录。在该目录启动项目，或将 NAS 容器管理器的项目路径设为该目录。子目录会自动创建。应用的文件系统账号默认为 `1000:1000`，如需调整，启动前请先查看 [NAS 账号映射](#nas-账号映射)。
+把 [compose.yaml](../compose.yaml) 复制到仓库之外的私有空目录，例如 `/volume1/docker/thinkflow/compose.yaml`。在该目录启动项目，或将 NAS 容器管理器的项目路径设为该目录。子目录会自动创建。应用的文件系统账号默认为 `1000:1000`，如需调整，启动前请先查看 [NAS 账号映射](#nas-账号映射)。
 
-也可选择 [Docker 命名卷版](../nas/docker-compose.yml)。两种配置都从 Docker Hub 拉取 `tiger2896/new_level:latest` 和 `tiger2896/new_level:postgres-18.7`。每次执行 `docker compose up -d` 都会检查这两个标签的更新。
+默认从 Docker Hub 拉取 `tiger2896/new_level:latest` 和 `tiger2896/new_level:postgres-18.7`。每次执行 `docker compose up -d` 都会检查这两个标签的更新。
 
-### 数据库环境变量
+### 数据库配置
 
-在 NAS 的 **Compose 项目环境变量** 中设置以下四项。每项只填一次，保留模板中的变量引用。只在已创建的单个容器里设置变量，无法供 Compose 在启动前读取。
+在私有目录执行 `chmod 600 compose.yaml`，然后直接编辑该文件。数据库配置无需 `.env`，NAS 项目中的同名变量不会覆盖文件中的值。
 
-| 变量 | 填写内容 | 哪些容器能读取 |
+**两个服务的前三项配置必须逐项一致。** 在私有终端运行两次 `openssl rand -hex 32`，将生成的两个不同密码按下表填写，并用密码管理器单独保存。
+
+| 字段 | `services.app.environment` | `services.postgres.environment` |
 | --- | --- | --- |
-| `DB_NAME` | 业务库名，例如 `thinkflow` | app、postgres |
-| `DB_USER` | 普通业务账号，例如 `thinkflow_app` | app、postgres |
-| `DB_PASSWORD` | 业务账号的强密码 | app、postgres |
-| `POSTGRES_PASSWORD` | 数据库管理员 `postgres` 的另一组强密码 | 仅 postgres |
+| `DB_NAME` | `thinkflow` | `thinkflow` |
+| `DB_USER` | `thinkflow_app` | `thinkflow_app` |
+| `DB_PASSWORD` | 第一个密码 | 同一个业务密码 |
+| `POSTGRES_PASSWORD` | 不添加此项 | 第二个密码，仅供数据库管理员使用 |
 
-库名和业务用户名使用 1 至 63 个英文字母、数字、下划线或短横线，以字母或下划线开头。避开 `postgres`、`template0`、`template1`、`pg_` 前缀以及角色名 `public` 和 `none`。两组密码须不同，使用非空的单行原文，无需 URL 编码。建议用密码管理器分别生成和保存。应用通过内部网络连接 `postgres:5432`。网页管理员在首次打开站点时单独创建。
+密码留空、仅含空白、含有换行或管理员密码与业务密码相同时，数据库会拒绝启动。如使用自选密码，每个 `$` 在 Compose 文件中写作 `$$`，同时遵守 YAML 引号转义规则，无需 URL 编码。
 
-使用终端时，可在项目目录新建仅自己可读写的 `.env`，例如使用以下格式。**填好两个空引号内的密码后再启动**。单引号可保留 `$`、`#` 等字符。NAS 管理器的变量输入框直接填写原值，不加外层引号。终端导出的同名变量优先于 `.env`。
+库名和业务用户名使用 1 至 63 个英文字母、数字、下划线或短横线，以字母或下划线开头。避开 `postgres`、`template0`、`template1`、`pg_` 前缀以及角色名 `public` 和 `none`。应用通过 Compose 自动创建的项目默认网络连接 `postgres:5432`。网页管理员在首次打开站点时单独创建。
 
-```dotenv
-DB_NAME=thinkflow
-DB_USER=thinkflow_app
-DB_PASSWORD=''
-POSTGRES_PASSWORD=''
-```
-
-若 NAS 只支持编辑单个 YAML 文件，可在私有副本的 `x-database` 中直接填写三项业务配置，在 `postgres.environment` 中填写独立的 `POSTGRES_PASSWORD`。用引号包住值，密码中的每个 `$` 写作 `$$`。这会把密码保存在本地配置中，覆盖同名项目变量，请勿分享该文件。
-
-请限制 Docker 管理权限。如使用 `.env`，执行 `chmod 600 .env` 并避免提交或公开该文件。Docker 管理员可以查看容器环境变量，`docker compose config` 和 `docker inspect` 的完整输出也可能包含明文密码。只检查配置可用 `docker compose config --quiet`。缺少必填变量或值为空时，Compose 会提示变量名。
+私有副本含明文密码，切勿提交到 Git、打包发布或发给他人。请限制 Docker 管理权限，管理员可通过 `docker inspect` 等命令查看容器环境变量。用 `docker compose config --quiet` 检查配置格式可避免打印密码，密码有效性由数据库启动时检查。
 
 在项目目录启动服务。
 
 ```sh
-docker compose up -d
+docker compose config --quiet
+docker compose up -d --wait
+docker compose ps -a
 ```
 
-默认只创建两个容器。通过 `docker compose ps -a` 查看状态。等 `postgres` 和 `app` 都显示 `healthy` 后，按[首个管理员](#首个管理员)的说明在网页建号。
+确认 `postgres` 和 `app` 两个容器都显示 `healthy` 后，按[首个管理员](#首个管理员)的说明在网页建号。
 
 ### 离线制作与导入
 
-在可联网的 x86-64 Linux 主机上进入源码根目录，使用与 NAS 匹配的镜像架构。仓库中的 [docker-compose.yml](../deploy/docker-compose.yml) 已固定本地应用镜像名。需要自行制作包时执行以下命令。
+在可联网的 x86-64 Linux 主机上进入源码根目录，使用与 NAS 匹配的镜像架构。需要自行制作包时执行以下命令。
 
 ```sh
 docker build -t localhost/thinkflow:local .
@@ -56,21 +51,25 @@ docker build -t localhost/thinkflow:postgres-18.7 ./deploy/postgres
 docker image save localhost/thinkflow:local localhost/thinkflow:postgres-18.7 | gzip > thinkflow-linux-amd64.tar.gz
 ```
 
-将镜像包及对应的单文件配置复制到 NAS 的独立目录。若有配套的 `SHA256SUMS`，先执行 `sha256sum -c SHA256SUMS`。再执行 `docker load -i thinkflow-linux-amd64.tar.gz` 并按上节启动。默认配置使用本地已有镜像，镜像包和配置的标签须一致。
+将镜像包与仓库根目录的 `compose.yaml` 复制到 NAS 的独立私有目录。若有配套的 `SHA256SUMS`，先执行 `sha256sum -c SHA256SUMS`。按以下步骤导入并启动。
+
+1. 执行 `docker load -i thinkflow-linux-amd64.tar.gz`。
+2. 将私有副本中 `app` 和 `postgres` 的 `image` 分别改为 `localhost/thinkflow:local` 和 `localhost/thinkflow:postgres-18.7`，将两处 `pull_policy` 都改为 `never`。
+3. 按上节填写[数据库配置](#数据库配置)并启动。
 
 直接从源码启动见 [README](../README.md#从源码构建)。如构建网络使用自有 HTTPS 代理 CA，可运行 `docker build -t localhost/thinkflow:local --secret id=npm_ca,src=/etc/ssl/certs/ca-certificates.crt .`，将路径改成已信任的 CA 文件。
 
 ### NAS 目录与权限
 
-目录版的相对路径以主 Compose 文件所在目录为准。**选择存放 YAML 的目录即可确定所有数据的位置。** 请使用 NAS 本地磁盘，限制整个项目目录的访问权限，避免公开共享或同步密钥。
+相对路径以 `compose.yaml` 所在目录为准。**选择存放 YAML 的目录即可确定所有数据的位置。** 请使用 NAS 本地磁盘，限制整个项目目录的访问权限，避免公开共享或同步密钥。
 
-| 目录版自动创建的路径 | 命名卷版对应卷 | 内容 |
-| --- | --- | --- |
-| `./data/pgdata` | `pgdata` | PostgreSQL 18.7 数据库 |
-| `./data/app/assets` | `assets` | 文档附件 |
-| `./data/app/backups` | `backups` | 整站备份 |
+| 自动创建的路径 | 内容 |
+| --- | --- |
+| `./data/pgdata` | PostgreSQL 18.7 数据库 |
+| `./data/app/assets` | 文档附件 |
+| `./data/app/backups` | 整站备份 |
 
-[PostgreSQL 18 官方镜像](https://github.com/docker-library/docs/blob/master/postgres/README.md#pgdata)将卷挂载到 `/var/lib/postgresql`，实际数据目录为 `/var/lib/postgresql/18/docker`。使用目录版时，对应的 NAS 路径是 `./data/pgdata/18/docker`。请保留整个 `pgdata` 挂载和默认 `PGDATA`，无需创建版本子目录。
+[PostgreSQL 18 官方镜像](https://github.com/docker-library/docs/blob/master/postgres/README.md#pgdata)将卷挂载到 `/var/lib/postgresql`，实际数据目录为 `/var/lib/postgresql/18/docker`。对应的 NAS 路径是 `./data/pgdata/18/docker`。请保留整个 `pgdata` 挂载和默认 `PGDATA`，无需创建版本子目录。
 
 如需核对运行版本和实际存储路径，可在项目目录执行以下命令。输出应为 `180007|/var/lib/postgresql/18/docker`。
 
@@ -80,13 +79,13 @@ docker compose exec -T postgres psql -XAt -U postgres -d postgres -c "SELECT cur
 
 若要把备份放到另一块硬盘，**第一次启动前**将 `./data/app/backups:/backups` 改为专用空目录的映射，例如 `/volume2/thinkflow-backups:/backups`。请保留右侧的容器路径。若 NAS 管理器不支持相对路径，将文件里的所有 `./data/` 统一替换成同一个专用绝对路径，例如 `/volume1/docker/thinkflow/data/`。
 
-目录版由 Go 应用自动初始化权限。Compose 中的 `user: "0:0"` 用于启动阶段，仅保留 `CHOWN`、`SETGID` 和 `SETUID`，并禁止进程通过执行新程序获得额外权限。对附件和备份目录，只有空目录且所有者为 root 时才会将其交给应用账号并设为 `0700`。其他目录仅检查访问权限，不递归改动文件。
+Go 应用自动初始化权限。Compose 中的 `user: "0:0"` 用于启动阶段，仅保留 `CHOWN`、`SETGID` 和 `SETUID`，并禁止进程通过执行新程序获得额外权限。对附件和备份目录，只有空目录且所有者为 root 时才会将其交给应用账号并设为 `0700`。其他目录仅检查访问权限，不递归改动文件。
 
-Go 进程在连接数据库和监听端口前切换到应用账号，默认 UID/GID 为 `1000:1000`。命名卷版直接以 `1000:1000` 启动。应用使用普通数据库账号，数据库管理员密码仅传给 PostgreSQL 容器。
+Go 进程在连接数据库和监听端口前切换到应用账号，默认 UID/GID 为 `1000:1000`。应用使用普通数据库账号，数据库管理员密码仅传给 PostgreSQL 容器。
 
 #### NAS 账号映射
 
-目录版使用 Compose 项目环境中的 `PUID` 和 `PGID` 指定容器内应用的用户 ID 和主组 ID。对应的配置为 `${PUID-1000}` 和 `${PGID-1000}`。只有未设置的项才取默认值 `1000`，显式空值或非法值会导致启动失败。保留启动设置 `user: "0:0"`，无需修改 PostgreSQL。
+使用 Compose 项目环境中的 `PUID` 和 `PGID` 指定容器内应用的用户 ID 和主组 ID。对应的配置为 `${PUID-1000}` 和 `${PGID-1000}`。只有未设置的项才取默认值 `1000`，显式空值或非法值会导致启动失败。保留启动设置 `user: "0:0"`，无需修改 PostgreSQL。
 
 首次安装前可在 NAS 项目环境中填写两个数字。使用命令行时，可在当前终端导出变量，也可选用 Compose 同目录的 `.env` 文件。终端导出的值优先于 `.env`。例如，若 `id 用户名` 显示用户 ID 为 1026、主组 ID 为 100，可执行
 
@@ -96,7 +95,7 @@ docker compose up -d
 ```
 
 - 请在后续部署中保留同样的设置。若只在终端导出，打开新终端后需要重新设置。若 NAS 管理器不支持变量替换，可直接把 `app.environment` 下两项的值改成带引号的数字。写死数字后，Compose 会忽略同名项目变量。
-- 两项都须为正整数。不能用 `0`。目录版应用切换账号时会清空附加组。数据库目录由 PostgreSQL 容器独立管理。
+- 两项都须为正整数。不能用 `0`。应用切换账号时会清空附加组。数据库目录由 PostgreSQL 容器独立管理。
 - 修改环境变量后请重新执行 `docker compose up -d` 使配置生效。仅重启旧容器不会更新变量。已有目录和文件不会被递归改属，切换账号前请核对附件、备份目录及已有内容的访问权限。使用 rootless Docker 或用户命名空间时，宿主机显示的数字可能经过映射。
 
 用以下命令核对运行中容器收到的配置、Go 主进程的身份和两个挂载目录的所有者。
@@ -109,15 +108,15 @@ docker compose exec -T app sh -c '
 '
 ```
 
-`Uid` 和 `Gid` 应分别与 `PUID` 和 `PGID` 一致，`CapEff` 为全零，`NoNewPrivs` 为 `1`。`docker compose exec app id -u` 只显示新命令的启动账号，目录版默认会显示 `0`。运行 `thinkflow` 管理命令时程序会自动切换账号。
+`Uid` 和 `Gid` 应分别与 `PUID` 和 `PGID` 一致，`CapEff` 为全零，`NoNewPrivs` 为 `1`。`docker compose exec app id -u` 只显示新命令的启动账号，默认会显示 `0`。运行 `thinkflow` 管理命令时程序会自动切换账号。
 
 #### 数据库凭据与存储路径
 
-PostgreSQL 仅在首次使用空目录时按项目环境变量创建数据库和账号。初始化完成后只在数据库目录的标识文件中记录库名和业务用户名。健康检查验证两组账号的密码、业务库所有权和 PostgreSQL 版本。应用使用同一组业务凭据进行读写、备份和恢复。
+PostgreSQL 仅在首次使用空目录时按 `compose.yaml` 中的配置创建数据库和账号。初始化完成后只在数据库目录的标识文件中记录库名和业务用户名。健康检查验证两组账号的密码、业务库所有权和 PostgreSQL 版本。应用使用同一组业务凭据进行读写、备份和恢复。
 
-**已有数据库不会随环境变量自动改名或重置密码。** 重建容器时保留原配置。若需要更换密码，请先在数据库中修改对应账号的密码，再同步更新项目环境变量并重新执行 `docker compose up -d`。出现“初始化中断”、标识不匹配或数据库持续不健康时，先检查原存储路径、首次使用的环境变量和 `docker compose logs --tail=100 postgres`。不要手写标识或删除原数据。
+**修改 Compose 文件不会自动为已有数据库改名或重置密码。** 已运行的 18.7 站点若要改用此模板，请将原项目中的四项数据库配置原样写入私有副本，保留原凭据和挂载路径。若需要更换密码，请先在数据库中修改对应账号的密码，再同步更新 `compose.yaml` 并重新执行 `docker compose up -d`。出现“初始化中断”、标识不匹配或数据库持续不健康时，先检查原存储路径、首次使用的凭据和 `docker compose logs --tail=100 postgres`。不要手写标识或删除原数据。
 
-**切换模板或改路径不会自动搬迁数据。** 日常更新请使用原项目名、原文件和原存储路径。若要从命名卷切换到目录版，先完成[整站备份](#3-创建第一次整站备份)，再按第 4 节恢复到独立空目录。核对成功前保留原站及其数据。
+**更改挂载路径不会自动搬迁数据。** 日常更新请使用原项目名、原文件和原存储路径。若要把现有 18.7 站点从命名卷迁移到本地目录，先完成[整站备份](#3-创建第一次整站备份)，再按第 4 节恢复到独立空目录。核对成功前保留原站及其数据。
 
 ### 首个管理员
 
@@ -129,31 +128,16 @@ PostgreSQL 仅在首次使用空目录时按项目环境变量创建数据库和
 
 ### 网络与存储
 
-- 映射 `8923:8080` 在主机所有接口监听。容器内部仍使用 8080。PostgreSQL 和可选 Redis 仅在内部网络使用。不要将明文 HTTP 端口直接映射到公网。防火墙请仅放行可信网段。
+- 映射 `8923:8080` 在主机所有接口监听。容器内部仍使用 8080。PostgreSQL 不向宿主机发布 5432 端口。默认网络允许容器主动访问外网。不要将明文 HTTP 端口直接映射到公网。防火墙请仅放行可信网段。
 - 局域网 HTTP 可登录、写作和保存。浏览器离线刷新和图文 ZIP 校验需要 HTTPS 或 localhost。请勿通过不可信网络传输初始化码、密码和文档。
-- 同机 HTTPS 反代可将映射改为 `127.0.0.1:8923:8080`，转发到 `http://127.0.0.1:8923`，保留 Host 并按附件大小配置请求上限。为让应用匹配 HTTPS 来源并设置安全 Cookie，在 `app.environment` 中追加 `APP_ORIGIN`，保留数据库变量及已有的 `PUID`、`PGID`。若原来使用 `environment: *database` 简写，将该行展开为下方写法。域名换成实际值，再运行 `docker compose up -d`。仅反代部署需要此项。
-
-  ```yaml
-  environment:
-    <<: *database
-    APP_ORIGIN: https://docs.example.com
-  ```
+- 同机 HTTPS 反代可将映射改为 `127.0.0.1:8923:8080`，转发到 `http://127.0.0.1:8923`，保留 Host 并按附件大小配置请求上限。为让应用匹配 HTTPS 来源并设置安全 Cookie，在 `app.environment` 下追加一行 `APP_ORIGIN: "https://docs.example.com"`，保留已有的数据库配置和 `PUID`、`PGID`。域名换成实际值，再运行 `docker compose up -d`。仅反代部署需要此项。
 - 容器化反代可接入项目的 `web` 网络并转发到 `app:8080`。不要将反代接入存储网络。
 
-## 2. 首次写作和大纲缓存
+## 2. 首次写作
 
 新建页面并输入两段正文，等待界面提示已保存。执行 `docker compose up -d --force-recreate --no-deps app`，重新登录并打开原页，核对正文和标题。
 
-默认只运行 Thinkflow 和 PostgreSQL，大纲直接从正文生成。需要缓存时，将 [compose.cache.yaml](../deploy/compose.cache.yaml) 复制到主配置所在目录，按下表命名，随后照常运行 `docker compose up -d`。Compose 会自动合并该文件。离线部署请提前导入 `redis:7-alpine`。
-
-| 当前主文件 | 可选缓存文件名 |
-| --- | --- |
-| `docker-compose.yml` | `docker-compose.override.yml` |
-| `compose.yaml` | `compose.override.yaml` |
-
-Redis 按页面和版本缓存大纲 10 分钟，不对外发布端口。中断时应用直接读取正文，恢复后自动重连。停用时先运行 `docker compose stop redis` 和 `docker compose rm -f redis`，移走缓存文件，再执行 `docker compose up -d`。仅移除这里创建的缓存服务。
-
-浏览器按需加载编辑器、导入导出、版本和备份面板。在 HTTPS 或 localhost 环境下，登录后会后台缓存离线用的静态模块。首次使用请在线打开要编辑的文档并等待缓存完成。
+大纲直接从正文生成。浏览器按需加载编辑器、导入导出、版本和备份面板。在 HTTPS 或 localhost 环境下，登录后会后台缓存离线用的静态模块。首次使用请在线打开要编辑的文档并等待缓存完成。
 
 ### 历史版本保留
 
@@ -215,9 +199,9 @@ docker compose cp app:/backups/实际备份目录名 ./backup-export/
 
 切回原站点地址后，如果浏览器提示核对草稿，请点“查看两个版本”。左侧保留本机草稿，右侧是恢复站的正文。可编辑右侧后选择“采用合并稿并保存”，或将草稿另存为新页。即使两个站点的页号和版本号相同，也不会自动提交旧草稿。
 
-在目标主机的独立空目录准备与来源匹配的应用镜像、PostgreSQL 18.7 镜像和默认单文件配置，放入含完整备份的 `backup-export` 目录。**检查目标项目名从未使用。目录版须使用全新空目录和默认相对路径，命名卷版须使用全新卷。仅更改项目名不会隔离本地绑定目录，切勿沿用指向原站的绝对路径。** 若原项目仍在同一主机运行，先将目标文件的映射从 `8923:8080` 改为 `127.0.0.1:18923:8080`，避免端口冲突。
+在目标主机的独立空目录准备与来源匹配的应用镜像、PostgreSQL 18.7 镜像和私有 `compose.yaml`，放入含完整备份的 `backup-export` 目录。**检查目标项目名从未使用。请使用全新空目录和默认相对路径。仅更改项目名不会隔离本地绑定目录，切勿沿用指向原站的绝对路径。** 若原项目仍在同一主机运行，先将目标文件的映射从 `8923:8080` 改为 `127.0.0.1:18923:8080`，避免端口冲突。
 
-先为目标项目填写[四项数据库环境变量](#数据库环境变量)。备份中不包含连接密码，目标库名、业务账号和密码可与源站不同。先单独启动数据库。不要提前启动应用服务，否则自动迁移会导致目标库非空。目录版执行 `thinkflow restore` 时只初始化目标附件目录，备份源以只读方式挂载。以下示例使用独立项目 `thinkflow-restore`。请把“实际备份目录名”换成第 3 节导出的完整目录名。
+先在目标项目的 `compose.yaml` 中填写[数据库配置](#数据库配置)。备份中不包含连接密码，目标库名、业务账号和密码可与源站不同。先单独启动数据库。不要提前启动应用服务，否则自动迁移会导致目标库非空。执行 `thinkflow restore` 时只初始化目标附件目录，备份源以只读方式挂载。以下示例使用独立项目 `thinkflow-restore`。请把“实际备份目录名”换成第 3 节导出的完整目录名。
 
 ```sh
 docker compose -p thinkflow-restore up -d --wait postgres
@@ -240,7 +224,7 @@ docker compose -p thinkflow-restore up -d --wait
 
 ### PostgreSQL 18.7 新站的日常更新
 
-先确认目标应用版本支持当前站点，等待浏览器草稿同步，按第 3 节完成整站备份并导出。保留原项目名、数据库环境变量和三个本地目录或命名卷的映射。在原目录运行以下命令。在线配置的两个服务都使用 `pull_policy: always`，每次部署都检查镜像更新，运行中的容器不会自行切换版本。离线安装需先导入配套镜像。
+先确认目标应用版本支持当前站点，等待浏览器草稿同步，按第 3 节完成整站备份并导出。保留原项目名、`compose.yaml` 内的数据库配置和三个本地目录或命名卷的映射。在原目录运行以下命令。在线配置的两个服务都使用 `pull_policy: always`，每次部署都检查镜像更新，运行中的容器不会自行切换版本。离线安装需先导入配套镜像。
 
 ```sh
 docker compose up -d --wait
@@ -248,11 +232,11 @@ docker compose ps
 curl -fsS http://127.0.0.1:8923/api/health
 ```
 
-数据库使用独立的 `postgres-18.7` 标签。临时无法访问 Docker Hub 时，可用 `docker compose up -d --pull never` 启动已有本地镜像。需要固定应用和数据库镜像时，使用对应发布工作流生成的 `thinkflow-compose` 文件包。
+数据库使用独立的 `postgres-18.7` 标签。临时无法访问 Docker Hub 时，可用 `docker compose up -d --pull never` 启动已有本地镜像。需要固定应用和数据库镜像时，从对应发布工作流生成的 `thinkflow-compose` 文件包读取两个镜像标签，仅更新私有副本中对应的 `image` 字段，保留原配置和数据路径。
 
-若日志提示版本不匹配，停止该项目并确认镜像标签和挂载路径。若提示数据库认证失败，请核对项目中的数据库环境变量。不要修改 `PG_VERSION` 或手动重置凭据。已有工作区意外出现创建管理员页面时，请先检查是否连接了空库。
+若日志提示版本不匹配，停止该项目并确认镜像标签和挂载路径。若提示数据库认证失败，请核对 `compose.yaml` 中的数据库配置与首次启动时的凭据。不要修改 `PG_VERSION` 或手动重置凭据。已有工作区意外出现创建管理员页面时，请先检查是否连接了空库。
 
-源码部署在检出新版本后执行 `docker compose up -d --build --wait`。应用启动时按顺序应用尚未登记的数据库迁移。用原账号登录，复查已有页面、历史版本和图片。若需回退，用旧镜像与升级前的备份恢复到新项目，核对后切换反代。
+源码部署在检出新版本后按 [README](../README.md#从源码构建) 重新构建两个镜像，在私有部署目录执行 `docker compose up -d --wait`。应用启动时按顺序应用尚未登记的数据库迁移。用原账号登录，复查已有页面、历史版本和图片。若需回退，用旧镜像与升级前的备份恢复到新项目，核对后切换反代。
 
 升级后请刷新已打开的编辑器。自行调用 API 的客户端应在创建或读取页面时保存返回的 `instanceId`，提交正文及恢复历史时将当时的值作为 `baseInstanceId` 与 `baseVersion`、`key` 一起发送。标识缺失或不匹配会返回 HTTP 409。应先对照服务器正文，不可直接将新标识填入旧请求重试。幂等重试成功时，`version` 对应这次请求最初提交的版本，`headVersion` 表示当前服务器版本。若后者更高，请重新读取当前正文并保留尚未同步的编辑。
 
