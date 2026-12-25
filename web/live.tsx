@@ -14,11 +14,11 @@ type Participant = { name: string; color: string }
 type Ticket = { room: string; ticket: string }
 type State = {
   ready: boolean; lost: boolean; dirty: boolean; version: number; status: string
-  participants: Participant[]; me?: string
+  participants: (Participant & { id: number })[]; me?: string; online: boolean
 }
 export type LiveSession = State & { extensions: Extensions }
 const initial: State = {
-  ready: false, lost: false, dirty: false, version: 0, status: '正在连接协作服务', participants: [],
+  ready: false, lost: false, dirty: false, version: 0, status: '正在连接协作服务', participants: [], online: false,
 }
 
 function createBinding() {
@@ -70,19 +70,20 @@ export function useLive(pageId: string, enabled: boolean, token?: string): LiveS
       if (!disposed && !stopped) setState(old => ({ ...old, ...change }))
     }
     function stop(invalid = false) {
-      update({ ready: false, lost: true, dirty: pending,
+      update({ ready: false, online: false, lost: true, dirty: pending,
         status: invalid ? '修改未被接受，请先下载草稿再重新载入' : '协作权限已变更' })
       stopped = true
       socket?.disconnect()
     }
     function offline() {
       connected = false
-      update({ status: pending ? '连接中断，修改尚未同步' : '正在重新连接' })
+      update({ online: false, status: pending ? '连接中断，修改尚未同步' : '正在重新连接' })
     }
     function participants() {
-      const all = Array.from(awareness.getStates(), ([id, entry]) =>
-        id === doc.clientID && identity ? identity : entry.user as Participant)
-        .filter(user => user?.name && user.color)
+      const all = Array.from(awareness.getStates(), ([id, entry]) => {
+        const user = id === doc.clientID && identity ? identity : entry.user as Participant
+        return { ...user, id }
+      }).filter(user => user.name && user.color)
       const key = JSON.stringify(all)
       if (previous === key) return
       previous = key
@@ -133,7 +134,7 @@ export function useLive(pageId: string, enabled: boolean, token?: string): LiveS
         onSynced() {
           connected = true
           provider.emit('synced', [])
-          update({ ready: true, status: pending ? '同步中' : '已同步' })
+          update({ ready: true, online: true, status: pending ? '同步中' : '已同步' })
         },
         onUnsyncedChanges({ number }) {
           if (number !== 0 || !pending || !connected) return
@@ -166,31 +167,99 @@ export function useLive(pageId: string, enabled: boolean, token?: string): LiveS
   return binding ? { ...state, extensions: binding.extensions } : null
 }
 
+function visibleCaret(editor: Editor | null, name: string) {
+  if (!editor || editor.isDestroyed) return
+  const caret = editor.view.dom.querySelector<HTMLElement>('.live-caret[data-name="' + CSS.escape(name) + '"]')
+  return caret?.getClientRects().length ? caret : undefined
+}
+
 export function LiveBar({ live, editor }: { live: LiveSession; editor: Editor | null }) {
   const [hint, setHint] = useState('')
+  const [target, setTarget] = useState<{id:number; following:boolean}>()
+  // Names can be recycled when a visitor leaves. Never transfer a follow
+  // session to another client with the same display name.
+  const peer = live.online && !live.lost ? live.participants.find(user => user.id === target?.id) : undefined
   useEffect(() => {
     if (!hint) return
     const id = window.setTimeout(() => setHint(''), 2400)
     return () => clearTimeout(id)
   }, [hint])
-  function locate(name: string) {
-    const caret = editor?.view.dom.querySelector<HTMLElement>('.live-caret[data-name="' + CSS.escape(name) + '"]')
-    if (!caret?.getClientRects().length) return setHint(name + ' 暂无可见光标')
-    caret.scrollIntoView({ block: 'center', inline: 'nearest' })
-    setHint('')
+  function locate(id: number, name: string) {
+    const caret = visibleCaret(editor, name)
+    if (caret) caret.scrollIntoView({block:'center', inline:'nearest', behavior:'instant'})
+    setHint(caret ? '' : name + ' 暂无可见光标')
+    setTarget({id, following:false})
   }
+  useEffect(() => {
+    if (!target) return
+    if (!editor || editor.isDestroyed || !peer) { setTarget(undefined); return }
+    const frame = editor.view.dom.closest('.ws-document')
+    const scroller = frame ?? document
+    const position = () => frame ? frame.scrollTop : window.scrollY
+    let expected = position()
+    let raf = 0
+    const stop = () => {
+      cancelAnimationFrame(raf)
+      setTarget(undefined)
+      setHint('')
+    }
+    const interrupt = (e:Event) => {
+      if (e instanceof KeyboardEvent && e.key === 'Tab') return
+      if (e.target instanceof Element && e.target.closest('.live-follow') &&
+          (e.type === 'pointerdown' || (e instanceof KeyboardEvent && e.key !== 'Escape'))) return
+      if (e.type === 'scroll' && expected === position()) return
+      stop()
+    }
+    // The caret plugin dispatches a transaction when awareness changes.
+    // Only observe its rendered position. Never change selection or focus.
+    function schedule() {
+      if (raf || !target?.following) return
+      raf = requestAnimationFrame(() => {
+        raf = 0
+        const caret = visibleCaret(editor, peer!.name)
+        if (!caret) return
+        const bounds = caret.getBoundingClientRect()
+        const viewport = frame?.getBoundingClientRect()
+        if (bounds.top < (viewport?.top ?? 0) + 110 ||
+            bounds.bottom > (viewport?.bottom ?? innerHeight) - 85 ||
+            bounds.left < 0 || bounds.right > innerWidth) {
+          caret.scrollIntoView({ block:'center', inline:'nearest', behavior:'instant' })
+          expected = position()
+        }
+      })
+    }
+    const events = ['keydown', 'pointerdown', 'wheel', 'touchmove', 'beforeinput', 'compositionstart']
+    for (const event of events) window.addEventListener(event, interrupt, true)
+    scroller.addEventListener('scroll', interrupt)
+    editor.on('transaction', schedule)
+    schedule()
+    return () => {
+      cancelAnimationFrame(raf)
+      editor.off('transaction', schedule)
+      scroller.removeEventListener('scroll', interrupt)
+      for (const event of events) window.removeEventListener(event, interrupt, true)
+    }
+  }, [editor, target, peer])
+
   return <div className="live-bar" data-saved={live.status === '已同步'}>
     <span role="status">{hint || live.status}</span>
-    {live.ready && live.participants.length > 0 && <>
+    {live.ready && live.online && live.participants.length > 0 && <>
       <span>{live.participants.length} 人在线</span>
       <div className="live-people" aria-label="正在协作">
-        {live.participants.map(({ name, color }) => name === live.me
-          ? <span key={name} title={name + '（我）'} style={{ background: color }}>我</span>
-          : <button key={name} type="button" style={{ background: color }} aria-label={'定位' + name + '的光标'}
-              title={'定位' + name + '的光标'} onMouseDown={e => e.preventDefault()} onClick={() => locate(name)}>
+        {live.participants.map(({ id, name, color }) => name === live.me
+          ? <span key={id} title={name + '（我）'} style={{ background: color }}>我</span>
+          : <button key={id} type="button" style={{ background: color }} aria-label={'定位' + name + '的光标'}
+              title={'定位或跟随' + name + '的光标'} onMouseDown={e => e.preventDefault()} onClick={() => locate(id,name)}>
               {name.startsWith('作者') ? '作' : name.slice(3)}
             </button>)}
       </div>
+      {peer && target && <div className="live-follow" onMouseDown={e => e.preventDefault()}>
+        <span>{target.following ? '正在跟随 ' : ''}{peer.name}</span>
+        {target.following
+          ? <button type="button" onClick={() => setTarget(undefined)}>停止跟随</button>
+          : <button type="button" onClick={() => setTarget({...target, following:true})}>跟随光标</button>}
+        <button type="button" aria-label="关闭跟随提示" title="退出（Esc）" onClick={() => setTarget(undefined)}>×</button>
+      </div>}
     </>}
   </div>
 }

@@ -25,6 +25,8 @@ export type Modal = {
   page?: Page
   parentId?: string
   query?: string
+  blockId?: string
+  discussion?: boolean
 }
 
 export default function Dialog({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {

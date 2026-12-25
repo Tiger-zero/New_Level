@@ -2,11 +2,12 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { api, HttpError, uuid } from './data'
 import './sharing.css'
 
-export type Access = 'off' | 'read' | 'write'
-type Comment = { id: string; body: string; quote: string; createdAt: string; resolved: boolean; current: boolean; guest: boolean }
+export type Access = 'off' | 'read' | 'write' | 'form'
+type Comment = { id: string; body: string; quote: string; blockId?: string; located: boolean; createdAt: string; resolved: boolean; current: boolean; guest: boolean }
 type Feedback = { generation?: string; fields: string[]; revision: string; comments: Comment[]; more: boolean }
 type ResponseRow = { id: string; createdAt: string; fields: string[]; answers: string[] }
-type Inbox = { responses: ResponseRow[]; more: boolean }
+type Group = { latest: string; fields: string[]; count: number }
+type Inbox = { responses: ResponseRow[]; more: boolean; groups?: Group[] }
 
 export function message(e: unknown) {
   return e instanceof HttpError ? e.message : '无法连接服务器，请检查网络后重试。'
@@ -39,7 +40,10 @@ function date(value: string) {
   return new Date(value).toLocaleString('zh-CN', {year:'numeric',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})
 }
 
-export function Discussion({role, quote = '', canPost}: {role: Role; quote?: string; canPost: boolean}) {
+export function Discussion({role, quote = '', blockId, canPost, onLocate, onPost}: {
+  role: Role; quote?: string; blockId?: string; canPost: boolean
+  onLocate: (id: string) => void; onPost?: () => void
+}) {
   const [state, setState] = useState<Feedback>()
   const [pending, setPending] = useState(false)
   const [text, setText] = useState('')
@@ -66,10 +70,11 @@ export function Discussion({role, quote = '', canPost}: {role: Role; quote?: str
   function post(e: FormEvent) {
     e.preventDefault()
     void perform(async () => {
-      await call(role, 'comments', 'POST', {body: text, quote: selection, key, generation: state?.generation})
+      await call(role, 'comments', 'POST', {body: text, quote: selection, blockId: selection ? blockId : undefined, key, generation: state?.generation})
       setText('')
       setKey(uuid())
       setSelection('')
+      onPost?.()
       await load()
     })
   }
@@ -86,9 +91,9 @@ export function Discussion({role, quote = '', canPost}: {role: Role; quote?: str
         <textarea rows={3} placeholder="写下问题或建议，持本次读写链接的人可见" maxLength={1000} required
           disabled={pending} value={text} onChange={e => {setText(e.target.value);setKey(uuid())}}/>
       </label>
-      {selection && <blockquote>{selection} <button type="button" disabled={pending} onClick={() => setSelection('')}>移除引用</button></blockquote>}
+      {selection && <blockquote>{selection} <button type="button" disabled={pending} onClick={() => {setSelection(''); setKey(uuid())}}>移除引用</button></blockquote>}
       <footer><button className="ws-primary" disabled={!state || pending || !text.trim()}>发表评论</button></footer>
-    </form> : <p>开启「允许读写」后可与访客讨论。历史评论仅你可见。</p>}
+    </form> : <p>开启「允许读写」并允许编辑正文后可与访客讨论。历史评论仅你可见。</p>}
     <div className="share-line">
       <label><input type="checkbox" checked={openOnly} onChange={e => setOpenOnly(e.target.checked)}/>仅看未解决</label>
       <button disabled={pending} onClick={() => void perform(load)}>刷新讨论</button>
@@ -100,7 +105,11 @@ export function Discussion({role, quote = '', canPost}: {role: Role; quote?: str
         <strong>{c.guest ? '匿名访客' : '页面所有者'}</strong>
         <span>{!c.current && '历史链接 · '}{date(c.createdAt)}</span>
       </div>
-      {c.quote && <blockquote>{c.quote}</blockquote>}
+      {c.quote && <blockquote>{c.blockId && c.located
+        ? <button className="share-quote" title="定位原段" onClick={() => onLocate(c.blockId!)}>
+            {c.quote}<small>定位原段 ↗</small>
+          </button>
+        : <>{c.quote}{c.blockId && <small>原段已移除</small>}</>}</blockquote>}
       <p>{c.body}</p>
       {!guest ? <footer><button disabled={pending} onClick={() => resolve(c)}>{c.resolved ? '重新打开' : '标为已解决'}</button></footer>
         : c.resolved && <small>已解决</small>}
@@ -133,7 +142,7 @@ export function FormSetup({pageId, enabled}: {pageId: string; enabled: boolean})
   }
   return <div className="share-pane">
     <p>每行一个必填问题，最多 12 个，每题最多 80 字。答卷只进入你的收件箱，不写入正文。</p>
-    {!enabled && <p className="share-hint">可先设置问题。只有开启「允许读写」的链接才能填写，访客也能修改正文。</p>}
+    {!enabled && <p className="share-hint">可先设置问题。开启「允许读写」后可限制访客仅提交表单，禁止修改正文。</p>}
     <label>表单问题
       <textarea rows={5} value={fields} disabled={pending || revision === undefined}
         onChange={e => {setFields(e.target.value); setStatus('')}} placeholder={'姓名\n可参加的时间\n希望讨论的话题'}/>
@@ -156,12 +165,22 @@ export function Responses({pageId}: {pageId: string}) {
     try {
       const before = earlier && inbox?.responses.at(-1)?.id
       const data = await call<Inbox>({pageId}, 'responses' + (before ? '?before=' + before : ''))
-      setInbox(before && inbox ? {...data, responses: [...inbox.responses,...data.responses]} : data)
+      setInbox(before && inbox ? {...data, groups: inbox.groups, responses: [...inbox.responses,...data.responses]} : data)
     } catch (e) { setError(message(e)) } finally { setPending(false) }
   }
   useEffect(() => { void load() }, [pageId])
   return <div className="share-pane">
-    <div className="share-line"><strong>答卷仅你可见</strong><button disabled={pending} onClick={() => load()}>刷新收件箱</button></div>
+    <div className="share-line">
+      <strong>共 {inbox?.groups?.reduce((n, group) => n + group.count, 0) ?? 0} 份答卷 · 仅你可见</strong>
+      <button disabled={pending} onClick={() => load()}>刷新收件箱</button>
+    </div>
+    {inbox?.groups?.length ? <div className="share-summary">
+      <p className="share-hint">按提交时的问题和顺序分组，导出该组全部答卷。</p>
+      {inbox.groups.map(group => <div key={group.latest} className="share-line">
+        <div><strong>{group.count} 份</strong> · {group.fields.join(' / ')}</div>
+        <a download href={'/api/pages/' + pageId + '/responses/' + group.latest + '/csv'}>导出 CSV</a>
+      </div>)}
+    </div> : null}
     {error && <p role="alert">{error}</p>}
     {!inbox?.responses.length && <p className="share-hint">{pending ? '正在读取…' : '暂无答卷。'}</p>}
     {inbox?.responses.map(row => <article key={row.id}>

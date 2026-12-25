@@ -15,6 +15,7 @@ func (a *App) registerFeedback(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/pages/{id}/feedback", a.handle(a.feedback(false)))
 	mux.HandleFunc("PUT /api/pages/{id}/form", a.handle(a.configureForm))
 	mux.HandleFunc("GET /api/pages/{id}/responses", a.handle(a.listResponses))
+	mux.HandleFunc("GET /api/pages/{id}/responses/{group}/csv", a.handle(a.exportResponses))
 	mux.HandleFunc("POST /api/pages/{id}/comments", a.handle(a.addComment(false)))
 	mux.HandleFunc("PATCH /api/pages/{id}/comments/{comment}", a.handle(a.resolveComment))
 	mux.HandleFunc("GET /api/share/feedback", public(a.feedback(true)))
@@ -28,7 +29,7 @@ func (a *App) registerFeedback(mux *http.ServeMux) {
 func feedbackPage(ctx context.Context, tx pgx.Tx, r *http.Request, guest, write bool) (string, error) {
 	if guest {
 		id, mode, err := shareAccess(ctx, tx, r, write)
-		if err == nil && mode != "write" {
+		if err == nil && mode != "write" && mode != "form" {
 			return "", fail(403, "仅允许读写的链接可参与讨论和填写")
 		}
 		return id, err
@@ -47,6 +48,8 @@ type comment struct {
 	ID        string    `json:"id"`
 	Body      string    `json:"body"`
 	Quote     string    `json:"quote"`
+	BlockID   string    `json:"blockId,omitempty"`
+	Located   bool      `json:"located"`
 	Guest     bool      `json:"guest"`
 	Resolved  bool      `json:"resolved"`
 	Current   bool      `json:"current"`
@@ -85,16 +88,22 @@ func (a *App) feedback(guest bool) handler {
 				return err
 			}
 			var revision string
+			var formOnly bool
 			var fields []string
 			var version int
-			err = tx.QueryRow(ctx, `SELECT COALESCE(f.revision::text,''),COALESCE(f.fields,'{}'),p.head_version
-    FROM pages p LEFT JOIN page_forms f ON f.page_id=p.id WHERE p.id=$1`, id).Scan(&revision, &fields, &version)
+			err = tx.QueryRow(ctx, `SELECT COALESCE(f.revision::text,''),COALESCE(f.fields,'{}'),p.head_version,COALESCE(p.share_mode='form',false)
+    FROM pages p LEFT JOIN page_forms f ON f.page_id=p.id WHERE p.id=$1`, id).Scan(&revision, &fields, &version, &formOnly)
 			if err != nil {
 				return err
 			}
-			rows, err := tx.Query(ctx, `SELECT c.id::text,c.body,c.quote,c.guest,c.resolved,
+			if guest && formOnly {
+				result = M{"fields": fields, "revision": revision}
+				return nil
+			}
+			rows, err := tx.Query(ctx, `SELECT c.id::text,c.body,c.quote,COALESCE(c.block_id::text,''),b.id IS NOT NULL,c.guest,c.resolved,
     COALESCE(c.grant_hash=p.share_token_hash,false),c.created_at
     FROM page_comments c JOIN pages p ON p.id=c.page_id
+    LEFT JOIN blocks b ON b.page_id=c.page_id AND b.id=c.block_id
     WHERE c.page_id=$1 AND (NOT $2 OR c.grant_hash=p.share_token_hash) AND c.id<$3
     ORDER BY c.id DESC LIMIT 51`, id, guest, before)
 			if err != nil {
@@ -123,13 +132,16 @@ func feedbackText(raw string, limit int) bool {
 
 func (a *App) addComment(guest bool) handler {
 	return func(w http.ResponseWriter, r *http.Request) error {
-		var body struct{ Key, Body, Quote, Generation string }
+		var body struct{ Key, Body, Quote, Generation, BlockID string }
 		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 		if err := decode(r, &body); err != nil {
 			return err
 		}
 		body.Body = strings.TrimSpace(body.Body)
 		body.Quote = strings.TrimSpace(body.Quote)
+		if body.BlockID != "" && (!validUUID(body.BlockID) || body.Quote == "") {
+			return fail(400, "无效的引用位置")
+		}
 		if !validUUID(body.Key) || body.Body == "" || !feedbackText(body.Body, 1000) || !feedbackText(body.Quote, 160) {
 			return fail(400, "请输入 1 至 1000 字的评论，引用限 160 字")
 		}
@@ -148,17 +160,19 @@ func (a *App) addComment(guest bool) handler {
 					return fail(409, "分享链接已更换，请重新打开面板核对讨论对象")
 				}
 			}
-			tag, err := tx.Exec(ctx, `INSERT INTO page_comments(page_id,grant_hash,request_id,guest,body,quote)
-    SELECT id,share_token_hash,$2,$3,$4,$5 FROM pages WHERE id=$1 AND share_mode='write'
+			tag, err := tx.Exec(ctx, `INSERT INTO page_comments(page_id,grant_hash,request_id,guest,body,quote,block_id)
+    SELECT id,share_token_hash,$2,$3,$4,$5,NULLIF($6,'')::uuid FROM pages WHERE id=$1 AND share_mode='write'
     AND share_instance_id=`+instanceField+`
+    AND ($6='' OR EXISTS (SELECT FROM blocks WHERE page_id=$1 AND id=NULLIF($6,'')::uuid))
     ON CONFLICT(page_id,request_id) DO UPDATE SET request_id=EXCLUDED.request_id
     WHERE page_comments.body=EXCLUDED.body AND page_comments.quote=EXCLUDED.quote
-      AND page_comments.guest=EXCLUDED.guest AND page_comments.grant_hash=EXCLUDED.grant_hash`, id, body.Key, guest, body.Body, body.Quote)
+      AND page_comments.block_id IS NOT DISTINCT FROM EXCLUDED.block_id
+      AND page_comments.guest=EXCLUDED.guest AND page_comments.grant_hash=EXCLUDED.grant_hash`, id, body.Key, guest, body.Body, body.Quote, body.BlockID)
 			if err != nil {
 				return err
 			}
 			if tag.RowsAffected() != 1 {
-				return fail(409, "请确认当前读写分享状态后重新发表评论")
+				return fail(409, "请确认分享权限与引用段落仍有效，或移除引用后重试")
 			}
 			return nil
 		})
@@ -314,5 +328,15 @@ func (a *App) listResponses(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return respond(w, 200, M{"responses": records[:min(len(records), 25)], "more": len(records) > 25})
+	result := M{"responses": records[:min(len(records), 25)], "more": len(records) > 25}
+	if r.URL.Query().Get("before") == "" && len(records) > 0 {
+		// Pin every group to its latest visible answer, so a concurrent
+		// submission cannot change the number of rows in a download.
+		groups, err := a.responseGroups(r, records[0].ID)
+		if err != nil {
+			return err
+		}
+		result["groups"] = groups
+	}
+	return respond(w, 200, result)
 }

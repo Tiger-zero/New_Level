@@ -5,18 +5,19 @@ import { Discussion, FormSetup, Responses, message, type Access } from './Partic
 
 type Grant = { mode: Access; token?: string; live?: boolean }
 const tabs = ['分享链接', '讨论', '表单', '收件箱']
-const levels = {off: '未分享', read: '仅可阅读', write: '允许读写'}
+const levels = {off: '未分享', read: '仅可阅读', write: '允许读写', form: '仅允许填表'}
 
-export default function SharePanel({pageId, title, quote, unsaved, liveDirty, onModeChange}: {
-  pageId: string; title: string; quote?: string; unsaved: boolean
+export default function SharePanel({pageId, title, quote, blockId, discussion, onLocate, unsaved, liveDirty, onModeChange}: {
+  pageId: string; title: string; quote?: string; blockId?: string; discussion?: boolean; unsaved: boolean
+  onLocate: (id: string) => void
   liveDirty: boolean; onModeChange: (enabled:boolean) => void
 }) {
   const path = 'pages/' + pageId + '/share'
   const [grant,setGrant] = useState<Grant>()
-  const [choice,setChoice] = useState<'read'|'write'>('read')
+  const [choice,setChoice] = useState<'read'|'write'|'form'>('read')
   const [confirm,setConfirm] = useState<'replace'|'stop'>()
   const [pending,setPending] = useState(false)
-  const [tab,setTab] = useState(tabs[0])
+  const [tab,setTab] = useState(tabs[discussion ? 1 : 0])
   const [error,setError] = useState('')
   const [status,setStatus] = useState('')
   const link = useRef<HTMLInputElement>(null)
@@ -28,7 +29,7 @@ export default function SharePanel({pageId, title, quote, unsaved, liveDirty, on
       if (!active) return
       setGrant(g)
       onModeChange(!!g.live)
-      if (g.mode === 'write') setChoice('write')
+      if (g.mode !== 'off') setChoice(g.mode)
     },e => { if (active) setError(message(e)) })
     return () => { active = false }
   },[path])
@@ -38,7 +39,8 @@ export default function SharePanel({pageId, title, quote, unsaved, liveDirty, on
     setError('')
     setStatus('')
     try {
-      const result = await api<Grant>(path,stop ? 'DELETE' : 'PUT',stop ? undefined : {mode:choice})
+      const result = await api<Grant>(path,stop ? 'DELETE' : 'PUT',stop ? undefined :
+        choice === 'form' ? {mode:'write',formOnly:true} : {mode:choice})
       setGrant(result)
       onModeChange(!!result.live)
       setConfirm(undefined)
@@ -74,12 +76,20 @@ export default function SharePanel({pageId, title, quote, unsaved, liveDirty, on
       <fieldset disabled={pending || !!confirm}>
         <legend>获得链接的人无需登录</legend>
         {(['read','write'] as const).map(mode => <label key={mode} className="share-choice">
-          <input type="radio" name="grant" aria-label={levels[mode]} checked={choice===mode}
+          <input type="radio" name="grant" aria-label={levels[mode]} checked={choice===mode || (mode==='write' && choice==='form')}
             onChange={() => {setChoice(mode);setStatus('')}}/>
           <span><strong>{levels[mode]}</strong>
-            <small>{mode==='read' ? '查看正文和下载本页附件' : '可修改正文和表格、勾选待办、评论和提交表单'}</small></span>
+            <small>{mode==='read' ? '查看正文和下载本页附件' : '默认可修改正文、勾选待办、评论和提交表单'}</small></span>
         </label>)}
+        {choice!=='read' && <label className="share-form-only">
+          <input type="checkbox" checked={choice==='form'} onChange={e => {
+            setChoice(e.target.checked ? 'form' : 'write')
+            setStatus('')
+          }}/>
+          仅允许提交表单
+        </label>}
       </fieldset>
+      {choice==='form' && <p className="share-hint">访客可以阅读和填写表单，无法编辑正文、参与讨论或查看答卷。请在「表单」中设置问题。</p>}
       {choice==='write' && <p className="share-warning">链接可被转发，任何持有者都能修改本页。请只发给可信的人。</p>}
       {grant.live && choice === 'write' && <p className="share-hint">实时协作已开启。正文修改自动同步，编辑时可看到彼此的光标。</p>}
       {unsaved && <p className="share-warning">当前有未同步的修改，请先保存后再生成链接。</p>}
@@ -106,8 +116,8 @@ export default function SharePanel({pageId, title, quote, unsaved, liveDirty, on
         </button>
       </footer>}
     </div>}
-    {grant && tab === tabs[1] && <Discussion role={{pageId}} quote={quote} canPost={grant.mode==='write'}/>}
-    {grant && tab === tabs[2] && <FormSetup pageId={pageId} enabled={grant.mode==='write'}/>}
+    {grant && tab === tabs[1] && <Discussion role={{pageId}} quote={quote} blockId={blockId} onLocate={onLocate} canPost={grant.mode==='write'}/>}
+    {grant && tab === tabs[2] && <FormSetup pageId={pageId} enabled={grant.mode==='write' || grant.mode==='form'}/>}
     {grant && tab === tabs[3] && <Responses pageId={pageId}/>}
   </div>
 }

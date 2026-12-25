@@ -24,6 +24,10 @@ func TestPostgresVersion(t *testing.T) {
 
 func testEmptyApp(t *testing.T) *App {
 	t.Helper()
+	// Keep HTTP-only fixtures isolated from a running developer workspace.
+	// Live tests attach their own test server with a dedicated secret.
+	t.Setenv("COLLAB_URL", "")
+	t.Setenv("COLLAB_SECRET", "")
 	base := os.Getenv("TEST_DATABASE_URL")
 	if base == "" {
 		t.Skip("set TEST_DATABASE_URL to run PostgreSQL integration tests")

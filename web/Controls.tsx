@@ -15,7 +15,7 @@ export function Tool({ name, label, click, pressed, expanded, hint, disabled }: 
       aria-expanded={expanded}
       title={hint || label}
       onMouseDown={(e) => {
-        if (['tree', 'pin', 'outline', 'focus', 'search'].includes(name) && document.activeElement?.closest('.tiptap'))
+        if (['tree', 'pin', 'outline', 'focus', 'search', 'more'].includes(name) && document.activeElement?.closest('.tiptap'))
           e.preventDefault()
       }}
       onClick={click}

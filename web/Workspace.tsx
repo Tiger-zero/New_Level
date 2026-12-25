@@ -13,6 +13,7 @@ import { ThemePicker } from './Theme'
 import BackupNotice from './BackupNotice'
 import { Tool } from './Controls'
 import CommandHelp from './CommandHelp'
+import { commentSelection } from './commentAnchor'
 import { dailyDoc, DailySettings, TemplatePicker, templateDoc } from './Templates'
 import Dialog, { type Modal } from './Dialog'
 import { feature } from './feature'
@@ -211,8 +212,8 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
   }
   const manage = useCallback((type: Modal['type'], page?: Page, parentId?: string) => {
     setMenu('')
-    setModal({ type, page, parentId, query: type === 'search' ? selectedText() :
-      type === 'share' ? Array.from(selectedText()).slice(0, 160).join('') : undefined })
+    setModal({ type, page, parentId, query: type === 'search' ? selectedText() : undefined,
+      ...(type === 'share' ? commentSelection('.ws-document') : {}) })
     setError('')
   }, [])
   const showReference = useCallback((id:string, block?:string) => {
@@ -543,6 +544,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
   }
   const livePages = useMemo(() => pages.filter((p) => !p.deletedAt), [pages])
   const current = livePages.find((p) => p.id === active?.page.id) || active?.page
+  const [unresolved, setUnresolved] = useState(0)
   const [remoteVersion, setRemoteVersion] = useState(0)
   const managingShare = modal?.type === 'share'
   const syncMode = useCallback((writer: Writer, enabled: boolean, reset = false) => {
@@ -565,6 +567,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
   })
   useEffect(() => {
     setRemoteVersion(0)
+    setUnresolved(0)
     if (!active || managingShare) return
     let live = true, checking = false, timer: number
     const check = async () => {
@@ -572,10 +575,11 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
       checking = true
       clearTimeout(timer)
       try {
-        const result = await api<{version:number; live?:boolean}>('pages/' + active.page.id + '/share')
+        const result = await api<{version:number; live?:boolean; unresolved?:number}>('pages/' + active.page.id + '/share')
         if (!live) return
         observeSharing(active, !!result.live)
         setRemoteVersion(result.version)
+        setUnresolved(result.unresolved ?? 0)
       } catch { /* A failed check must never interrupt writing. */ }
       finally { checking = false }
       if (live) timer = window.setTimeout(check, 15000)
@@ -763,6 +767,14 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
           </nav>
           {active && !active.page.live && <SaveStatus writer={active} hasDrafts={drafts.length > 0} />}
           <div className="ws-top-tools">
+            {current && unresolved > 0 && <button className="ws-icon" title={unresolved+' 条未解决评论'}
+              aria-label={unresolved+' 条未解决评论'} onMouseDown={e => e.preventDefault()}
+              onClick={() => setModal({type:'share', page:current, discussion:true, ...commentSelection('.ws-document')})}>
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M5 3h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" stroke="currentColor" strokeWidth="1.5"/>
+                <text x="12" y="13.4" textAnchor="middle" fontSize="10" fill="currentColor">{unresolved > 99 ? '…' : unresolved}</text>
+              </svg>
+            </button>}
             <Tool name="search" label="搜索" click={() => manage('search')} />
             {active && !mobileRead && (
               <>
@@ -794,7 +806,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
                   <button disabled={busy} onClick={openToday}><Icon name="today" />今日速记</button>
                   {current && (
                     <>
-                      <button onClick={() => manage('share', current)}><Icon name="share" />分享与协作</button>
+                      <button onMouseDown={e => e.preventDefault()} onClick={() => manage('share', current)}><Icon name="share" />分享与协作</button>
                       <button onClick={() => manage('rename', current)}><Icon name="newPage" />重命名</button>
                       {mobileRead && <button onClick={() => manage('history')}><Icon name="history" />版本历史</button>}
                       <button onClick={() => manage('exchange')}><Icon name="exchange" />导入与导出</button>
@@ -951,7 +963,8 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
           )}
           {modal.type === 'help' && <CommandHelp />}
           {modal.type === 'share' && modal.page && active && <SharePanel key={modal.page.id}
-            pageId={modal.page.id} title={modal.page.title} quote={modal.query}
+            pageId={modal.page.id} title={modal.page.title} quote={modal.query} blockId={modal.blockId}
+            discussion={modal.discussion} onLocate={id => { close(); setJump({id, seq:performance.now()}) }}
             onModeChange={enabled => syncMode(active, enabled)} liveDirty={!!active.room?.dirty}
             unsaved={active.dirty || active.saving || !!active.room?.dirty}/>}
           {modal.type === 'trash' && (

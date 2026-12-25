@@ -137,7 +137,7 @@ func (a *App) routes(web fs.FS) http.Handler {
 				}
 				// Reject invalid and read-only links before reading a potentially
 				// large body. Revalidate under a row lock before any change.
-				if _, _, err := a.checkShare(r, true); err != nil {
+				if err := a.checkShareWrite(r); err != nil {
 					writeError(w, err)
 					return
 				}

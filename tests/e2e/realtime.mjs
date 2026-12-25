@@ -48,6 +48,7 @@ try {
   const { id: assetId } = await image.json()
   const { id } = await api('pages', { title: '协作 ' + randomUUID().slice(0, 8), doc: { type: 'doc', content: [
     paragraph('周末计划'),
+    ...Array.from({length:40}, (_,i) => paragraph('行程 ' + (i+1))),
     { type: 'table', content: [{ type: 'tableRow', content: [
       { type: 'tableCell', content: [paragraph('目的地')] },
       { type: 'tableCell', content: [paragraph('出发时间')] },
@@ -101,6 +102,22 @@ try {
   await owner.locator('.live-caret[data-name^="访客"]').waitFor({state:'attached'})
   await owner.locator('.live-selection').waitFor()
   await owner.locator('.live-people button').click()
+  await button(owner,'跟随光标').click()
+  await body(guest).getByText('行程 40', {exact:true}).click()
+  await owner.waitForFunction(() => {
+    const bounds = document.querySelector('.live-caret')?.getBoundingClientRect()
+    return bounds && bounds.top > 80 && bounds.bottom < innerHeight && document.querySelector('.ws-document').scrollTop > 0
+  })
+  await button(owner,'停止跟随').waitFor()
+  await owner.keyboard.press('Escape')
+  await owner.locator('.live-follow').waitFor({state:'detached'})
+  await first(guest).click()
+  await owner.locator('.live-people button').click()
+  await button(owner,'跟随光标').click()
+  await owner.mouse.wheel(0,70)
+  await owner.locator('.live-follow').waitFor({state:'detached'})
+  assert.equal((await api(path)).version,before.version)
+  console.log('PASS 跨段持续跟随协作者光标，Esc 和滚动停止，不新增版本')
   await guest.keyboard.press('End')
   await guest.keyboard.insertText('甲')
   await contains(owner,'甲')
@@ -127,9 +144,13 @@ try {
   assert(JSON.stringify(current.doc).includes('南门'))
   console.log('PASS 并发编辑同段、表格换行、数据库快照')
 
+  await guest.locator('.live-people button').click()
+  await button(guest,'跟随光标').click()
+  await button(guest,'停止跟随').waitFor()
   await guest.context().setOffline(true)
   await guest.evaluate(() => window.currentSocket.close())
   await guest.locator('.live-bar[data-saved=false]').waitFor()
+  await guest.locator('.live-follow').waitFor({state:'detached'})
   await append(guest,first(guest),'离线')
   // Separate batches across the provider's 35 ms outgoing window.
   for (const text of ['一','二','三']) {
@@ -145,11 +166,15 @@ try {
   await contains(guest,'在线')
   const final = await first(owner).textContent()
   assert.equal(final,await first(guest).textContent())
+  await owner.locator('.live-people button').click()
+  await button(owner,'跟随光标').click()
+  await button(owner,'停止跟随').waitFor()
   await guest.close()
+  await owner.locator('.live-follow').waitFor({state:'detached'})
   await owner.reload()
   await saved(owner)
   assert.equal(await first(owner).textContent(),final)
-  assert.equal(await body(owner).locator(':scope > p').count(), 1)
+  assert.equal(await body(owner).locator(':scope > p').count(), 41)
   const snapshot = await api(path)
   assert(snapshot.version > before.version)
   console.log('PASS 断线重连合并、本地刷新后恢复、历史版本归档')
@@ -184,9 +209,21 @@ try {
   assert((await api(path)).version > edited.version)
   console.log('PASS 作者恢复历史版本后，在线访客自动重连且不会带回已撤销的内容')
 
-  const reader = await share('read')
+  await button(owner,'更多操作').click()
+  await button(owner.locator('.ws-more'),'分享与协作').click()
+  await panel.getByLabel('仅允许提交表单').check()
+  await button(panel,'更换链接').click()
+  await button(panel,'确认更换').click()
+  const limited = await panel.getByRole('textbox', { name: '分享链接', exact: true }).inputValue()
   await other.locator('.tiptap').waitFor({state:'detached'})
   assert.equal((await join(write.token,other)).status(),404)
+  await other.goto('about:blank')
+  await other.goto(limited)
+  await other.locator('.tiptap[contenteditable=false]').waitFor()
+  await button(other,'填写表单').waitFor()
+  assert.equal(await other.locator('.live-bar').count(),0)
+  assert.equal((await join(new URL(limited).hash.slice(1),other)).status(),403)
+  const reader = await share('read')
   await other.goto('about:blank')
   await other.goto('/share#' + reader.token)
   await other.locator('.tiptap[contenteditable=false]').waitFor()

@@ -26,14 +26,14 @@ func (a *App) registerShares(mux *http.ServeMux) {
 
 func (a *App) getShare(w http.ResponseWriter, r *http.Request) error {
 	var mode string
-	var version int
-	err := a.db.QueryRow(r.Context(), `SELECT head_version, CASE WHEN share_instance_id=`+instanceField+`
+	var version, unresolved int
+	err := a.db.QueryRow(r.Context(), `SELECT head_version, (SELECT count(*) FROM page_comments WHERE page_id=p.id AND NOT resolved), CASE WHEN share_instance_id=`+instanceField+`
 	    THEN share_mode ELSE 'off' END
-	    FROM pages WHERE id=$1 AND owner_id=$2 AND deleted_at IS NULL`, r.PathValue("id"), ownerID(r)).Scan(&version, &mode)
+	    FROM pages p WHERE id=$1 AND owner_id=$2 AND deleted_at IS NULL`, r.PathValue("id"), ownerID(r)).Scan(&version, &unresolved, &mode)
 	if err != nil {
 		return pageError(err)
 	}
-	return respond(w, 200, M{"mode": mode, "version": version, "live": a.live != nil && mode == "write"})
+	return respond(w, 200, a.shareStatus(mode, version, unresolved))
 }
 
 func (a *App) changeShare(w http.ResponseWriter, r *http.Request) error {
@@ -41,13 +41,20 @@ func (a *App) changeShare(w http.ResponseWriter, r *http.Request) error {
 	result := M{"mode": "off"}
 	if r.Method == http.MethodPut {
 		var body struct {
-			Mode string `json:"mode"`
+			Mode     string `json:"mode"`
+			FormOnly bool   `json:"formOnly"`
 		}
 		if err := decode(r, &body); err != nil {
 			return err
 		}
 		if body.Mode != "read" && body.Mode != "write" {
 			return fail(400, "请选择只读或读写权限")
+		}
+		if body.FormOnly {
+			if body.Mode != "write" {
+				return fail(400, "请先选择允许读写，再限制为仅允许提交表单")
+			}
+			body.Mode = "form"
 		}
 		// Never elevate or reactivate an earlier link, even when its mode
 		// matches. The secret is returned only to this creating request.
@@ -96,12 +103,16 @@ func shareError(err error) error {
 	return err
 }
 
-func permittedShare(mode string, write bool, err error) error {
+func permittedShare(r *http.Request, mode string, write bool, err error) error {
 	if err != nil {
 		return shareError(err)
 	}
 	if write && mode != "write" {
-		return fail(403, "分享者仅允许阅读")
+		// Check the exact operation both at preflight and under the page lock.
+		if mode == "form" && r.Method == http.MethodPost && r.URL.Path == "/api/share/responses" {
+			return nil
+		}
+		return fail(403, "分享者未开放此操作")
 	}
 	return nil
 }
@@ -114,44 +125,57 @@ func shareAccess(ctx context.Context, db DBTX, r *http.Request, write bool) (id 
 		lock = " FOR UPDATE"
 	}
 	err = db.QueryRow(ctx, "SELECT p.id,p.share_mode FROM pages p WHERE "+liveShare+lock, shareDigest(r)).Scan(&id, &mode)
-	if err := permittedShare(mode, write, err); err != nil {
+	if err := permittedShare(r, mode, write, err); err != nil {
 		return "", "", err
 	}
 	return id, mode, nil
 }
 
-func (a *App) checkShare(r *http.Request, write bool) (mode string, version int, err error) {
+func (a *App) checkShareWrite(r *http.Request) error {
 	digest := shareDigest(r)
 	if digest == "" {
-		return "", 0, shareError(pgx.ErrNoRows)
+		return shareError(pgx.ErrNoRows)
 	}
-	err = a.db.QueryRow(r.Context(), "SELECT p.head_version,p.share_mode FROM pages p WHERE "+liveShare, digest).Scan(&version, &mode)
-	if err := permittedShare(mode, write, err); err != nil {
-		return "", 0, err
+	var mode string
+	err := a.db.QueryRow(r.Context(), "SELECT p.share_mode FROM pages p WHERE "+liveShare, digest).Scan(&mode)
+	return permittedShare(r, mode, true, err)
+}
+
+// Only the current audience of a full edit grant may see its open count.
+const guestCommentCount = `CASE WHEN p.share_mode='write' THEN
+    (SELECT count(*) FROM page_comments c WHERE c.page_id=p.id AND c.grant_hash=p.share_token_hash AND NOT c.resolved)
+    ELSE 0 END`
+
+func (a *App) shareStatus(mode string, version, unresolved int) M {
+	status := M{"mode": mode, "version": version, "live": a.live != nil && mode == "write"}
+	if unresolved > 0 {
+		status["unresolved"] = unresolved
 	}
-	return mode, version, nil
+	return status
 }
 
 func (a *App) sharedStatus(w http.ResponseWriter, r *http.Request) error {
-	mode, version, err := a.checkShare(r, false)
+	var mode string
+	var version, unresolved int
+	err := a.db.QueryRow(r.Context(), "SELECT p.head_version,p.share_mode,"+guestCommentCount+" FROM pages p WHERE "+liveShare, shareDigest(r)).Scan(&version, &mode, &unresolved)
 	if err != nil {
-		return err
+		return shareError(err)
 	}
-	return respond(w, 200, M{"mode": mode, "version": version, "live": a.live != nil && mode == "write"})
+	return respond(w, 200, a.shareStatus(mode, version, unresolved))
 }
 
 func (a *App) sharedPage(w http.ResponseWriter, r *http.Request) error {
 	var id, title, instance, mode string
-	var version int
+	var version, unresolved int
 	var doc json.RawMessage
-	err := a.db.QueryRow(r.Context(), `SELECT p.id,p.title,p.head_version,p.share_instance_id,p.share_mode,COALESCE(d.pending,v.doc)`+currentPage+`
-	    WHERE `+liveShare, shareDigest(r)).Scan(&id, &title, &version, &instance, &mode, &doc)
+	err := a.db.QueryRow(r.Context(), `SELECT p.id,p.title,p.head_version,p.share_instance_id,p.share_mode,COALESCE(d.pending,v.doc),`+guestCommentCount+currentPage+`
+	    WHERE `+liveShare, shareDigest(r)).Scan(&id, &title, &version, &instance, &mode, &doc, &unresolved)
 	if err != nil {
 		return shareError(err)
 	}
-	return respond(w, 200, M{
-		"id": id, "title": title, "version": version, "instanceId": instance, "mode": mode, "doc": doc, "live": a.live != nil && mode == "write",
-	})
+	result := a.shareStatus(mode, version, unresolved)
+	result["id"], result["title"], result["instanceId"], result["doc"] = id, title, instance, doc
+	return respond(w, 200, result)
 }
 
 func (a *App) sharedAsset(w http.ResponseWriter, r *http.Request) error {

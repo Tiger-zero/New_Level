@@ -1,7 +1,9 @@
+import { ThemePicker } from './Theme'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { HttpError, uuid, type Doc } from './data'
 import { Brand } from './Controls'
+import { commentSelection } from './commentAnchor'
 import Dialog from './Dialog'
 import { blockOffset } from './editor/sections'
 import { mergeGuest } from './editor/mergeGuest'
@@ -11,12 +13,11 @@ import { Discussion, GuestForm, message, visitor, visitorFetch } from './Partici
 import { liveExtensions, LiveBar, useLive } from './live'
 import './editor/editor.css'
 
-type Shared = { id: string; title: string; doc: Doc; version: number; instanceId: string; mode: 'read' | 'write'; live?: boolean }
+type Shared = { id: string; title: string; doc: Doc; version: number; instanceId: string; mode: 'read' | 'write' | 'form'; live?: boolean; unresolved?: number }
 type Props = { token: string }
 type Session = { page: Shared; draft?: Doc; generation?: number }
 const expired = '分享链接无效或已关闭，请向分享者索取新链接。'
 const isExpired = (e: unknown) => e instanceof HttpError && [403,404].includes(e.status)
-const selectionText = () => Array.from(document.getSelection()?.toString().trim() || '').slice(0,160).join('')
 
 // Never point an image or attachment at the authenticated asset endpoint, even
 // momentarily. Blob URLs belong to the view, not to the stored ProseMirror doc.
@@ -70,7 +71,8 @@ function Manuscript({page, draft, generation = 0, token, revoke, replace}: Props
 }) {
   const editable = page.mode === 'write'
   const [modal,setModal] = useState<'讨论'|'填写表单'|'查看新版本'>()
-  const [quote,setQuote] = useState('')
+  const [quote,setQuote] = useState<ReturnType<typeof commentSelection>>({})
+  const [unresolved,setUnresolved] = useState(page.unresolved ?? 0)
   const [dirty,setDirty] = useState(!!draft)
   const [proposed,setProposed] = useState<{local:ProseNode; result:Session}>()
   const baseline = useRef<ProseNode | null>(null)
@@ -142,8 +144,10 @@ function Manuscript({page, draft, generation = 0, token, revoke, replace}: Props
       checking = true
       const before = editor?.state.doc
       try {
-        const current = await visitor<{version:number; live?:boolean}>(token,'/status')
+        const current = await visitor<{version:number; live?:boolean; unresolved?:number}>(token,'/status')
         if (!active) return
+        setUnresolved(current.unresolved ?? 0)
+        if (modal === '填写表单') return
         // Readers do not join the room or send presence. Replace their clean
         // snapshot on change, never a guest's in-progress manual edits.
         if ((!editable && current.version > version) ||
@@ -166,7 +170,7 @@ function Manuscript({page, draft, generation = 0, token, revoke, replace}: Props
       window.removeEventListener('online',check)
       window.removeEventListener('pageshow',check)
     }
-  }, [token,revoke,replace,editable,version,!!live,dirty,busy,editor])
+  }, [token,revoke,replace,editable,version,!!live,dirty,busy,editor,modal])
   const unsaved = dirty || live?.dirty
   useEffect(() => {
     if (!unsaved) return
@@ -222,6 +226,20 @@ function Manuscript({page, draft, generation = 0, token, revoke, replace}: Props
     catch (e) { if (isExpired(e)) revoke(); else setError(message(e)) }
     finally { setBusy(false) }
   }
+  function locateComment(id: string) {
+    setModal(undefined)
+    requestAnimationFrame(() => {
+      if (!editor || editor.isDestroyed) return
+      const pos = blockOffset(editor.state.doc, id)
+      const target = pos === null ? null : editor.view.nodeDOM(pos)
+      if (!(target instanceof Element)) return setError('此版本找不到原段，请刷新讨论或查看最新正文。')
+      // The URL fragment carries the guest credential and must not change.
+      target.scrollIntoView({block:'center'})
+      const mark = {backgroundColor:'var(--ws-tint)', boxShadow:'-3px 0 var(--ws-strong)'}
+      target.animate([mark, matchMedia('(prefers-reduced-motion: reduce)').matches ? mark : {}],
+        {id:'thinkflow-locate', duration:1200, easing:'ease-out'})
+    })
+  }
   function follow(e: React.MouseEvent) {
     if (!(e.target instanceof Element)) return
     const link = e.target.closest<HTMLAnchorElement>('a[href]')
@@ -262,11 +280,15 @@ function Manuscript({page, draft, generation = 0, token, revoke, replace}: Props
   }}>
     <header className="guest-bar">
       <Brand/>
-      <span className="guest-mode">{editable ? '允许读写' : '仅可阅读'}</span>
-      {editable && <div className="guest-actions">
-        <button onMouseDown={e => e.preventDefault()} onClick={() => {setQuote(selectionText());setModal('讨论')}}>讨论</button>
+      <ThemePicker/>
+      <span className="guest-mode">{editable ? '允许读写' : page.mode === 'form' ? '仅允许填表' : '仅可阅读'}</span>
+      {page.mode!=='read' && <div className="guest-actions">
+        {editable && <button aria-label="讨论" onMouseDown={e => e.preventDefault()}
+          onClick={() => {setQuote(commentSelection('.guest-sheet'));setModal('讨论')}}>
+          讨论{unresolved > 0 && <sup title={unresolved+' 条未解决评论'}>{unresolved > 99 ? '…' : unresolved}</sup>}
+        </button>}
         <button onClick={() => setModal('填写表单')}>填写表单</button>
-        {!live && <button className="ws-primary" disabled={!dirty || busy || conflict} onClick={save}>保存修改</button>}
+        {editable && !live && <button className="ws-primary" disabled={!dirty || busy || conflict} onClick={save}>保存修改</button>}
       </div>}
     </header>
     <main className="guest-sheet">
@@ -300,7 +322,8 @@ function Manuscript({page, draft, generation = 0, token, revoke, replace}: Props
       <div onClickCapture={follow} onAuxClickCapture={follow}><EditorContent editor={editor}/></div>
     </main>
     {modal && <Dialog title={modal} close={() => setModal(undefined)}>
-      {modal==='讨论' && <Discussion role={{token}} canPost quote={quote}/>}
+      {modal==='讨论' && <Discussion role={{token}} canPost quote={quote.query} blockId={quote.blockId}
+        onLocate={locateComment} onPost={() => setUnresolved(n => n + 1)}/>}
       {modal==='填写表单' && <GuestForm token={token}/>}
       {modal==='查看新版本' && <>
         <p>载入新版本会替换当前输入。请先复制需要保留的内容，载入后再补充。</p>

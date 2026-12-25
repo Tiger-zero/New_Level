@@ -134,3 +134,34 @@
   .guest-bar button:not(.ws-primary) { padding-inline: 5px }
   .share-tabs { gap: 1px }
 }
+.share-pane label.share-form-only {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.share-form-only input { margin: 0; width: 15px; height: 15px }
+.share-pane :is(blockquote, article, .share-summary) { overflow-wrap: anywhere }
+.share-pane blockquote small { display: block; margin-top: 4px }
+.ws-dialog .share-pane button.share-quote {
+  background: transparent;
+  text-align: left;
+  width: 100%;
+  padding: 0;
+  border: none;
+  white-space: pre-wrap;
+  color: var(--ws-secondary);
+}
+.ws-dialog .share-quote small { color: var(--ws-active) }
+.share-summary {
+  display: grid;
+  gap: 12px;
+  background: var(--ws-surface);
+  padding: 14px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+.share-summary a { flex: none; color: var(--ws-active); text-underline-offset: 3px }
+.guest-actions sup { margin-left: 2px; color: var(--ws-active); font-weight: 600 }
