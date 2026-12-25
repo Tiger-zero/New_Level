@@ -49,3 +49,20 @@ test('按出现顺序编号，移动段落后重新排序，删除单处引用�
   assert.equal(notesOf(state.apply(state.tr.delete(2,3)).doc).get(second).refs.length,1)
   assert.equal(notesOf(state.apply(state.tr.delete(2,4)).doc).get(second).number,0)
 })
+
+test('浏览器和协作端传入带脚注链接的续写时，仅标记保留链接，其他样式与普通链接不变',()=>{
+  let state=start()
+  state=state.apply(insertFootnote(state,at(state.doc,2),'','出处'))
+  const marker=state.doc.firstChild.lastChild
+  const bold=schema.mark('bold')
+  const fragment=schema.text('前※续※尾',[...marker.marks,bold])
+  state=state.apply(state.tr.replaceWith(2,3,fragment))
+  const pieces=state.doc.firstChild.content.content.slice(1)
+  assert.deepEqual(pieces.map(n=>n.text),['前','※','续','※','尾'])
+  assert.deepEqual(pieces.map(n=>!!schema.marks.link.isInSet(n.marks)),[false,true,false,true,false])
+  assert(pieces.every(n=>bold.isInSet(n.marks)))
+  assert.equal(notesOf(state.doc).get(state.doc.lastChild.attrs.id).refs.length,2)
+  const ordinary=schema.text('网址※续',[schema.mark('link',{href:'https://example.com/'})])
+  state=state.apply(state.tr.insert(1,ordinary))
+  assert(state.doc.firstChild.firstChild.eq(ordinary))
+})

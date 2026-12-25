@@ -142,6 +142,29 @@ export function footnotePlugin() {
     // Tiptap links are inclusive. After revisiting a note at the end of a
     // paragraph, ordinary typing must not extend the hidden marker's link.
     appendTransaction(transactions,_old,state) {
+      const index=key.getState(state)
+      if (!index?.notes.size) return
+      // Browser DOM edits (including IME commits) and remote Yjs updates
+      // can supply explicit marks and bypass storedMarks. Split only mixed
+      // text runs pointing at real footnotes, keeping all other styles.
+      if (transactions.some(t=>t.docChanged)) {
+        const tr=state.tr
+        for (const {refs} of index.notes.values()) {
+          let lastEnd=-1
+          for (const ref of refs) {
+            if (ref<lastEnd) continue
+            const node=state.doc.nodeAt(ref)
+            if (!node?.text || node.text.length===1) continue
+            const start=ref-state.doc.resolve(ref).textOffset
+            lastEnd=start+node.nodeSize
+            for (const part of node.text.matchAll(/[^※]+/g)) {
+              const from=start+part.index
+              tr.removeMark(from,from+part[0].length,state.schema.marks.link)
+            }
+          }
+        }
+        if (tr.docChanged) return tr.setMeta('preventAutolink',true)
+      }
       if (state.storedMarks || !state.selection.empty ||
           !transactions.some(t=>t.selectionSet || t.docChanged)) return
       const {$from}=state.selection
