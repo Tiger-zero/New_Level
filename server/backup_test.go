@@ -218,7 +218,7 @@ func TestBackupExportRecoveryAndSchedule(t *testing.T) {
 	}
 	var valid bool
 	err = target.db.QueryRow(ctx, `SELECT instance_id<>$1 AND NOT enabled AND attempted_on IS NULL
-       AND NOT EXISTS(SELECT * FROM auth_sessions) AND to_regnamespace('jiance_restore_in_progress') IS NULL FROM backup_settings`, sourceID).Scan(&valid)
+       AND NOT EXISTS(SELECT * FROM auth_sessions) AND to_regnamespace('thinkflow_restore_in_progress') IS NULL FROM backup_settings`, sourceID).Scan(&valid)
 	if err != nil || !valid {
 		t.Fatal("restore failed to rotate identity or clear sessions", err)
 	}

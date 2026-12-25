@@ -192,7 +192,7 @@ func (a *App) restoreBackup(ctx context.Context, conn *pgx.Conn, id string) erro
 	// must not let the app initialize an apparently empty target database.
 	// pg_restore commits independently, so clear the barrier only after
 	// validation and identity rotation have committed together.
-	if _, err = conn.Exec(ctx, "CREATE SCHEMA IF NOT EXISTS jiance_restore_in_progress"); err != nil {
+	if _, err = conn.Exec(ctx, "CREATE SCHEMA IF NOT EXISTS thinkflow_restore_in_progress"); err != nil {
 		return err
 	}
 	dir, err := os.MkdirTemp(s.assets, ".restore-")
@@ -259,7 +259,7 @@ func (a *App) restoreBackup(ctx context.Context, conn *pgx.Conn, id string) erro
 		if tag.RowsAffected() != 1 {
 			return errors.New("恢复库的备份设置不完整")
 		}
-		_, err = tx.Exec(ctx, "DROP SCHEMA jiance_restore_in_progress")
+		_, err = tx.Exec(ctx, "DROP SCHEMA thinkflow_restore_in_progress")
 		return err
 	})
 }

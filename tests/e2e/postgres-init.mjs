@@ -75,14 +75,19 @@ try {
       test ! -e "$auth/$name"
       mv "$auth/$name.saved" "$auth/$name"
     done
+    mv "$auth/.thinkflow-init" "$auth/init.saved"
+    refuse '不匹配'
+    mv "$PGDATA/.thinkflow-ready" "$PGDATA/ready.saved"
+    refuse '不匹配'
+    mv "$PGDATA/ready.saved" "$PGDATA/.thinkflow-ready"
     printf 'wrong-volume' > "$auth/.thinkflow-init"
     refuse '不匹配'
-    rm "$auth/.thinkflow-init" "$PGDATA/.thinkflow-ready"
+    mv "$auth/init.saved" "$auth/.thinkflow-init"
   `, '--volumes-from', id)
   docker('start', id)
   await health('healthy')
   assert.equal(sql('SELECT n FROM sentinel'), '42')
-  console.log('PASS 缺少凭据不补写、拒绝不匹配的卷、旧无标记卷正常启动')
+  console.log('PASS 缺少凭据不补写、拒绝标记缺失或不匹配的卷，原配对可重启')
 
   sql("ALTER ROLE longdoc PASSWORD NULL")
   await health('unhealthy')
@@ -104,7 +109,7 @@ try {
   assert.equal(sql("SELECT count(*) FROM pg_roles WHERE rolname='longdoc'"), '0')
   assert.equal(sql("SELECT count(*) FROM pg_database WHERE datname='longdoc'"), '0')
   assert.equal(sql('SELECT n FROM sentinel'), '42')
-  console.log('PASS 旧卷只有 PostgreSQL 就绪但缺少业务库和角色时保持 unhealthy，未自动重建')
+  console.log('PASS 仅有 PostgreSQL 就绪但缺少业务库和角色时保持 unhealthy，未自动重建')
 } finally {
   if (id) docker('rm', '-fv', id)
   docker('network', 'rm', network)

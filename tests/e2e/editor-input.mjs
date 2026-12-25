@@ -73,6 +73,17 @@ try {
   await ime.send('Input.insertText', { text: '编辑' })
   await page.keyboard.type('123')
   await status('草稿已存本机')
+  const storage = await page.evaluate(async () => ({
+    databases: (await indexedDB.databases()).map(db => db.name).sort(),
+    sessions: Object.keys(sessionStorage),
+    locks: (await navigator.locks.query()).held.map(lock => lock.name),
+  }))
+  assert.deepEqual(storage.databases, ['thinkflow-pending-files', 'thinkflow-workspace'])
+  assert.ok(storage.sessions.includes('thinkflow-tab'))
+  const draftPrefix = 'thinkflow/editor/draft/' + meta.id + '/'
+  assert.ok(storage.sessions.includes(draftPrefix))
+  assert.ok(storage.locks.some(name => name.startsWith('thinkflow-workspace/' + draftPrefix)))
+  console.log('PASS 草稿、待上传文件、编辑会话和锁均使用 Thinkflow 独立存储名称')
   const edits = await page.evaluate(() => window.edits)
   assert.ok(edits.length >= 4)
   const patch = edits.at(-1)

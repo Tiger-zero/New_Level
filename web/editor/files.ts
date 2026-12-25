@@ -2,7 +2,7 @@ export interface PendingFile { id: string, page: string, file: File, kind: 'imag
 let connection: Promise<IDBDatabase> | undefined
 function db() {
   if (!connection) connection = new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open('manuscript-pending-files', 1)
+    const request = indexedDB.open('thinkflow-pending-files', 1)
     request.onupgradeneeded = () => request.result.createObjectStore('files', { keyPath: 'id' }).createIndex('page', 'page')
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => { connection = undefined; reject(request.error) }

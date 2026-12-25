@@ -4,10 +4,9 @@ import { Icon } from './icons'
 import './backup-notice.css'
 
 type Result = { ok: boolean; at: string; message: string; running?: boolean }
-// Older clients recorded every result on display. Only reuse that receipt
-// for successes, since it cannot prove that a failure was dismissed.
-const successKey = 'jiance.lastBackupNotice'
-const dismissedKey = 'jiance.dismissedBackupFailure'
+// A failure stays visible until the user dismisses it.
+const successKey = 'thinkflow.lastBackupNotice'
+const dismissedKey = 'thinkflow.dismissedBackupFailure'
 
 function remember(key: string, at: string) {
   try { localStorage.setItem(key, at) } catch { /* Keep the receipt in this tab only. */ }

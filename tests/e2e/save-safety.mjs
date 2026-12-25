@@ -223,7 +223,7 @@ async function lostReceipt(t) {
     const { id } = await api('me')
     await page.waitForFunction(async key => {
       const db = await new Promise(resolve => {
-        const open = indexedDB.open('manual-workspace')
+        const open = indexedDB.open('thinkflow-workspace')
         open.onsuccess = () => resolve(open.result)
       })
       try {

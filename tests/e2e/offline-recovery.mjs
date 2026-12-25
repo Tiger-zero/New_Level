@@ -144,7 +144,7 @@ try {
       req.onsuccess = () => resolve(req.result)
       req.onerror = () => reject(req.error)
     })
-    const db = await done(indexedDB.open('manual-workspace'))
+    const db = await done(indexedDB.open('thinkflow-workspace'))
     try {
       const prefix = Object.keys(sessionStorage).find(key => key.includes('/draft/' + id + '/'))
       const draft = await done(db.transaction('items').objectStore('items').get(prefix + sessionStorage.getItem(prefix)))
@@ -183,36 +183,16 @@ try {
   assert.equal(restored.version, saved.version + 1)
   console.log(JSON.stringify({ event:'历史恢复响应丢失后重试', message:'无法连接服务器，请检查网络后重试。', version: restored.version, content:baseline }))
 
-  const legacyText = '旧版整篇草稿。'
-  const legacy = await json(await api.post('/api/pages', {data:{title:'旧格式草稿升级'}}))
-  const user = await json(await api.get('/api/me'))
-  const snapshot = await json(await api.get('/api/pages/' + legacy.id))
-  await page.goto('/p/' + legacy.id)
+  const draftText = '同站离线草稿。'
+  const fresh = await json(await api.post('/api/pages', {data:{title:'配额故障恢复'}}))
+  id = fresh.id
+  await page.goto('/p/' + id)
   await ready()
   await context.setOffline(true)
-  await page.evaluate(async ({userId, snapshot, text}) => {
-    const db = await new Promise((resolve, reject) => {
-      const req = indexedDB.open('manual-workspace')
-      req.onsuccess = () => resolve(req.result)
-      req.onerror = () => reject(req.error)
-    })
-    try {
-      const draft = {
-        ...snapshot, doc:structuredClone(snapshot.doc), seq:7, at:Date.now(), session:crypto.randomUUID(),
-      }
-      draft.doc.content[0].content = [{type:'text', text}]
-      const tx = db.transaction('items', 'readwrite')
-      tx.objectStore('items').put(draft, userId + '/draft/' + snapshot.id + '/' + draft.session)
-      await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onabort = () => reject(tx.error) })
-    } finally { db.close() }
-  }, {userId:user.id, snapshot, text:legacyText})
+  await append(draftText)
   await page.reload()
-  id = legacy.id
-  const legacyChoice = page.getByRole('dialog')
-  await legacyChoice.getByText(legacyText).waitFor()
-  await legacyChoice.getByRole('button', {name:'在原页继续编辑'}).click()
-  await check('保留旧会话，选择升级前的整篇草稿续写', legacyText, 1)
-  // Simulate quota exhaustion for the first journal entry. A later successful
+  await check('新建页面离线输入后刷新接续', draftText, 1)
+  // Simulate quota exhaustion for the next journal entry. A later successful
   // write must retain both this visible edit and all subsequent changes.
   await page.evaluate(() => {
     const put = IDBObjectStore.prototype.put
@@ -231,7 +211,7 @@ try {
   await page.getByText('本地保存失败', {exact:true}).waitFor()
   await append('再次写入。')
   await page.reload()
-  await check('配额故障后成功写入并刷新', legacyText + '配额故障。再次写入。', 1)
+  await check('配额故障后成功写入并刷新', draftText + '配额故障。再次写入。', 1)
 } catch (error) {
   if (page && !page.isClosed()) console.error(await page.locator('body').innerText())
   throw error

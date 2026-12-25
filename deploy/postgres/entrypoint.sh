@@ -11,7 +11,7 @@ version="$PGDATA/PG_VERSION"
 started="$auth/.thinkflow-init"
 finished="$PGDATA/.thinkflow-ready"
 incomplete() {
-    echo 'Thinkflow数据库初始化中断或 pgdata 与 db-auth 卷不匹配。请核对原卷和日志，保留现有数据。全新安装可使用独立项目和空卷。' >&2
+    echo 'Thinkflow 数据库初始化中断或 pgdata 与 db-auth 卷不匹配。请核对原卷和日志，保留现有数据。全新安装可使用独立项目和空卷。' >&2
     exit 1
 }
 if [[ -f "$version" && $(<"$version") != "$PG_MAJOR" ]]; then
@@ -20,7 +20,7 @@ if [[ -f "$version" && $(<"$version") != "$PG_MAJOR" ]]; then
 fi
 
 # initdb writes PG_VERSION before creating the application role or database.
-# Only accept a matching pair, or two absent markers for a legacy 17.6 volume.
+# A restart requires the matching markers written by this installation.
 if [[ -f "$version" ]]; then
     for name in db-password admin-password; do
         if [[ ! -s "$auth/$name" ]]; then
@@ -28,11 +28,7 @@ if [[ -f "$version" ]]; then
             exit 1
         fi
     done
-    if [[ -e "$started" || -e "$finished" ]]; then
-        [[ -s "$started" && -s "$finished" ]] && cmp -s "$started" "$finished" || incomplete
-    else
-        echo '检测到无初始化标记的旧卷。请以业务连接健康检查为准，如未通过请核对 pgdata、db-auth 和初始化日志。' >&2
-    fi
+    [[ -s "$started" && -s "$finished" ]] && cmp -s "$started" "$finished" || incomplete
     exec docker-entrypoint.sh "$@"
 fi
 

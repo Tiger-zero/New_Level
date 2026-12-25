@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Legacy 17.6 volumes trust loopback. Use the container address to exercise
+# Use the container address to exercise
 # the same TCP password authentication as the application on the storage network.
 host=$(hostname -i 2>/dev/null) || host=127.0.0.1
 if [[ -s /run/doc-auth/db-password ]] &&
@@ -12,5 +12,5 @@ if [[ -s /run/doc-auth/db-password ]] &&
    grep -qx 1; then
     exit 0
 fi
-echo 'Thinkflow业务连接或数据库所有权检查失败，请核对 pgdata、db-auth 和首次初始化日志。请勿重置原卷。' >&2
+echo 'Thinkflow 业务连接或数据库所有权检查失败，请核对 pgdata、db-auth 和首次初始化日志。请勿重置原卷。' >&2
 exit 1

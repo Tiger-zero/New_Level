@@ -73,7 +73,7 @@ func (a *App) transact(ctx context.Context, lock string, fn func(pgx.Tx) error) 
 func (a *App) migrate(ctx context.Context) error {
 	return a.maintenance(ctx, func(tx pgx.Tx) error {
 		var restoring bool
-		if err := tx.QueryRow(ctx, "SELECT to_regnamespace('jiance_restore_in_progress') IS NOT NULL").Scan(&restoring); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT to_regnamespace('thinkflow_restore_in_progress') IS NOT NULL").Scan(&restoring); err != nil {
 			return err
 		}
 		if restoring {
@@ -82,11 +82,11 @@ func (a *App) migrate(ctx context.Context) error {
 		if _, err := tx.Exec(ctx, "CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())"); err != nil {
 			return err
 		}
-		var legacy bool
-		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE name='001_core.sql')").Scan(&legacy); err != nil {
+		var incompatible bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM schema_migrations) AND NOT EXISTS (SELECT FROM schema_migrations WHERE name='001_thinkflow.sql')").Scan(&incompatible); err != nil {
 			return err
 		}
-		if legacy {
+		if incompatible {
 			return errors.New("检测到旧版数据库，Thinkflow 需要独立的新项目和空目录。原库未修改。")
 		}
 		names, err := fs.Glob(migrations.SQL, "*.sql")

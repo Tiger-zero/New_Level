@@ -111,9 +111,9 @@ try {
   assert.ok(await toggle.isChecked())
   console.log('PASS 备份计划确认、手动备份与校验重试、窄屏恢复指引')
 
-  // Legacy releases wrote the last displayed timestamp regardless of success.
+  // A success receipt must not acknowledge a failure.
   last = { ok: false, at: '2026-01-02T05:00:00Z', message: '备份目录不可写' }
-  await page.evaluate(at => localStorage.setItem('jiance.lastBackupNotice', at), last.at)
+  await page.evaluate(at => localStorage.setItem('thinkflow.lastBackupNotice', at), last.at)
   await page.reload()
   await alert.getByText(/备份目录不可写/).waitFor()
   await page.reload()
@@ -123,7 +123,7 @@ try {
   last = { ok: false, at: '2026-01-02T05:01:00Z', message: '附件缺失' }
   await page.reload()
   await alert.getByText(/附件缺失/).waitFor()
-  console.log('PASS 旧版已显示时间不代表手动关闭，关闭后新的备份失败仍会显示')
+  console.log('PASS 成功通知不掩盖失败，关闭后新的备份失败仍会显示')
 } finally {
   await browser.close()
 }

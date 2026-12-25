@@ -1,5 +1,5 @@
 // Only fingerprinted application files and the public shell are cached here.
-const prefix = 'jiance-shell-'
+const prefix = 'thinkflow-shell-'
 const release = new URL(self.location.href).searchParams.get('v')
 const current = prefix + (release || 'standalone')
 self.addEventListener('install', (event) =>

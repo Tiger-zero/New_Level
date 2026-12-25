@@ -27,7 +27,7 @@ async function append(page, editor, text) {
   await page.keyboard.press('End')
   await page.keyboard.insertText(text)
 }
-async function leaveDraft(page, snapshot, legacy = false) {
+async function leaveDraft(page, snapshot) {
   const context = page.context()
   const editor = page.locator('.ws-document .tiptap[contenteditable=true]')
   await editor.waitFor()
@@ -35,30 +35,19 @@ async function leaveDraft(page, snapshot, legacy = false) {
   await context.setOffline(true)
   await append(page, editor, '离线补充')
   await page.waitForFunction(() => document.querySelector('.ws-status')?.textContent === '草稿已存本机')
-  const baseline = await page.evaluate(async ({ id, legacy }) => {
+  const baseline = await page.evaluate(async id => {
     const read = req => new Promise((resolve, reject) => {
       req.onsuccess = () => resolve(req.result)
       req.onerror = () => reject(req.error)
     })
-    const db = await read(indexedDB.open('manual-workspace'))
+    const db = await read(indexedDB.open('thinkflow-workspace'))
     try {
       const prefix = Object.keys(sessionStorage).find(key => key.includes('/draft/' + id + '/'))
       const key = prefix + sessionStorage.getItem(prefix)
-      const tx = db.transaction('items', 'readwrite')
-      const items = tx.objectStore('items')
-      const draft = await read(items.get(key))
-      const baseline = [draft.version, draft.baseInstanceId]
-      if (legacy) {
-        delete draft.baseInstanceId
-        items.put(draft, key)
-      }
-      await new Promise((resolve, reject) => {
-        tx.oncomplete = resolve
-        tx.onabort = () => reject(tx.error)
-      })
-      return baseline
+      const draft = await read(db.transaction('items').objectStore('items').get(key))
+      return [draft.version, draft.baseInstanceId]
     } finally { db.close() }
-  }, { id: snapshot.id, legacy })
+  }, snapshot.id)
   assert.deepEqual(baseline, [snapshot.version, snapshot.instanceId])
   await page.close()
   await context.setOffline(false)
@@ -167,13 +156,6 @@ try {
   assert.equal(final.version, 3)
   assert.equal(textOf(final), '目标站第二版离线补充')
   console.log('PASS 重新登录、刷新均保留旧草稿，同号新版不被覆盖，确认合并后仅写入一次')
-
-  writes.length = 0
-  await leaveDraft(page, final, true)
-  const legacy = await context.newPage()
-  await legacy.goto(url)
-  await compare(legacy, textOf(final) + '离线补充', final)
-  console.log('PASS 旧客户端草稿缺少实例标识，保留草稿并要求人工核对')
 } finally {
   await browser?.close()
   try {

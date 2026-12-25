@@ -51,7 +51,7 @@ export default function Sidebar({
 }: Props) {
   const [showPages, setShowPages] = useState(true)
   const [collapsed, setCollapsed] = useState<string[]>(() => {
-    try { return JSON.parse(localStorage.getItem(user.id + '/collapsed') || '[]') }
+    try { return JSON.parse(localStorage.getItem('thinkflow/' + user.id + '/collapsed') || '[]') }
     catch { return [] }
   })
   const selectedRow = useRef<HTMLDivElement>(null)
@@ -79,7 +79,7 @@ export default function Sidebar({
 
   function saveCollapsed(ids: string[]) {
     setCollapsed(ids)
-    localStorage.setItem(user.id + '/collapsed', JSON.stringify(ids))
+    localStorage.setItem('thinkflow/' + user.id + '/collapsed', JSON.stringify(ids))
   }
   async function moveTree(source: Page, target: Page, zone: 'before' | 'after' | 'inside') {
     if (source.id === target.id || ancestors(target).some((p) => p.id === source.id)) return

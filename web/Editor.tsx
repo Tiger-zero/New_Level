@@ -37,7 +37,7 @@ const choices = [
 const filterChoices = (query: string) => choices.filter(c => c.join(' ').toLowerCase().includes(query.trim().toLowerCase()))
 const pageKey = () => location.pathname
 function readFolds(): Set<string> {
-  try { return new Set(JSON.parse(localStorage.getItem('folds:'+pageKey()) || '[]')) } catch { return new Set() }
+  try { return new Set(JSON.parse(localStorage.getItem('thinkflow-folds:'+pageKey()) || '[]')) } catch { return new Set() }
 }
 function place(x: number,y: number,height: number,width: number): CSSProperties {
   return {left: Math.max(6,Math.min(innerWidth-width-6,x)), top: Math.max(6, Math.min(innerHeight-height-6,y))}
@@ -231,7 +231,7 @@ function Editor(props: Props) {
   const saveFolds = useCallback((ids:Set<string>) => {
     setFolded(ids)
     if (editor) applyFold(editor.view,ids)
-    try { localStorage.setItem('folds:'+pageKey(),JSON.stringify([...ids])) } catch { /* Folding remains available for this session. */ }
+    try { localStorage.setItem('thinkflow-folds:'+pageKey(),JSON.stringify([...ids])) } catch { /* Folding remains available for this session. */ }
   }, [editor])
   function jumpTo(id:string, writeHash:boolean, focus = true) {
     if (!editor || editor.isDestroyed) return

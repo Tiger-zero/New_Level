@@ -139,9 +139,9 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     [leftClosed, setLeftClosed] = useState(false),
     [desktopOutline, setDesktopOutline] = useState(true),
     [focus, setFocus] = useState(false),
-    [pinned, setPinned] = useState(localStorage.getItem('manual-toolbar') === 'true'),
-    [wide, setWide] = useState(localStorage.getItem('manual-wide') === 'true')
-  const [recent, setRecent] = useState<string[]>(() => readIds(user.id + '/recent'))
+    [pinned, setPinned] = useState(localStorage.getItem('thinkflow-toolbar') === 'true'),
+    [wide, setWide] = useState(localStorage.getItem('thinkflow-wide') === 'true')
+  const [recent, setRecent] = useState<string[]>(() => readIds('thinkflow/' + user.id + '/recent'))
   const [jump, setJump] = useState<{ id: string; seq: number }>()
   const [mobileRead, setMobileRead] = useState(() => matchMedia('(max-width: 760px)').matches)
   const writers = useRef(new Map<string, Writer>()),
@@ -272,7 +272,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
       setJump(block ? { id: block, seq: performance.now() } : undefined)
       setRecent((prev) => {
         const next = [id, ...prev.filter((x) => x !== id)].slice(0, 6)
-        localStorage.setItem(user.id + '/recent', JSON.stringify(next))
+        localStorage.setItem('thinkflow/' + user.id + '/recent', JSON.stringify(next))
         return next
       })
       const others = await w.others()
@@ -627,7 +627,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
                 <Tool name="pin" label={pinned ? '取消固定编辑工具栏' : '固定编辑工具栏'} pressed={pinned}
                   click={() => {
                     setPinned(!pinned)
-                    localStorage.setItem('manual-toolbar', String(!pinned))
+                    localStorage.setItem('thinkflow-toolbar', String(!pinned))
                   }} />
                 <Tool name="history" label="版本历史" click={() => manage('history')} />
               </>
@@ -666,7 +666,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
                     onClick={() => {
                       rememberReadingPosition()
                       setWide(!wide)
-                      localStorage.setItem('manual-wide', String(!wide))
+                      localStorage.setItem('thinkflow-wide', String(!wide))
                       setMenu('')
                     }}
                   >
@@ -928,7 +928,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
                   checked={wide}
                   onChange={(e) => {
                     setWide(e.target.checked)
-                    localStorage.setItem('manual-wide', String(e.target.checked))
+                    localStorage.setItem('thinkflow-wide', String(e.target.checked))
                   }}
                 />
               </div>

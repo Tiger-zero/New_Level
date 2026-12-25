@@ -41,7 +41,7 @@ let opened: Promise<IDBDatabase> | undefined
 function db() {
   if (!opened)
     opened = new Promise((resolve, reject) => {
-      const req = indexedDB.open('manual-workspace', 1)
+      const req = indexedDB.open('thinkflow-workspace', 1)
       req.onupgradeneeded = () => req.result.createObjectStore('items')
       req.onerror = () => {
         opened = undefined
@@ -51,7 +51,7 @@ function db() {
     })
   return opened
 }
-// The original string key holds a complete, backwards-readable checkpoint.
+// The string key holds a complete checkpoint.
 // Numeric sequence numbers sort compound keys in replay order in IndexedDB.
 function patchKeys(key: string) {
   return IDBKeyRange.bound([key, 0], [key, Infinity])
@@ -125,7 +125,7 @@ export async function store(entries: [IDBValidKey, any][]) {
   })
 }
 const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
-const tabKey = 'manual-tab'
+const tabKey = 'thinkflow-tab'
 export const tab = nav?.type === 'reload' ? sessionStorage.getItem(tabKey) || uuid() : uuid()
 sessionStorage.setItem(tabKey, tab)
 
@@ -133,7 +133,7 @@ sessionStorage.setItem(tabKey, tab)
 // this lock on a process exit, when sessionStorage may no longer identify the tab.
 async function lockDraft(key: string): Promise<(() => void) | undefined> {
   return new Promise((resolve, reject) => {
-    navigator.locks.request('manual-workspace/' + key, { ifAvailable: true }, (lock) => {
+    navigator.locks.request('thinkflow-workspace/' + key, { ifAvailable: true }, (lock) => {
       if (!lock) return resolve(undefined)
       return new Promise<void>((release) => resolve(release))
     }).catch(reject)
@@ -191,7 +191,7 @@ export class Writer {
     for (const listener of this.listeners) listener()
   }
   static async open(user: User, page: Snapshot, selected?: string): Promise<Writer> {
-    const prefix = user.id + '/draft/' + page.id + '/'
+    const prefix = 'thinkflow/' + user.id + '/draft/' + page.id + '/'
     // A window opened from another tab can inherit its sessionStorage. Without
     // exclusive locks, only a reload can safely reuse that window's selection.
     const remembered = navigator.locks || nav?.type === 'reload' ? sessionStorage.getItem(prefix) : null
@@ -200,7 +200,7 @@ export class Writer {
     const preferred = candidates.find((d) => d.session === (selected || own))
       || (!selected && candidates.length === 1 ? candidates[0] : undefined)
     if (selected && !preferred) throw new Error('此草稿已在另一窗口处理，请重新打开页面。')
-    // An older client (or a browser without Web Locks) may be actively writing a
+    // A browser without Web Locks may be actively writing a
     // draft without holding a lock. Only copy those across sessions by explicit choice.
     const canAdopt = preferred && (preferred.session === own || (navigator.locks && preferred.lockProtected))
     if (canAdopt) {
@@ -248,14 +248,14 @@ export class Writer {
   ) {
     this.doc = this.initial = draft?.doc || page.doc
     this.version = draft?.version ?? page.version
-    // A legacy draft with an unknown baseline must never inherit the current
+    // A draft with an unknown baseline must never inherit the current
     // instance just because it was opened after a restore.
     this.baseInstanceId = draft ? draft.baseInstanceId : page.instanceId
     this.seq = draft?.seq ?? 0
     this.pending = draft?.pending
     this.dirty = !!draft
     this.status = draft ? '草稿已存本机' : '已保存到服务器'
-    this.draftPrefix = user.id + '/draft/' + page.id + '/'
+    this.draftPrefix = 'thinkflow/' + user.id + '/draft/' + page.id + '/'
     this.key = this.draftPrefix + session
   }
   rememberSession() {

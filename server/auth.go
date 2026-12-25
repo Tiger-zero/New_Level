@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	sessionName  = "new_level_session"
+	sessionName  = "thinkflow_session"
 	pendingSetup = " FROM pending_setup WHERE NOT EXISTS (SELECT 1 FROM users)"
 	// Fixed parameters are part of the storage format, not selected from user input.
 	passwordPrefix = "$argon2id$v=19$m=65536,t=3,p=1$"
