@@ -67,15 +67,32 @@ class ComposeTest(unittest.TestCase):
     def test_local_writable_credentials(self):
         self.reject(LOCAL, '/run/doc-auth:ro', '/run/doc-auth:rw', 'app mounts')
 
-    def test_prepare_cannot_read_credentials(self):
-        self.reject(LOCAL, '[*assets, *backups]', '[*assets, *backups, "./data/db-auth:/run/doc-auth:ro"]',
-                    'prepare mounts')
+    def test_local_services(self):
+        self.reject(LOCAL, 'services:', 'services:\n  prepare:\n    image: busybox', 'unexpected services')
 
-    def test_prepare_network_isolation(self):
-        self.reject(LOCAL, 'network_mode: none', 'network_mode: host', 'invalid prepare service')
+    def test_local_backup_path(self):
+        self.reject(LOCAL, './data/app/backups:', './data/app/assets:', 'app mounts')
 
-    def test_prepare_command(self):
-        self.reject(LOCAL, 'prepare-data', 'serve', 'invalid prepare service')
+    def test_local_default_uid(self):
+        self.reject(LOCAL, 'PUID: "1000"', 'PUID: "0"', 'NAS identity defaults')
 
-    def test_preparation_must_succeed(self):
-        self.reject(LOCAL, 'service_completed_successfully', 'service_started', 'wait for successful preparation')
+    def test_local_default_gid(self):
+        self.reject(LOCAL, 'PGID: "1000"', 'PGID: "1001"', 'NAS identity defaults')
+
+    def test_cache_cannot_change_identity(self):
+        self.reject(CACHE, '      REDIS_URL:', '      PGID: "0"\n      REDIS_URL:', 'cache overlay changed')
+
+    def test_local_bootstrap_is_pid_one(self):
+        self.reject(LOCAL, '    user: "0:0"', '    user: "0:0"\n    init: true', 'bootstrap process')
+
+    def test_local_bootstrap_image_command(self):
+        self.reject(LOCAL, '    user: "0:0"', '    user: "0:0"\n    command: ["sh"]', 'image defaults')
+
+    def test_local_bootstrap_capabilities(self):
+        self.reject(LOCAL, '[ALL]', '[NET_RAW]', 'bootstrap privileges')
+
+    def test_local_bootstrap_no_extra_capabilities(self):
+        self.reject(LOCAL, 'CHOWN, SETGID', 'DAC_OVERRIDE, CHOWN, SETGID', 'bootstrap privileges')
+
+    def test_local_no_privilege_escalation(self):
+        self.reject(LOCAL, 'no-new-privileges:true', 'no-new-privileges:false', 'bootstrap privileges')

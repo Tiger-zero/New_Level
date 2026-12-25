@@ -1,36 +1,34 @@
-# PostgreSQL 18.7 仅支持全新安装，请使用独立项目和空目录或空卷。
-# 新安装：放在 NAS 私有空目录，执行 docker compose up -d。数据和自动生成的密钥保存在 ./data/。
-# 访问 http://NAS地址:8923，首次初始化码见 app 日志。使用命名卷请选用命名卷版。
+# 仅限全新安装。在 NAS 私有空目录执行 docker compose up -d。
+# 访问 http://NAS地址:8923，首次初始化码见 docker compose logs app。
 services:
   app:
     image: tiger2896/new_level:latest
-    ports: ["8923:8080"]
-    volumes:
-      - &assets ./data/assets:/data/assets
-      - &backups ./data/backups:/backups
-      - ./data/db-auth:/run/doc-auth:ro
-    depends_on: {postgres: {condition: service_healthy}}
-    init: true
     restart: unless-stopped
     pull_policy: always
+    ports: ["8923:8080"]
+    # 可选，首次安装前可改为 NAS 普通用户的 UID 和 GID。
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+    volumes:
+      - ./data/app/assets:/data/assets
+      - ./data/app/backups:/backups
+      - ./data/db-auth:/run/doc-auth:ro
+    # 保留启动身份。Go 准备好空目录后会切换到上述普通账号。
+    user: "0:0"
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+    depends_on: {postgres: {condition: service_healthy}}
     networks: [web, storage]
 
   postgres:
     image: tiger2896/new_level:postgres-18.7
+    restart: unless-stopped
     volumes:
       - ./data/pgdata:/var/lib/postgresql
       - ./data/db-auth:/run/doc-auth
-    depends_on: {prepare: {condition: service_completed_successfully}}
-    restart: unless-stopped
     networks: [storage]
-
-  # 只准备附件和备份目录，完成后退出。
-  prepare:
-    image: tiger2896/new_level:latest
-    user: "0:0"
-    network_mode: none
-    command: [thinkflow, prepare-data]
-    volumes: [*assets, *backups]
 
 networks:
   web: {}

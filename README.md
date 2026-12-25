@@ -2,7 +2,7 @@
 
 一份手册可以写在一个页面内。左侧页面树管理文档，连续画布支持跨段选区，右侧大纲随正文标题更新。章节移动保留标题、段落、图表及其定位链接，整章可一次撤销。
 
-**本版固定使用 PostgreSQL 18.7，只支持全新安装。** 请使用独立的 Compose 项目和空目录或空卷。不要沿用旧版数据或整站备份。旧站应保留原配置并固定原应用版本，避免重新拉取 `latest`。
+**本版固定使用 PostgreSQL 18.7，只支持全新安装。** 请使用独立的 Compose 项目和空目录或空卷。不要沿用旧版数据或整站备份。
 
 ## 在 NAS 上开始使用
 
@@ -10,7 +10,7 @@
 
 ### 单文件部署
 
-**首次安装**，将[本地目录版 docker-compose.yml](nas/local/docker-compose.yml) 保存到 NAS 的私有空目录，例如 `/volume1/docker/thinkflow/`。进入该目录执行一条命令即可。
+**首次安装**，将[本地目录版 docker-compose.yml](nas/local/docker-compose.yml) 保存到 NAS 的私有空目录，例如 `/volume1/docker/thinkflow/`。文件已为应用填好 `PUID` 和 `PGID`，默认均为 `1000`。如需匹配指定的 NAS 账号，在首次启动前[修改这两个值](docs/deploy.md#nas-账号映射)。进入该目录执行一条命令即可。
 
 ```sh
 docker compose up -d
@@ -18,7 +18,7 @@ docker compose up -d
 
 在 NAS 管理器的 **app** 日志中查看“Thinkflow 首次初始化码”，或执行 `docker compose logs app`。打开 `http://NAS的局域网IP:8923`，输入初始化码、账号和至少 12 个字符的密码即可创建管理员。请在可信网络中使用，跨公网访问应先[配置 HTTPS](docs/deploy.md#网络与存储)。
 
-目录版将数据库、附件、备份和密钥放在文件旁的 `data/` 下。请限制目录访问权限，不要将它设为公共共享。启动时 `prepare` 准备目录后正常退出，只有 Thinkflow 和 PostgreSQL 18.7 常驻。需要将备份单独存放时见[目录与权限](docs/deploy.md#nas-目录与权限)。
+默认只创建 `app` 和 `postgres` 两个容器。目录版由 Go 应用在启动时自动设置空目录权限，随后以非 root 账号运行。附件和备份分别存放在 `./data/app/assets` 和 `./data/app/backups`，数据库和密钥存放在 `./data/pgdata` 和 `./data/db-auth`。请勿公开共享 `data/`。如需更改备份位置或核对进程权限，见[目录与权限](docs/deploy.md#nas-目录与权限)。
 
 也可选择 [Docker 命名卷版](nas/docker-compose.yml)。两种配置都使用 Docker Hub 的 [latest](https://hub.docker.com/r/tiger2896/new_level) 与 [postgres-18.7](https://hub.docker.com/r/tiger2896/new_level/tags?name=postgres-18.7) 镜像。容器内的数据库挂载点为 `/var/lib/postgresql`，请保留配置中的路径。
 
@@ -83,8 +83,9 @@ docker compose up -d
 | 整站恢复与草稿 | 同一地址切换到恢复站、旧登录失效、同号版本冲突、旧草稿人工合并 | `node tests/e2e/restored-draft.mjs`，使用独立的源站与恢复站 |
 | 数据库初始化 | 中途退出、新站重启、凭据缺失、数据库与业务账号校验 | `node tests/e2e/postgres-init.mjs localhost/thinkflow:postgres-18.7`，仅使用临时卷 |
 | NAS 部署 | 空目录单文件启动、网页建号、手动与定时清理、重建容器、恢复重要版本和离线重试保护 | 预先加载两个本地镜像后执行 `E2E_WAIT_RETENTION=1 node tests/e2e/nas-compose.mjs`，脚本自行管理独立项目和账号 |
+| NAS 目录权限 | 空目录初始化、非 root 运行、自定义 UID/GID 与权限异常 | `node tests/e2e/nas-permissions.mjs`，使用本地镜像，可用 `THINKFLOW_IMAGE` 和 `THINKFLOW_POSTGRES_IMAGE` 指定测试镜像 |
 | 备份期间并发访问 | 真实备份、16 个排队的写请求、正文读取和健康检查 | `node tests/e2e/backup-concurrency.mjs`，脚本会启动并清理独立项目 |
-| 备份与恢复 | 临时 NAS 目录、手动与定时备份、多标签通知确认、进程中断后补做、损坏检测、空卷恢复、拒绝覆盖 | `node tests/e2e/backup-compose.mjs`，在本机 Docker 守护进程和可绑定的临时目录中运行 |
+| 备份与恢复 | 两容器启动、NAS 目录权限与非 root 进程、手动与定时备份、多标签通知确认、进程中断后补做、损坏检测、空目录恢复、拒绝覆盖 | `node tests/e2e/backup-compose.mjs`，在本机 Docker 守护进程和可绑定的临时目录中运行 |
 | 按需加载与缓存 | 登录页资源、离线模块、Redis 关闭、开启、中断和重连 | 构建后执行 `node tests/e2e/shell.mjs`，预先加载 `redis:7-alpine` 后执行 `node tests/e2e/cache-compose.mjs` |
 | M0 可运行写作 | 登录、新建页面、写两个中文段落、更换应用容器后沿用原会话打开原版本 | `node tests/e2e/recreate.mjs` |
 | M1 长文与页面树 | 创建子页、改名与原书签、移动页面、回收与恢复；真实浏览器中整章移动、撤销、跨块复制、斜杠菜单、手机大纲与长文测量 | `node tests/e2e/workspace.mjs`、`node tests/e2e/workflow.mjs` |

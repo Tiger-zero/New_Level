@@ -27,29 +27,25 @@ def render(root, file, cache=False):
 
 
 def check_local(config, data, reference, require):
-    """Validate the bind mounts and preparation step, then compare the shared runtime."""
+    """Validate NAS bind mounts and the Go bootstrap before normalizing the runtime."""
     services = config['services']
     require(not config.get('volumes'), 'local data must not depend on named volumes')
-    mounts = {**MOUNTS, 'prepare': {m for m in MOUNTS['app'] if m[0] != 'db-auth'}}
-    for name, expected in mounts.items():
+    paths = {'assets': 'app/assets', 'backups': 'app/backups'}
+    for name, expected in MOUNTS.items():
         volumes = services[name].get('volumes', [])
         require(all(v['type'] == 'bind' and v.get('bind', {}).get('create_host_path') for v in volumes) and
                 {(v['source'], v['target'], v.get('read_only', False)) for v in volumes} ==
-                {(str(data / src), target, ro) for src, target, ro in expected},
+                {(str(data / paths.get(src, src)), target, ro) for src, target, ro in expected},
                 f'incorrect {name} mounts or permissions')
 
-    # The temporary root process must never get the credentials or join a network.
-    prepare = services.pop('prepare')
-    prepare.pop('volumes')
-    require(prepare.pop('entrypoint', None) is None and prepare == {
-        'image': IMAGES[NAS]['app'], 'user': '0:0', 'network_mode': 'none',
-        'command': ['thinkflow', 'prepare-data'],
-    }, 'invalid prepare service')
-    # A restore starts postgres alone, so it must also run the directory setup.
-    dependencies = services['postgres'].pop('depends_on', {})
-    require(dependencies.keys() == {'prepare'} and
-            dependencies['prepare'].get('condition') == 'service_completed_successfully' and
-            dependencies['prepare'].get('required', True), 'postgres must wait for successful preparation')
+    # Go must be PID 1 so that no root init process survives the privilege drop.
+    app = services['app']
+    require(app.pop('environment', None) == {'PUID': '1000', 'PGID': '1000'}, 'invalid NAS identity defaults')
+    require('init' not in app and app.pop('user', None) == '0:0', 'invalid Go bootstrap process')
+    require(app.pop('cap_drop', []) == ['ALL'] and
+            set(app.pop('cap_add', [])) == {'CHOWN', 'SETGID', 'SETUID'} and
+            app.pop('security_opt', []) == ['no-new-privileges:true'], 'invalid bootstrap privileges')
+    app['init'] = reference['services']['app']['init']
 
     config['volumes'] = reference['volumes']
     for name, service in services.items():
@@ -64,8 +60,7 @@ def check(root):
 
         config = render(root, file)
         services = config['services']
-        expected = {'app', 'postgres', 'prepare'} if file == LOCAL else {'app', 'postgres'}
-        require(services.keys() == expected, 'unexpected services')
+        require(services.keys() == {'app', 'postgres'}, 'unexpected services')
         app = services['app']
         ports = app.get('ports', [])
         require(len(ports) == 1 and ports[0].get('published') == '8923' and
@@ -81,8 +76,11 @@ def check(root):
         redis = cached['services'].pop('redis', {})
         require(redis.get('image') == 'redis:7-alpine' and not redis.get('ports') and
                 set(redis.get('networks', {})) == {'storage'}, 'invalid Redis image or network')
-        require(cached['services']['app'].pop('environment', None) == {'REDIS_URL': 'redis://redis:6379'},
+        cached_app = cached['services']['app']
+        require(cached_app.get('environment', {}).pop('REDIS_URL', None) == 'redis://redis:6379',
                 'invalid Redis environment')
+        if not cached_app['environment']:
+            del cached_app['environment']
         require(cached == config, 'cache overlay changed the base deployment')
 
         # Validate differences before removing them from the comparison.

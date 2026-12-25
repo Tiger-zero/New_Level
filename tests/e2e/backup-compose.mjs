@@ -20,10 +20,31 @@ function compose(site, ...args) {
 }
 const run = (site, ...args) => compose(site, 'run', '--rm', '--no-deps', '-T', '--pull', 'never', ...args)
 const up = (site, ...services) => compose(site, 'up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '180', ...services)
-const exec = (...args) => compose(source, 'exec', '-T', 'app', ...args)
-const verify = id => exec('thinkflow', 'verify', id)
-const restore = id => run(target, '-v', join(dir, source, 'data/backups') + ':/backups:ro',
+const asApp = ['--user', '1000:1000']
+const utility = (site, ...args) => compose(site, 'exec', '-T', ...asApp, 'app', ...args)
+const exec = (...args) => utility(source, ...args)
+const verify = id => compose(source, 'exec', '-T', 'app', 'thinkflow', 'verify', id)
+const restore = id => run(target, '-v', join(dir, source, 'data/app/backups') + ':/backups:ro',
   'app', 'thinkflow', 'restore', id)
+
+// docker exec starts a new process. Inspect the actual Go process after bootstrap.
+function checkProcess(status) {
+  assert.match(status, /^Name:\s+thinkflow$/m)
+  for (const field of ['Uid', 'Gid']) {
+    const ids = status.split('\n').find(line => line.startsWith(field + ':'))
+    assert.deepEqual(ids.trim().split(/\s+/).slice(1), ['1000', '1000', '1000', '1000'], field)
+  }
+  assert.match(status, /^Groups:[ \t]*$/m)
+  assert.match(status, /^CapEff:\s+0+$/m)
+  assert.match(status, /^NoNewPrivs:\s+1$/m)
+}
+function checkSite(site) {
+  assert.deepEqual(compose(site, 'ps', '--all', '--services').split('\n').sort(), ['app', 'postgres'])
+  checkProcess(utility(site, 'cat', '/proc/1/status'))
+  const modes = utility(site, 'stat', '-c', '%u:%g %a', '/data/assets', '/backups')
+  assert.equal(modes, '1000:1000 700\n1000:1000 700')
+  utility(site, 'sh', '-ec', 'test -r /run/doc-auth/db-password && test ! -r /run/doc-auth/admin-password')
+}
 
 async function api(page, route, method = 'GET', data) {
   const result = await page.request.fetch('/api/' + route, { method, data })
@@ -59,8 +80,7 @@ try {
     "SELECT current_setting('server_version_num'), current_setting('data_directory')")
   assert.equal(storage, '180007|/var/lib/postgresql/18/docker')
   assert.equal((await stat(join(dir, source, 'data/pgdata/18/docker'))).isDirectory(), true)
-  assert.equal(exec('id', '-u'), '1000')
-  exec('sh', '-ec', 'test -r /run/doc-auth/db-password && test ! -r /run/doc-auth/admin-password')
+  checkSite(source)
   browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',
     args: ['--no-sandbox', '--disable-dev-shm-usage'],
@@ -152,7 +172,7 @@ try {
   assert.equal(item.assets, 1)
   assert(item.bytes > image.length)
   assert(first.last.ok && first.last.id === manual)
-  for (const name of ['pgdata', 'db-auth', 'assets', 'backups']) assert((await stat(join(dir, source, 'data', name))).isDirectory())
+  for (const name of ['pgdata', 'db-auth', 'app/assets', 'app/backups']) assert((await stat(join(dir, source, 'data', name))).isDirectory())
   assert.deepEqual(await click('校验备份 ' + manual, 'POST', '/api/backups/' + manual + '/verify'),
     { id: manual, assets: 1, bytes: item.bytes })
   await page.getByRole('status').filter({ hasText: '校验通过' }).waitFor()
@@ -211,12 +231,13 @@ try {
 
   up(target, 'postgres')
   assert.throws(() => restore(manual), /附件|校验/)
-  run(target, 'app', 'touch', '/data/assets/keep')
+  run(target, ...asApp, 'app', 'touch', '/data/assets/keep')
   assert.throws(() => restore(scheduled.id), /附件目录非空/)
-  run(target, 'app', 'rm', '/data/assets/keep')
+  run(target, ...asApp, 'app', 'rm', '/data/assets/keep')
   restore(scheduled.id)
   assert.throws(() => restore(scheduled.id), /数据库非空/)
   up(target)
+  checkSite(target)
   assert.equal((await page.request.get('http://' + compose(target, 'port', 'app', '8080') + '/api/me')).status(), 401)
   const recovered = await login(target)
   assert.deepEqual(await api(recovered, 'me'), account)
@@ -234,6 +255,9 @@ try {
   // Hold pg_dump on this disposable site's assets table. Once the scheduled
   // worker has committed its claim and entered pg_dump, interrupt only that
   // one-off container. The application must reconcile the attempt on startup.
+  // ctime changes even when chown or chmod writes the same value.
+  const assetMetadata = () => utility(target, 'stat', '-c', '%z', '/data/assets', live)
+  const beforeRestart = assetMetadata()
   compose(target, 'stop', 'app')
   const psql = ['psql', '-XqAt', '-v', 'ON_ERROR_STOP=1', '-U', 'longdoc', '-d', 'longdoc']
   const sql = text => compose(target, 'exec', '-T', 'postgres', ...psql, '-c', text)
@@ -261,6 +285,7 @@ try {
     run(target, '-d', '--name', worker, 'app', 'thinkflow', 'backup-due')
     try {
       await waitLock("application_name='pg_dump' AND mode='AccessShareLock' AND NOT granted")
+      checkProcess(execFileSync('docker', ['exec', ...asApp, worker, 'cat', '/proc/1/status'], { encoding: 'utf8' }))
       interrupted = sql('SELECT id FROM backup_runs WHERE ' + currentJob)
       assert.match(interrupted, /^[0-9TZa-f-]+$/)
     } finally {
@@ -273,6 +298,8 @@ try {
     await closed
   }
   up(target)
+  checkProcess(utility(target, 'cat', '/proc/1/status'))
+  assert.equal(assetMetadata(), beforeRestart, '重启时不可更改已有附件目录或文件的权限')
   // App health and scheduler startup run concurrently. Wait for the exact
   // interrupted entry before loading the UI, which checks status on mount.
   const recoveryDeadline = Date.now() + 15000

@@ -133,6 +133,7 @@ jobs:
         run: |
           node tests/e2e/postgres-init.mjs "$THINKFLOW_POSTGRES_IMAGE"
           node tests/e2e/restored-draft.mjs
+          node tests/e2e/nas-permissions.mjs
           node tests/e2e/backup-compose.mjs
           node tests/e2e/backup-concurrency.mjs
           node tests/e2e/nas-compose.mjs

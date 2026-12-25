@@ -45,52 +45,10 @@ func readPassword() (string, error) {
 	return p, nil
 }
 
-// Only the isolated NAS preparation container may run this command. Never
-// follow symlinks, change existing files or touch the database or secrets.
-func prepareData() error {
-	if os.Geteuid() != 0 {
-		return errors.New("准备目录需要使用 0:0 账号")
-	}
-	dirs := []string{"/data/assets", "/backups"}
-	for _, dir := range dirs {
-		fd, err := unix.Open(dir, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-		if err != nil {
-			return err
-		}
-		f := os.NewFile(uintptr(fd), dir)
-		_, err = f.Readdirnames(1)
-		if err == io.EOF {
-			if err = f.Chown(1000, 1000); err == nil {
-				err = f.Chmod(0700)
-			}
-		}
-		f.Close()
-		if err != nil {
-			return fmt.Errorf("准备 %s 失败，请检查目录权限: %w", dir, err)
-		}
-	}
-	if err := unix.Setgroups([]int{}); err != nil {
-		return err
-	}
-	if err := unix.Setgid(1000); err != nil {
-		return err
-	}
-	if err := unix.Setuid(1000); err != nil {
-		return err
-	}
-	for _, dir := range dirs {
-		if err := checkDirectory(dir); err != nil {
-			return err
-		}
-		fmt.Println(dir, "可由应用账号读写")
-	}
-	return nil
-}
-
 func checkDirectory(dir string) error {
 	info, err := os.Lstat(dir)
 	if err != nil || !info.IsDir() || unix.Access(dir, unix.R_OK|unix.W_OK|unix.X_OK) != nil {
-		return fmt.Errorf("%s 不可读写，请核对挂载目录和应用账号权限", dir)
+		return fmt.Errorf("%s 不可读写，请核对挂载目录和 UID:GID %d:%d 的权限", dir, os.Geteuid(), os.Getegid())
 	}
 	return nil
 }
@@ -100,7 +58,10 @@ func Run(ctx context.Context, args []string, web fs.FS) error {
 	if len(args) == 0 {
 		args = []string{"serve"}
 	}
-	assets, backups := env("ASSET_DIR", "/data/assets"), env("BACKUP_DIR", "/backups")
+	assets, backups := env("ASSET_DIR", assetMount), env("BACKUP_DIR", backupMount)
+	if err := startAsApp(args[0], assets, backups); err != nil {
+		return err
+	}
 	switch args[0] {
 	case "health":
 		client := http.Client{Timeout: 4 * time.Second}
@@ -113,8 +74,6 @@ func Run(ctx context.Context, args []string, web fs.FS) error {
 			return errors.New("健康检查失败")
 		}
 		return nil
-	case "prepare-data":
-		return prepareData()
 	case "verify":
 		return (&App{backupDir: backups}).backupCommand(ctx, args)
 	case "validate-doc":
@@ -168,12 +127,6 @@ func Run(ctx context.Context, args []string, web fs.FS) error {
 		}
 		fmt.Println("已重建页数", count)
 		return nil
-	}
-	if err = checkDirectory(assets); err != nil {
-		return err
-	}
-	if err = checkDirectory(backups); err != nil {
-		fmt.Fprintln(os.Stderr, err)
 	}
 	if value := os.Getenv("MAX_UPLOAD_BYTES"); value != "" {
 		a.maxUpload, err = strconv.ParseInt(value, 10, 60)
