@@ -10,10 +10,13 @@ const tasks = () => ({
   type: 'taskList',
   content: [{ type: 'taskItem', attrs: { checked: false }, content: [paragraph()] }],
 })
+export function dailyDoc(): Doc {
+  return { type: 'doc', content: [heading('今日重点'), paragraph(), heading('待办清单'), tasks(), heading('今日回顾'), paragraph()] }
+}
 const templates = [
   {
     id: 'daily', name: '每日计划', preview: '今日重点、待办清单和今日回顾',
-    blocks: () => [heading('今日重点'), paragraph(), heading('待办清单'), tasks(), heading('今日回顾'), paragraph()],
+    blocks: () => dailyDoc().content,
   },
   {
     id: 'reading', name: '读书笔记', preview: '书目信息、原文摘录、我的思考和延伸阅读',

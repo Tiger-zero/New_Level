@@ -13,13 +13,14 @@ import { storedFiles, storeFile, type PendingFile } from './editor/files'
 import { pasteMedia, samePicture, type PasteFile } from './editor/clipboard'
 import { ContentsNavigation, insertContents } from './editor/Contents'
 import Outline, { useHeadingNumbers } from './editor/Outline'
+import Previews from './editor/Previews'
 import { Icon } from './editor/icons'
 import './editor/editor.css'
 
 interface Props {
   title: string, onHelp: () => void,
-  pages: Page[], subpages: {id:string, title:string}[], onOpenPage: (id:string) => void,
-  desktopOutline: boolean, mobileOutline: boolean, onCloseOutline: () => void,
+  userId: string, pageId: string, pages: Page[], subpages: {id:string, title:string}[], onOpenPage: (id:string, block?:string) => void,
+  desktopOutline: boolean, outlineDrawerOpen: boolean, onCloseOutline: () => void,
   initialOutline?: {id:string, level:number, text:string}[],
   content: any, readOnly?: boolean, jump?: {id: string, seq: number},
   onChange: (patch: BlockEdit, before: PMNode, after: PMNode) => void
@@ -27,7 +28,7 @@ interface Props {
 }
 interface Point { x: number, y: number }
 interface Menu extends Point, MenuQuery { selected: number, anchor?: string }
-interface Gutter { id: string, top: number }
+interface Gutter { id: string, top: number, chapter: boolean }
 const pageKey = () => location.pathname
 function readFolds(): Set<string> {
   try { return new Set(JSON.parse(localStorage.getItem('thinkflow-folds:'+pageKey()) || '[]')) } catch { return new Set() }
@@ -88,6 +89,7 @@ function Editor(props: Props) {
   const alive = useRef(true)
   const composing = useRef(false)
   const gutterFrame = useRef(0)
+  const locator = useRef<Animation | null>(null)
   const readOnly = !!props.readOnly
   const actions = useRef<{
     update:(view:EditorView)=>void, key:(e:KeyboardEvent, v:EditorView)=>boolean,
@@ -198,7 +200,8 @@ function Editor(props: Props) {
     if (!node?.attrs.id || !(dom instanceof HTMLElement) || !shell.current) return
     const rect = dom.getBoundingClientRect()
     const top = rect.top-shell.current.getBoundingClientRect().top + Math.min(8,Math.max(0,(rect.height-24)/2))
-    setGutter(old => old && old.id === node.attrs.id && Math.abs(old.top-top)<1 ? old : {id:node.attrs.id,top})
+    const chapter = node.type.name === 'heading'
+    setGutter(old => old && old.id === node.attrs.id && old.chapter === chapter && Math.abs(old.top-top)<1 ? old : {id:node.attrs.id,top,chapter})
   }
   function refreshSelection(view:EditorView) {
     if (view.isDestroyed || readOnly || composing.current || view.composing || !view.hasFocus()) return
@@ -229,6 +232,7 @@ function Editor(props: Props) {
     return () => {
       alive.current = false
       cancelAnimationFrame(gutterFrame.current)
+      locator.current?.cancel()
       gutterFrame.current = 0
     }
   }, [editor])
@@ -257,8 +261,9 @@ function Editor(props: Props) {
     if (editor) applyFold(editor.view,ids)
     try { localStorage.setItem('thinkflow-folds:'+pageKey(),JSON.stringify([...ids])) } catch { /* Folding remains available for this session. */ }
   }, [editor])
-  function jumpTo(id:string, writeHash:boolean, focus = true) {
+  function jumpTo(id:string, writeHash:boolean, focus = true, highlight = true) {
     if (!editor || editor.isDestroyed) return
+    locator.current?.cancel()
     const {view} = editor, pos = blockOffset(view.state.doc,id)
     if (pos === null) { setNotice('这个内容块已移除。'); return }
     const next = readFolds()
@@ -272,10 +277,25 @@ function Editor(props: Props) {
       view.focus()
     }
     const dom = view.nodeDOM(pos)
-    if (dom instanceof Element) dom.scrollIntoView({block:'start',behavior:'instant'})
+    if (dom instanceof Element) {
+      dom.scrollIntoView({block:'start',behavior:'instant'})
+      // Animate the rendered block only. DOM attributes in contenteditable can
+      // become ProseMirror input and must not be used for transient feedback.
+      if (highlight && dom.animate) {
+        const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+        const mark = {backgroundColor: 'var(--ws-tint)', boxShadow: '-3px 0 var(--ws-strong)'}
+        locator.current = dom.animate([mark, still ? mark : {}], {
+          id: 'thinkflow-locate', duration: still ? 1200 : 700, easing: 'ease-out',
+        })
+      }
+    }
     setActive(id)
     if (writeHash) history.replaceState(history.state,'',location.pathname+location.search+'#b-'+encodeURIComponent(id))
-    if (props.mobileOutline) props.onCloseOutline()
+    if (props.outlineDrawerOpen) {
+      props.onCloseOutline()
+      // The editor is inert until the temporary outline closes.
+      if (focus && !readOnly) requestAnimationFrame(() => { if (!view.isDestroyed) view.focus() })
+    }
   }
   const jumpFn = useRef(jumpTo)
   jumpFn.current = jumpTo
@@ -285,7 +305,8 @@ function Editor(props: Props) {
       const hash = location.hash.slice(1)
       if (hash.startsWith('b-')) jumpFn.current(hash.slice(2),false,false)
     }
-    const frame = requestAnimationFrame(follow)
+    // Workspace passes a jump for deep links as well as search results.
+    const frame = propsRef.current.jump ? 0 : requestAnimationFrame(follow)
     window.addEventListener('hashchange',follow)
     return () => { cancelAnimationFrame(frame); window.removeEventListener('hashchange',follow) }
   },[editor])
@@ -334,7 +355,7 @@ function Editor(props: Props) {
   const navigation = useMemo(() => ({items: outline, jump, numbers}), [outline, jump, numbers])
   const fold = useCallback((id:string) => {
     const ids = new Set(folded)
-    if (!ids.delete(id)) { jumpFn.current(id,false,false); ids.add(id) }
+    if (!ids.delete(id)) { jumpFn.current(id,false,false,false); ids.add(id) }
     saveFolds(ids)
   }, [folded, saveFolds])
   const move = useCallback((source:string,target:string,after:boolean) => {
@@ -632,26 +653,31 @@ function Editor(props: Props) {
         onDragOverCapture={e=>dropAt(e,false)} onDropCapture={e=>dropAt(e,true)}>
         {gutter && !readOnly && <div className="editor-gutter" style={{top:gutter.top}}>
           <button type="button" aria-label="在块后插入" title="在块后插入" onMouseDown={e=>e.preventDefault()} onClick={e=>{const r=e.currentTarget.getBoundingClientRect();setMenu({kind:'plus',anchor:gutter.id,query:'',start:0,selected:0,x:r.left,y:r.bottom});setBlockMenu(null)}}><Icon size={14} name="plus"/></button>
-          <button type="button" draggable aria-label="块操作与拖动" title="点击操作，拖动排序" onDragStart={e=>{drag.current=gutter.id;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('application/x-manuscript-block',gutter.id);setBlockMenu(null);setMenu(null)}}
+          <button type="button" draggable aria-label="块操作与拖动"
+            title={gutter.chapter ? '点击查看操作，拖动整章到同级标题前后' : '点击查看操作，拖动此块排序'}
+            onDragStart={e=>{drag.current=gutter.id;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('application/x-manuscript-block',gutter.id);setBlockMenu(null);setMenu(null)}}
             onDragEnd={()=>{drag.current='';setLine(null)}} onMouseDown={e=>{if (!e.currentTarget.draggable)e.preventDefault()}} onClick={e=>{const r=e.currentTarget.getBoundingClientRect();setBlockMenu({id:gutter.id,x:r.left,y:r.bottom});setMenu(null)}}><Icon size={15} name="grip"/></button>
         </div>}
-        {line!==null && <div className="editor-drop-line" style={{top:line}}/>}
+        {line!==null && <div className="editor-drop-line" style={{top:line}}>
+          <span>{gutter?.chapter ? '移动整章至此' : '移动此块至此'}</span>
+        </div>}
         <div onClickCapture={e=>{
           if (!(e.target instanceof Element)) return
           const a=e.target.closest<HTMLAnchorElement>('a[href]')
           if (!a || !readOnly && !e.ctrlKey && !e.metaKey) return
           if (a.origin===location.origin && a.pathname===location.pathname && a.hash.startsWith('#b-')) {
             e.preventDefault(); jumpTo(a.hash.slice(3),true)
-          } else if (a.origin === location.origin && !a.hash && !a.search && a.pathname.startsWith('/p/') && pages.has(a.pathname.slice(3))) {
+          } else if (a.origin === location.origin && (!a.hash || a.hash.startsWith('#b-')) && !a.search && a.pathname.startsWith('/p/') && pages.has(a.pathname.slice(3))) {
             e.preventDefault()
-            props.onOpenPage(a.pathname.slice(3))
+            props.onOpenPage(a.pathname.slice(3), a.hash.slice(3) || undefined)
           }
         }}>
           <ContentsNavigation.Provider value={navigation}><EditorContent editor={editor}/></ContentsNavigation.Provider>
         </div>
       </div>
     </div>
-    <Outline items={outline} numbers={numbers} toggleNumbering={toggleNumbering} subpages={props.subpages} onOpenPage={props.onOpenPage} active={active} folded={folded} readOnly={readOnly} open={props.mobileOutline} moving={moving} setMoving={setMoving}
+    <Previews editor={editor} pages={pages} userId={props.userId} pageId={props.pageId} readOnly={readOnly} onOpenPage={props.onOpenPage} />
+    <Outline items={outline} numbers={numbers} toggleNumbering={toggleNumbering} subpages={props.subpages} onOpenPage={props.onOpenPage} active={active} folded={folded} readOnly={readOnly} open={props.outlineDrawerOpen} moving={moving} setMoving={setMoving}
       onClose={props.onCloseOutline} onJump={jump} onMove={move} onFold={fold}/>
     <input ref={uploader} type="file" hidden multiple aria-label="选择上传文件" onChange={e=>{const files=Array.from(e.target.files||[]);e.target.value='';void queueFiles(files,uploadAt.current??editor?.state.selection.from??1,fileKind.current)}}/>
     {blockMenu && <div role="menu" className="editor-popup editor-block-menu" style={place(blockMenu.x,blockMenu.y,isHeadingMenu?196:134,182)} onKeyDown={e=>{if (e.key==='Escape')setBlockMenu(null)}}>
@@ -679,7 +705,9 @@ function Editor(props: Props) {
       </div>
     </div>}
     {floating && !menu && link===null && !readOnly && <div className="editor-float" role="toolbar" aria-label="选区格式" style={place(floating.x,floating.y,36,119)}>{formatTools(true)}</div>}
-    {link!==null && editor && <div className="editor-shade"><form className="editor-move-modal" role="dialog" aria-label="编辑链接" onSubmit={e=>{
+    {link!==null && editor && <div className="editor-shade"><form className="editor-move-modal" role="dialog" aria-label="编辑链接" onKeyDown={e=>{
+      if (e.key==='Escape' && !e.nativeEvent.isComposing) { e.preventDefault(); setLink(null); editor.view.focus() }
+    }} onSubmit={e=>{
       e.preventDefault()
       const url=link.trim()
       if (url && !validHref(url)) {setNotice('请输入 http、https、邮件地址链接或内部章节链接。');return}

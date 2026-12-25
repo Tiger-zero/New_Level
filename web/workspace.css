@@ -114,7 +114,7 @@ kbd {
   justify-content: space-between;
   padding: 1px 7px;
 }
-.ws-sidebar-top > button { width: 34px; height: 34px; color: #4b4b4b }
+.ws-sidebar-top > button { width: 34px; height: 34px; flex-shrink: 1; color: #4b4b4b }
 .ws-sidebar-top > button svg, .ws-topbar .ws-icon svg { width: 20px; height: 20px }
 .ws-account:hover, .ws-account[aria-expanded=true],
 .ws-icon[aria-expanded=true], .ws-sidebar-foot button:hover, .ws-row:hover {
@@ -297,6 +297,15 @@ kbd {
   align-items: center;
 }
 .ws-top-tools { display: flex; align-items: center; gap: 3px }
+.focus-mode[data-idle] .ws-topbar:not(:hover,:focus-within) > :is(.ws-top-tools, .ws-icon),
+.focus-mode[data-idle] .editor-controls:not(:hover,:focus-within,:has([aria-expanded=true])) .editor-toolbar {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .focus-mode .ws-topbar > :is(.ws-top-tools, .ws-icon), .focus-mode .editor-toolbar {
+    transition: opacity 140ms ease-out;
+  }
+}
 .ws-top-tools button[aria-pressed=true] {
   color: var(--ws-active);
   background: var(--ws-tint);
@@ -594,15 +603,16 @@ main.ws-loading, .ws-login { min-height: 100dvh }
 }
 @media (max-width: 760px) {
   :root { --ws-outline-width: 0px; --ws-gutter: 18px; --ws-indent: 17px }
-  .ws-sidebar { display: none }
-  .nav-open .ws-sidebar {
-    display: flex;
+  .ws-app .ws-sidebar {
+    display: none;
     position: fixed;
     inset: 0 auto 0 0;
     width: min(290px, 86vw);
     box-shadow: var(--ws-shadow);
     padding-bottom: env(safe-area-inset-bottom);
   }
+  .nav-open .ws-sidebar { display: flex }
+  .nav-open .ws-document { overflow: hidden }
   .ws-scrim {
     display: block;
     position: fixed;
@@ -634,4 +644,22 @@ main.ws-loading, .ws-login { min-height: 100dvh }
   .ws-writing { width: 150px }
   .ws-login h1, .ws-empty h1 { margin: 8px 0 14px; font-size: 22px }
   .ws-empty { justify-content: safe center; padding: 16px }
+}
+@media (max-width: 760px) and (prefers-reduced-motion: no-preference) {
+  .ws-sidebar {
+    transform: translateX(-100%);
+    transition: transform 140ms ease-in, display 140ms allow-discrete;
+  }
+  .nav-open .ws-sidebar {
+    transform: none;
+    transition-duration: 180ms;
+    transition-timing-function: ease-out;
+  }
+  @starting-style {
+    .nav-open .ws-sidebar { transform: translateX(-100%) }
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ws-scrim, .editor-outline-backdrop { animation: shade-in 160ms ease-out }
+  @keyframes shade-in { from { opacity: 0 } }
 }

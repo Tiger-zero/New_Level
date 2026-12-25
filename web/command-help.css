@@ -9,6 +9,7 @@
 }
 .ws-help-topics {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   border-bottom: 1px solid var(--ws-line);
   margin: 18px 0 14px;
@@ -38,6 +39,8 @@
 .ws-command-help dd { margin: 0 }
 .ws-command-help .ws-help-note { margin: 20px 0 0; font-size: 12px; color: var(--ws-muted) }
 @media (max-width: 540px) {
+  .ws-help-topics { gap: 4px }
+  .ws-dialog .ws-help-topics button[type=button] { font-size: 13px; padding-inline: 5px }
   .ws-dialog:has(.ws-command-help) > section { padding: 16px 12px }
   .ws-command-help table, .ws-command-help :is(kbd,code) { font-size: 12px }
   .ws-command-help :is(kbd,code) { padding-inline: 2px }

@@ -90,7 +90,7 @@ backup=$("${http[@]}" -b "$work/cookie" -X POST "$base/api/backups" | jq -er '.i
 echo 'PASS PostgreSQL health, frontend JS, native password hashing, login, page creation and readback'
 if [[ -n "${CHROMIUM_PATH:-}" ]]; then
   export E2E_ORIGIN="$base" E2E_USER=smoke E2E_PASSWORD="$password"
-  for suite in save-safety upload-queue workspace exchange contents templates; do
+  for suite in save-safety upload-queue workspace exchange contents templates outline-ui previews reading daily; do
     node "$root/tests/e2e/$suite.mjs"
   done
 fi

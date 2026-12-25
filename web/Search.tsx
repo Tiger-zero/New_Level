@@ -9,6 +9,7 @@ type Props = {
   initialQuery: string
   userId: string
   pages: Page[]
+  ancestors: (page: Page) => Page[]
   recent: string[]
   onOpen: (id: string, block?: string) => void
 }
@@ -60,11 +61,12 @@ async function searchWorkspace(userId: string, pages: Page[], query: string): Pr
   return { query, hits, offline: true }
 }
 
-export default function Search({ initialQuery, userId, pages, recent, onOpen }: Props) {
+export default function Search({ initialQuery, userId, pages, recent, onOpen, ancestors }: Props) {
   const [text, setText] = useState(initialQuery)
   const [titlesOnly, setTitlesOnly] = useState(false)
   const [response, setResponse] = useState<Response>()
   const [active, setActive] = useState(0)
+  const [waiting, setWaiting] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const selected = useRef<HTMLButtonElement>(null)
   const query = text.trim()
@@ -80,6 +82,15 @@ export default function Search({ initialQuery, userId, pages, recent, onOpen }: 
     const term = query.toLowerCase()
     return pages.filter(p => p.title.toLowerCase().includes(term)).map(titleHit)
   }, [query, titlesOnly, result, pages, recent])
+  const paths = useMemo(() => {
+    const byId = new Map(pages.map(p => [p.id, p]))
+    const paths = new Map<string, string>()
+    for (const {pageId} of hits) {
+      const page = byId.get(pageId)
+      if (page && !paths.has(pageId)) paths.set(pageId, ancestors(page).map(p => p.title).join(' / '))
+    }
+    return paths
+  }, [hits, pages, ancestors])
 
   useEffect(() => {
     // The parent opens the native dialog after this component mounts.
@@ -88,6 +99,12 @@ export default function Search({ initialQuery, userId, pages, recent, onOpen }: 
       input.current?.select()
     })
   }, [])
+  useEffect(() => {
+    setWaiting(false)
+    if (!fullText || result) return
+    const timer = setTimeout(() => setWaiting(true), 340)
+    return () => clearTimeout(timer)
+  }, [fullText, query, result])
   useEffect(() => {
     if (!fullText) return
     let valid = true
@@ -147,18 +164,20 @@ export default function Search({ initialQuery, userId, pages, recent, onOpen }: 
       <span><kbd>↑</kbd> <kbd>↓</kbd> 选择　<kbd>Enter</kbd> 打开</span>
     </div>
     {!query && <h3 className="ws-search-caption">最近访问</h3>}
+    {query && hits.length > 0 && <p role="status" className="ws-search-caption">已显示 {hits.length} 条结果</p>}
     {result?.offline && <p className="ws-search-caption">离线搜索仅包含本机已访问的页面</p>}
     {result?.error ? <p role="alert" className="ws-notice">{result.error}</p> :
-      fullText && !result ? <p role="status" className="ws-search-empty">正在搜索…</p> :
+      fullText && !result ? waiting && <p role="status" className="ws-search-empty">正在搜索…</p> :
       !hits.length && <p role="status" className="ws-search-empty">{query ? '未找到相关页面' : '暂无最近访问的页面'}</p>}
-    <div id="ws-search-results" className="ws-results" role="listbox" aria-label={query ? '搜索结果' : '最近访问'}>
+    <div id="ws-search-results" className="ws-results" role="listbox" aria-busy={fullText && !result} aria-label={query ? '搜索结果' : '最近访问'}>
       {hits.map((hit, index) => (
-        <button key={index} type="button" title={hit.title}
+        <button key={index} type="button" title={paths.get(hit.pageId) ? paths.get(hit.pageId) + ' / ' + hit.title : hit.title}
           ref={active === index ? selected : undefined}
           id={'ws-hit-' + index} role="option" aria-selected={index === active} tabIndex={-1}
           onClick={() => choose(hit)}>
           <Icon name={query ? 'file' : 'clock'} />
           <strong>{highlight(hit.title, query)}</strong>
+          {paths.get(hit.pageId) && <span className="ws-hit-path" title={paths.get(hit.pageId)}><bdi>{paths.get(hit.pageId)}</bdi></span>}
           {hit.text !== hit.title && <span>{highlight(hit.text, query)}</span>}
         </button>
       ))}

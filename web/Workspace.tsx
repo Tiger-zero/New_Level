@@ -11,9 +11,10 @@ import {
 import BackupNotice from './BackupNotice'
 import { Tool } from './Controls'
 import CommandHelp from './CommandHelp'
-import { TemplatePicker, templateDoc } from './Templates'
+import { dailyDoc, TemplatePicker, templateDoc } from './Templates'
 import Dialog, { type Modal } from './Dialog'
 import { feature } from './feature'
+import { useQuietTools, useReadingDrawer } from './reading'
 import Sidebar, { type SidebarHandle } from './Sidebar'
 import Search, { plain, selectedText } from './Search'
 import {
@@ -121,7 +122,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     [busy, setBusy] = useState(false),
     [online, setOnline] = useState(navigator.onLine)
   const [mobile, setMobileNav] = useState(false),
-    [mobileOutline, setMobileOutline] = useState(false),
+    [outlineDrawerOpen, setOutlineDrawerOpen] = useState(false),
     [leftClosed, setLeftClosed] = useState(false),
     [desktopOutline, setDesktopOutline] = useState(true),
     [focus, setFocus] = useState(false),
@@ -134,6 +135,9 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     activeRef = useRef<Writer | undefined>(undefined),
     request = useRef(0)
   const sidebarRef = useRef<SidebarHandle>(null)
+  const workspaceRef = useRef<HTMLDivElement>(null)
+  useReadingDrawer(mobile ? '.ws-sidebar' : null)
+  useQuietTools(workspaceRef, focus && !outlineDrawerOpen && !mobile && !menu && !modal)
   const scrollAnchor = useRef<{ element: Element; top: number } | null>(null)
   const rememberReadingPosition = useCallback(() => {
     const frame = document.querySelector('.ws-document')
@@ -146,12 +150,12 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     if (block) scrollAnchor.current = { element: block, top: block.getBoundingClientRect().top }
   }, [])
   const closeOutline = useCallback(() => {
-    if (mobileRead) setMobileOutline(false)
+    if (mobileRead || focus) setOutlineDrawerOpen(false)
     else {
       rememberReadingPosition()
       setDesktopOutline(false)
     }
-  }, [mobileRead, rememberReadingPosition])
+  }, [mobileRead, focus, rememberReadingPosition])
 
   // Ordinary edits update only the status and alerts. Dialogs read the live
   // document, while a baseline swap must remount the editor immediately.
@@ -209,7 +213,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     setLoading(true)
     setMenu('')
     setMobileNav(false)
-    setMobileOutline(false)
+    setOutlineDrawerOpen(false)
     setError('')
     let fromCache = false
     try {
@@ -309,32 +313,33 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
       if (navigator.onLine) writers.current.forEach((w) => w.schedule(0))
     }
     const key = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      if (e.defaultPrevented || e.isComposing) return
+      const shortcut = e.ctrlKey || e.metaKey ? e.key.toLowerCase() : ''
+      if (shortcut === 'k' || shortcut === '/') {
         e.preventDefault()
-        if (!e.isComposing && !document.querySelector('dialog[open]')) manage('search')
+        if (!document.querySelector('dialog[open], .editor-shade')) manage(shortcut === 'k' ? 'search' : 'help')
+        return
       }
-      if ((e.ctrlKey || e.metaKey) && e.key === '/' && !e.isComposing && !document.querySelector('dialog[open]')) {
-        e.preventDefault()
-        manage('help')
-      }
+      if (e.key !== 'F8' && e.key !== 'Escape') return
+      if (document.querySelector('dialog[open], .editor-shade')) return
       if (e.key === 'F8') {
         e.preventDefault()
         rememberReadingPosition()
-        setMobileOutline(false)
+        setOutlineDrawerOpen(false)
         setMobileNav(false)
         setFocus((v) => !v)
       }
       if (e.key === 'Escape') {
         setMenu('')
         setMobileNav(false)
-        setMobileOutline(false)
+        setOutlineDrawerOpen(false)
       }
     }
     const media = matchMedia('(max-width: 760px)'),
       resize = () => {
         setMobileRead(media.matches)
         setMobileNav(false)
-        setMobileOutline(false)
+        setOutlineDrawerOpen(false)
       }
     addEventListener('popstate', move)
     addEventListener('online', connection)
@@ -364,6 +369,20 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     const page = await api<{ id: string }>('pages', 'POST', { title, parentId: parentId || null, ...(doc ? { doc } : {}) })
     await pagesList()
     return page.id
+  }
+  function openToday() {
+    setMenu('')
+    setMobileNav(false)
+    void actionable(async () => {
+      if (!navigator.onLine) throw new Error('今日速记需要联网确认日期页。离线时可从页面树打开已访问的笔记。')
+      const now = new Date()
+      const date = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(n => String(n).padStart(2, '0')).join('-')
+      const before = request.current
+      const page = await api<Page>('pages/today', 'POST', { date, doc: dailyDoc() })
+      await pagesList()
+      // Do not override a more recent navigation while the NAS was responding.
+      if (before === request.current) await open(page.id)
+    })
   }
   async function create(title: string, doc?: Doc, parentId?: string) {
     const id = await createPage(title, doc, parentId)
@@ -512,22 +531,24 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
   const parent = parents.at(-1)
   return (
     <div
+      ref={workspaceRef}
       className={
         'ws-app ' +
         (focus ? 'focus-mode ' : '') +
+        (focus || mobileRead ? 'outline-drawer ' : '') +
         (pinned ? 'toolbar-pinned ' : '') +
         (wide ? 'wide-mode ' : '') +
         (leftClosed ? 'left-closed ' : '') +
         (mobile ? 'nav-open' : '')
       }
     >
-      {mobile && <button className="ws-scrim" aria-label="关闭页面树" onClick={() => setMobileNav(false)} />}
+      {mobile && <button className="ws-scrim" tabIndex={-1} aria-label="关闭页面树" onClick={() => setMobileNav(false)} />}
       <Sidebar
         ref={sidebarRef}
         user={user} livePages={livePages} current={current} recent={recent}
         mobile={mobile} hidden={focus || leftClosed} menu={menu} busy={busy}
         setMenu={setMenu} closeMobile={() => setMobileNav(false)}
-        open={open} manage={manage} ancestors={ancestors} actionable={actionable} pagesList={pagesList}
+        open={open} today={openToday} manage={manage} ancestors={ancestors} actionable={actionable} pagesList={pagesList}
       />
       <BackupNotice />
       <div className="ws-main">
@@ -596,9 +617,9 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
                 <Tool name="history" label="版本历史" click={() => manage('history')} />
               </>
             )}
-            {active && !focus && (mobileRead || !desktopOutline) && (
-              <Tool name="outline" label="显示大纲" click={() => {
-                if (mobileRead) setMobileOutline(true)
+            {active && (focus || mobileRead || !desktopOutline) && (
+              <Tool name="outline" label="显示大纲" expanded={outlineDrawerOpen} click={() => {
+                if (mobileRead || focus) setOutlineDrawerOpen(true)
                 else {
                   rememberReadingPosition()
                   setDesktopOutline(true)
@@ -619,6 +640,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
               {menu === 'top' && (
                 <div className="ws-menu">
                   <button onClick={() => manage('new')}><Icon name="plus" />新建页面</button>
+                  <button disabled={busy} onClick={openToday}><Icon name="today" />今日速记</button>
                   {current && (
                     <>
                       <button onClick={() => manage('rename', current)}><Icon name="newPage" />重命名</button>
@@ -660,6 +682,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
           <main className="ws-document" aria-busy={loading}>
             <Editor
               key={active.page.id + '-' + active.initialKey}
+              userId={user.id} pageId={active.page.id}
               title={current.title}
               pages={livePages}
               onHelp={showHelp}
@@ -667,7 +690,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
               onOpenPage={open}
               content={active.initial}
               desktopOutline={desktopOutline}
-              mobileOutline={mobileOutline}
+              outlineDrawerOpen={outlineDrawerOpen}
               onCloseOutline={closeOutline}
               initialOutline={active.initialOutline}
               onChange={active.editBlocks}
@@ -784,7 +807,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
             </div>
           )}
           {modal.type === 'search' && (
-            <Search initialQuery={modal.query || ''} userId={user.id} pages={livePages} recent={recent}
+            <Search initialQuery={modal.query || ''} userId={user.id} pages={livePages} recent={recent} ancestors={ancestors}
               onOpen={(id, block) => {
                 close()
                 void open(id, block)

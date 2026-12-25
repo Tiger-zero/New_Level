@@ -14,8 +14,10 @@ after(() => browser.close())
 
 const paragraph = text => ({type: 'paragraph', ...(text && {content: [{type: 'text', text}]})})
 const heading = (level, text) => ({...paragraph(text), type: 'heading', attrs: {level}})
+// Keep browser storage isolated while staying within the login limit in CI.
+let storageState
 async function fixture(t, content) {
-  const context = await browser.newContext({baseURL, viewport: {width: 1366, height: 850}, serviceWorkers: 'block'})
+  const context = await browser.newContext({baseURL, storageState, viewport: {width: 1366, height: 850}, serviceWorkers: 'block'})
   t.after(() => context.close())
   const page = await context.newPage()
   page.setDefaultTimeout(8000)
@@ -27,7 +29,10 @@ async function fixture(t, content) {
     assert(response.ok(), path + ' HTTP ' + response.status())
     return response.json()
   }
-  await api('login', {username, password})
+  if (!storageState) {
+    await api('login', {username, password})
+    storageState = await context.storageState()
+  }
   const {id} = await api('pages', {title: '手册 ' + randomUUID().slice(0, 8), doc: {type: 'doc', content}})
   await page.goto('/p/' + id)
   const editor = page.locator('.ws-document .tiptap')

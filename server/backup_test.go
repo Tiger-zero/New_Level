@@ -166,7 +166,7 @@ func TestBackupExportRecoveryAndSchedule(t *testing.T) {
 	c := newPagesClient(t, a)
 	tocID := uuid.NewString()
 	doc := M{"type": "doc", "content": []M{{"type": "tableOfContents", "attrs": M{"id": tocID}}}}
-	page := parsePageResult[pageSnapshot](t, c.call(t, "POST", "pages", M{"title": "手册", "doc": doc}, 201))
+	page := parsePageResult[pageMeta](t, c.call(t, "POST", "pages/today", M{"date": "2028-02-29", "doc": doc}, 201))
 	backupSQL(t, a, `UPDATE backup_settings SET enabled=true,scheduled_time='00:00'`)
 	// Two attachment records reference one content-addressed file.
 	payload := []byte("备份附件")
@@ -231,6 +231,10 @@ func TestBackupExportRecoveryAndSchedule(t *testing.T) {
 	}
 	if count, err := target.reindex(ctx); err != nil || count != 1 {
 		t.Fatal("cannot reindex restored document", count, err)
+	}
+	var dailyID string
+	if err = target.db.QueryRow(ctx, "SELECT id FROM pages WHERE daily_date=DATE '2028-02-29'").Scan(&dailyID); err != nil || dailyID != page.ID {
+		t.Fatal("restored daily note does not match", dailyID, err)
 	}
 	var blockType string
 	if err = target.db.QueryRow(ctx, "SELECT type FROM blocks WHERE id=$1 AND page_id=$2", tocID, page.ID).Scan(&blockType); err != nil || blockType != "tableOfContents" {

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Tiger-zero/New_Level/migrations"
 	"github.com/google/uuid"
 )
 
@@ -72,6 +73,104 @@ func (c pagesClient) create(t *testing.T, title string, parent any) string {
 		t.Fatal(page)
 	}
 	return page.ID
+}
+
+func TestTodayPage(t *testing.T) {
+	a := testApp(t)
+	c, other := newPagesClient(t, a), newPagesClient(t, a)
+	const path, date = "pages/today", "2028-02-29"
+	template := M{"type": "doc", "content": []M{
+		{"type": "heading", "attrs": M{"level": 2}, "content": []M{{"type": "text", "text": "今日重点"}}},
+		{"type": "taskList", "content": []M{{"type": "taskItem", "content": []M{{"type": "paragraph"}}}}},
+	}}
+	body := M{"date": date, "doc": template}
+	for _, bad := range []string{"", "0000-01-01", "2027-02-29", "2028-2-29", date + "T00:00:00Z"} {
+		c.call(t, "POST", path, M{"date": bad, "doc": template}, 400)
+	}
+	c.call(t, "POST", path, M{"date": date, "doc": M{}}, 400)
+
+	var wg sync.WaitGroup
+	var responses [2]*httptest.ResponseRecorder
+	for i := range responses {
+		wg.Go(func() { responses[i] = c.request("POST", path, body) })
+	}
+	wg.Wait()
+	if responses[0].Code == 200 {
+		responses[0], responses[1] = responses[1], responses[0]
+	}
+	if responses[0].Code != 201 || responses[1].Code != 200 {
+		t.Fatalf("concurrent daily notes: %d %s / %d %s", responses[0].Code, responses[0].Body, responses[1].Code, responses[1].Body)
+	}
+	page := parsePageResult[pageMeta](t, responses[0].Body.Bytes())
+	if page.ID == "" || page.Title != date || page.Version != 1 || page.Position != 1 || page.ParentID != nil ||
+		page != parsePageResult[pageMeta](t, responses[1].Body.Bytes()) {
+		t.Fatal(page)
+	}
+	base := "pages/" + page.ID
+	first := parsePageResult[pageSnapshot](t, c.call(t, "GET", base, nil, 200))
+	if len(first.Outline) != 1 || first.Outline[0].Text != "今日重点" || !validUUID(first.Outline[0].ID) {
+		t.Fatal(first)
+	}
+	otherPage := parsePageResult[pageMeta](t, other.call(t, "POST", path, body, 201))
+	tomorrow := M{"date": "2028-03-01", "doc": template}
+	nextDay := parsePageResult[pageMeta](t, c.call(t, "POST", path, tomorrow, 201))
+	if otherPage.ID == page.ID || nextDay.ID == page.ID {
+		t.Fatal("a different owner or day reused the first page")
+	}
+	c.call(t, "PATCH", base, M{"title": "回顾", "parentId": nextDay.ID}, 200)
+	c.call(t, "PUT", base+"/content", M{"baseVersion": 1, "baseInstanceId": first.InstanceID, "key": "edit", "doc": json.RawMessage(defaultDoc)}, 200)
+	moved := parsePageResult[pageMeta](t, c.call(t, "POST", path, body, 200))
+	if moved.ID != page.ID || moved.Title != "回顾" || moved.ParentID == nil || *moved.ParentID != nextDay.ID || moved.Version != 2 {
+		t.Fatal(moved)
+	}
+	c.call(t, "DELETE", "pages/"+nextDay.ID, nil, 200)
+	if err := parsePageResult[M](t, c.call(t, "POST", path, body, 409)); err["message"] != "今日速记已在回收站，请先恢复" {
+		t.Fatal(err)
+	}
+	other.call(t, "POST", path, body, 200)
+	c.call(t, "POST", base+"/restore", nil, 200)
+	restored := parsePageResult[pageMeta](t, c.call(t, "POST", path, body, 200))
+	if restored.ID != page.ID || restored.ParentID != nil || restored.Version != 2 {
+		t.Fatal(restored)
+	}
+	// Simulate removal of the remaining trashed page in this isolated test DB.
+	if _, err := a.db.Exec(t.Context(), `WITH
+	    removed_blocks AS (DELETE FROM blocks WHERE page_id=$1),
+	    removed_versions AS (DELETE FROM page_versions WHERE page_id=$1)
+	    DELETE FROM pages WHERE id=$1 AND deleted_at IS NOT NULL`, nextDay.ID); err != nil {
+		t.Fatal(err)
+	}
+	if replacement := parsePageResult[pageMeta](t, c.call(t, "POST", path, tomorrow, 201)); replacement.ID == nextDay.ID {
+		t.Fatal("a removed daily note was not replaced")
+	}
+}
+
+func TestTodayPageUpgrade(t *testing.T) {
+	a := testEmptyApp(t)
+	ctx := t.Context()
+	initial, err := migrations.SQL.ReadFile("001_thinkflow.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.db.Exec(ctx, string(initial)+`
+        CREATE TABLE schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now());
+        INSERT INTO schema_migrations(name) VALUES ('001_thinkflow.sql')`); err != nil {
+		t.Fatal(err)
+	}
+	c := newPagesClient(t, a)
+	if _, err := a.db.Exec(ctx, `WITH old_page AS (
+            INSERT INTO pages(owner_id,title,position) SELECT id,'2028-03-01',1 FROM users RETURNING id
+        ) INSERT INTO page_versions(page_id,version,doc) SELECT id,1,$1 FROM old_page`, defaultDoc); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	c.call(t, "POST", "pages/today", M{"date": "2028-03-01", "doc": json.RawMessage(defaultDoc)}, 201)
+	pages := parsePageResult[[]pageMeta](t, c.call(t, "GET", "pages", nil, 200))
+	if len(pages) != 2 || pages[0].Title != "2028-03-01" || pages[1].Title != pages[0].Title {
+		t.Fatal("a preexisting page with the same title must stay independent", pages)
+	}
 }
 
 func TestPageConcurrencyReplayHistorySearch(t *testing.T) {

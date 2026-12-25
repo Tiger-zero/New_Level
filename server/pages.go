@@ -17,6 +17,7 @@ import (
 func (a *App) registerPages(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/pages", a.handle(a.listPages))
 	mux.HandleFunc("POST /api/pages", a.handle(a.createPage))
+	mux.HandleFunc("POST /api/pages/today", a.handle(a.todayPage))
 	mux.HandleFunc("GET /api/pages/{id}", a.handle(a.getPage))
 	mux.HandleFunc("PATCH /api/pages/{id}", a.handle(a.updatePage))
 	mux.HandleFunc("DELETE /api/pages/{id}", a.handle(a.deletePage))
@@ -146,34 +147,74 @@ func (a *App) createPage(w http.ResponseWriter, r *http.Request) error {
 	if body.Doc == nil {
 		body.Doc = json.RawMessage(defaultDoc)
 	}
-	doc, err := inspectDocument(body.Doc, true)
+	return a.createPageFromDoc(w, r, pageMeta{Title: name, ParentID: body.ParentID}, nil, body.Doc)
+}
+
+func (a *App) todayPage(w http.ResponseWriter, r *http.Request) error {
+	var body struct {
+		Date string          `json:"date"`
+		Doc  json.RawMessage `json:"doc"`
+	}
+	if err := decode(r, &body); err != nil {
+		return err
+	}
+	day, err := time.Parse(time.DateOnly, body.Date)
+	if err != nil || day.Year() == 0 {
+		return fail(400, "请提供 YYYY-MM-DD 格式的有效日期")
+	}
+	return a.createPageFromDoc(w, r, pageMeta{Title: body.Date}, &day, body.Doc)
+}
+
+func (a *App) createPageFromDoc(w http.ResponseWriter, r *http.Request, page pageMeta, day *time.Time, raw json.RawMessage) error {
+	doc, err := inspectDocument(raw, true)
 	if err != nil {
 		return err
 	}
 	ctx, owner := r.Context(), ownerID(r)
-	var id, instance string
+	var instance string
+	status := http.StatusCreated
 	err = a.write(ctx, func(tx pgx.Tx) error {
 		if err := lockTree(ctx, tx, owner); err != nil {
 			return err
 		}
-		if err := checkParent(ctx, tx, owner, "", body.ParentID); err != nil {
+		// Look up the date under the same owner lock used by deletes and restores.
+		if day != nil {
+			err := tx.QueryRow(ctx, "SELECT "+pageFields+" FROM pages p WHERE owner_id=$1 AND daily_date=$2", owner, day).
+				Scan(&page.ID, &page.Title, &page.ParentID, &page.DeletedAt, &page.Position, &page.Version)
+			if err == nil {
+				if page.DeletedAt != nil {
+					return fail(409, "今日速记已在回收站，请先恢复")
+				}
+				status = http.StatusOK
+				return nil
+			}
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+		}
+		if err := checkParent(ctx, tx, owner, "", page.ParentID); err != nil {
 			return err
 		}
-		pos, err := nextPosition(ctx, tx, owner, body.ParentID)
+		pos, err := nextPosition(ctx, tx, owner, page.ParentID)
 		if err != nil {
 			return err
 		}
-		err = tx.QueryRow(ctx, `INSERT INTO pages(owner_id,parent_id,position,title)
-            VALUES($1,$2,$3,$4) RETURNING id,`+instanceField, owner, body.ParentID, pos, name).Scan(&id, &instance)
+		page.Position = pos
+		err = tx.QueryRow(ctx, `INSERT INTO pages(owner_id,parent_id,position,title,daily_date)
+            VALUES($1,$2,$3,$4,$5) RETURNING id,head_version,`+instanceField, owner, page.ParentID, pos, page.Title, day).
+			Scan(&page.ID, &page.Version, &instance)
 		if err != nil {
 			return err
 		}
-		return insertVersion(ctx, tx, owner, id, 1, doc, nil, nil)
+		return insertVersion(ctx, tx, owner, page.ID, page.Version, doc, nil, nil)
 	})
 	if err != nil {
 		return err
 	}
-	return respond(w, 201, M{"id": id, "instanceId": instance, "version": 1})
+	if day != nil {
+		return respond(w, status, page)
+	}
+	return respond(w, status, M{"id": page.ID, "instanceId": instance, "version": page.Version})
 }
 
 func reorderPage(ctx context.Context, tx pgx.Tx, owner, id string, parent *string, target int64) (int64, error) {
