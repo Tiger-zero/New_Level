@@ -186,7 +186,13 @@ export function writeMarkdown(doc: DocNode, resolve: Resolver = appAsset, link: 
     return [result]
   }
   function asListItem(n: DocNode): Md {
-    return {type:'listItem',checked:n.type==='taskItem' ? !!n.attrs?.checked : null, children:(n.content || []).map(one)}
+    const children=(n.content || []).map(one)
+    if(n.type==='taskItem'){
+      const state=n.attrs?.checked?'':n.attrs?.taskState==='doing'?'进行中':n.attrs?.taskState==='cancelled'?'已取消':''
+      const label=[state,n.attrs?.taskDate].filter(Boolean).join(' · ')
+      if(label&&children[0]?.type==='paragraph')children[0].children?.unshift(txt('【'+label+'】 '))
+    }
+    return {type:'listItem',checked:n.type==='taskItem' ? !!n.attrs?.checked : null, children}
   }
   function one(n: DocNode): Md {
     const c = n.content || []

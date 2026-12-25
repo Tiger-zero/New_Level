@@ -47,6 +47,7 @@ const Editor = feature(
   <p className="ws-loading" role="status">正在加载编辑器…</p>,
 )
 const Tasks = feature('我的待办', () => import('./Tasks'))
+const OfflineLibrary = feature('离线阅读', () => import('./OfflineLibrary'))
 const Presentation = feature('演示模式', () => import('./Presentation'))
 const Exchange = feature('导入与导出', () => import('./Exchange'))
 const VersionHistory = feature('版本历史', () => import('./VersionHistory'))
@@ -129,6 +130,7 @@ function SaveAlerts({ writer, busy, downloadDraft, compare, saveCopy }: {
 }
 
 export default function Workspace({ user, signout }: { user: User; signout: () => void }) {
+  const [library, setLibrary] = useState(false)
   const [presentation, setPresentation] = useState<{doc:Doc,title:string}>()
   const [pages, setPages] = useState<Page[]>([]),
     [active, setActive] = useState<Writer>(),
@@ -871,6 +873,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
                   >
                     <Icon name="width" />{wide ? '标准宽度' : '宽版正文'}
                   </button>
+                  <button onClick={()=>{setMenu('');setLibrary(true)}}><Icon name="file" />离线阅读</button>
                   {!reference&&lastRef.current&&<button onClick={()=>reopen(lastRef.current)}>重开参考页</button>}
                   <button onClick={() => manage('settings')}><Icon name="settings" />工作区设置</button>
                 </div>
@@ -965,6 +968,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
         if(activeRef.current?.page.id===id && !activeRef.current.dirty && !activeRef.current.saving)
           await open(id,undefined,'replace',{refresh:true,canSwitch:()=>!activeRef.current?.dirty})
       }}/>}
+      {library && <OfflineLibrary user={user.id} pages={livePages} current={current?.id} close={()=>setLibrary(false)}/>}
       {presentation && <Presentation {...presentation} close={()=>setPresentation(undefined)} />}
       {reference && <ReferencePane key={reference.seq} target={reference} userId={user.id}
         back={stack.current.length?()=>reopen(stack.current.pop()):undefined}

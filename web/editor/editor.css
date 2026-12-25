@@ -579,3 +579,8 @@
 .editor-list-text { white-space:pre-line; padding:8px 12px; background:var(--ws-surface); border-radius:6px;
   max-height:min(22vh,180px); overflow:auto; overflow-wrap:anywhere; font-size:14px }
 .editor-prose li [data-id] {scroll-margin-top:116px}
+.editor-prose > .editor-marked-block {
+  background-color: color-mix(in srgb, var(--ws-tint) 58%, transparent);
+  box-shadow: -3px 0 var(--ws-accent);
+}
+.editor-block-menu small { display:block; padding:5px 6px 2px; border-top:1px solid var(--ws-line); color:var(--ws-muted); font-size:11px }

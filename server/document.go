@@ -28,6 +28,8 @@ type editorMark struct {
 	Attrs M      `json:"attrs,omitempty"`
 }
 type indexedBlock struct {
+	TaskState   string   `json:"taskState,omitempty"`
+	TaskDate    string   `json:"taskDate,omitempty"`
 	Checked     bool     `json:"checked"`
 	LinkedPages []string `json:"linkedPages,omitempty"`
 	ID          string   `json:"id"`
@@ -35,9 +37,11 @@ type indexedBlock struct {
 	Body        string   `json:"body"`
 }
 type document struct {
-	raw    json.RawMessage
-	blocks []indexedBlock
-	assets []string
+	historical              bool
+	noTaskState, noTaskDate []string
+	raw                     json.RawMessage
+	blocks                  []indexedBlock
+	assets                  []string
 }
 type docInspector struct {
 	document
@@ -173,7 +177,9 @@ func (v *docInspector) visit(n *editorNode, parent string, depth int) error {
 	v.blocks[pos].LinkedPages = slices.Compact(links)
 	v.blocks[pos].Body = body.String()
 	if n.Type == "taskItem" {
-		v.blocks[pos].Checked, _ = n.Attrs["checked"].(bool)
+		if err := v.inspectTask(pos, n.Attrs); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -236,6 +242,11 @@ func (v *docInspector) validateMarks(marks []editorMark) error {
 		seen[mark.Type] = true
 		switch mark.Type {
 		case "bold", "italic", "strike", "underline":
+		case "highlight":
+			color, ok := mark.Attrs["color"].(string)
+			if !ok || len(mark.Attrs) != 1 || !slices.Contains([]string{"yellow", "green", "blue", "pink", "purple"}, color) {
+				return fail(400, "不支持的高亮颜色")
+			}
 		case "code":
 			if len(marks) != 1 {
 				return fail(400, "行内代码不能同时使用其他格式")
@@ -286,6 +297,11 @@ func (v *docInspector) validLink(href string) bool {
 }
 
 func indexDocument(ctx context.Context, tx pgx.Tx, id, owner string, doc document) error {
+	if !doc.historical && (len(doc.noTaskState) > 0 || len(doc.noTaskDate) > 0) {
+		if err := doc.checkTaskFields(ctx, tx, id); err != nil {
+			return err
+		}
+	}
 	if len(doc.assets) > 0 {
 		var count int
 		err := tx.QueryRow(ctx, `SELECT count(*) FROM assets WHERE owner_id=$1 AND id=ANY($2::text[]::uuid[])`, owner, doc.assets).Scan(&count)
@@ -308,20 +324,30 @@ func indexDocument(ctx context.Context, tx pgx.Tx, id, owner string, doc documen
 	_, err := tx.Exec(ctx, `WITH input AS (
         SELECT (value->>'id')::uuid AS id,ord::int AS ordinal,value->>'type' AS type,value->>'body' AS body,
                ARRAY(SELECT jsonb_array_elements_text(value->'linkedPages'))::uuid[] AS links,
-               COALESCE((value->>'checked')::boolean,false) AS checked
+               COALESCE((value->>'checked')::boolean,false) AS checked,
+               COALESCE(value->>'taskState','') AS task_state,COALESCE(value->>'taskDate','') AS task_date
         FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY AS b(value,ord)
       ), changed AS (
-        UPDATE blocks b SET ordinal=i.ordinal,type=i.type,body=i.body,linked_pages=i.links,task_done=i.checked FROM input i
+        UPDATE blocks b SET ordinal=i.ordinal,type=i.type,body=i.body,linked_pages=i.links,task_done=i.checked,
+          task_state=i.task_state,task_date=i.task_date FROM input i
         WHERE b.id=i.id AND b.page_id=$1
-          AND (b.ordinal,b.type,b.body,b.linked_pages,b.task_done) IS DISTINCT FROM (i.ordinal,i.type,i.body,i.links,i.checked)
+          AND (b.ordinal,b.type,b.body,b.linked_pages,b.task_done,b.task_state,b.task_date)
+            IS DISTINCT FROM (i.ordinal,i.type,i.body,i.links,i.checked,i.task_state,i.task_date)
       )
-      INSERT INTO blocks(id,page_id,ordinal,type,body,linked_pages,task_done)
-      SELECT i.id,$1,i.ordinal,i.type,i.body,i.links,i.checked FROM input i
+      INSERT INTO blocks(id,page_id,ordinal,type,body,linked_pages,task_done,task_state,task_date)
+      SELECT i.id,$1,i.ordinal,i.type,i.body,i.links,i.checked,i.task_state,i.task_date FROM input i
       WHERE NOT EXISTS (SELECT 1 FROM blocks b WHERE b.page_id=$1 AND b.id=i.id)`, id, doc.blocks)
 	var dbErr *pgconn.PgError
 	if errors.As(err, &dbErr) && dbErr.Code == "23505" {
 		return fail(400, "块 ID 已被其他文档占用")
 	}
+	if err != nil {
+		return err
+	}
+	// Completing, cancelling or removing a task retires its private reminder.
+	_, err = tx.Exec(ctx, `DELETE FROM task_reminders r WHERE page_id=$1 AND NOT EXISTS (
+		SELECT FROM blocks b WHERE b.page_id=r.page_id AND b.id=r.block_id
+		AND b.type='taskItem' AND NOT b.task_done AND b.task_state<>'cancelled')`, id)
 	return err
 }
 

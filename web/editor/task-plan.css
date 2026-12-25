@@ -1,0 +1,18 @@
+.tf-plan strong { white-space:pre-line; overflow:auto; max-height:6em }
+.tf-plan small { color:var(--ws-muted); font-size:12px; line-height:1.6 }
+.tf-plan [role=alert] { color:var(--ws-danger) }
+.tf-plan footer { margin-top:0 }
+.tf-task-pill, .tf-task-read {
+  flex:none; border-radius:6px; font-size:12px; color:var(--ws-muted); margin-block-start:.22em;
+  padding:2px 6px; line-height:1.6; background:var(--ws-surface); max-width:40%;
+  overflow-wrap:anywhere; font-variant-numeric:tabular-nums;
+}
+.tf-task-pill::before,.tf-task-read::before { content:attr(data-label) }
+.tf-task-pill, [contenteditable=true] .tf-task-read { display:none }
+[contenteditable=true] .tf-task-pill { display:inline-block }
+.tf-task-pill:hover { background:var(--ws-hover); color:var(--ws-ink) }
+li[data-task-state=doing][data-checked=false] > :is(.tf-task-pill,.tf-task-read) {
+  color:var(--ws-active); background:var(--ws-tint)
+}
+li[data-task-state=cancelled][data-checked=false] > div > p { color:var(--ws-muted); text-decoration:line-through }
+li[data-task-state=""][data-task-date=""] > .tf-task-read { display:none }

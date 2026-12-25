@@ -25,6 +25,9 @@ func safeSharedNode(node editorNode) bool {
 	}
 	for _, mark := range node.Marks {
 		for name, value := range mark.Attrs {
+			if mark.Type == "highlight" && name == "color" {
+				continue
+			} // inspectDocument validates the palette.
 			if mark.Type != "link" || !sharedLinkAttribute(name, value) {
 				return false
 			}
@@ -67,6 +70,9 @@ func sharedAttribute(kind, name string, value any) bool {
 	case "heading":
 		return name == "level" // validated by inspectDocument
 	case "taskItem":
+		if name == "taskState" || name == "taskDate" {
+			return text && validTaskAttribute(name, s)
+		}
 		_, ok := value.(bool)
 		return name == "checked" && ok
 	case "orderedList":

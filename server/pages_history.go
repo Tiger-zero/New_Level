@@ -184,6 +184,7 @@ func (a *App) writePage(w http.ResponseWriter, r *http.Request, guest bool) erro
 			}
 		}
 		doc, err := inspectDocument(raw, true)
+		doc.historical = restore > 0
 		if err != nil {
 			return err
 		}

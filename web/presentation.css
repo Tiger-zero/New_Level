@@ -20,3 +20,20 @@
 .tf-slides .ws-preview a:not([download]) { cursor: text }
 .tf-slides .ws-preview li[data-checked] { display: flex; gap: 10px; align-items: baseline }
 .tf-slides .ws-preview li[data-checked] p { margin: .3em 0 }
+.tf-slides header strong { margin-right:auto }
+.tf-slide-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr)); gap:12px }
+.tf-slide-grid button {
+  display:grid; align-content:start; gap:6px; height:132px; padding:14px; border:1px solid var(--ws-line);
+  border-radius:10px; text-align:left; overflow:hidden; overflow-wrap:anywhere;
+}
+.tf-slide-grid button[aria-current] { border-color:currentColor; background:var(--ws-hover) }
+.tf-slide-grid small, .tf-slide-grid span, .tf-slide-keys dd { color:var(--ws-secondary) }
+.tf-slide-grid :is(strong,span) { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden }
+.tf-slide-grid span { font-size:13px }
+.tf-slide-keys { display:grid; grid-template-columns:auto auto; gap:16px }
+.tf-slide-keys dd { margin:0 }
+@media (max-width:560px) {
+  .tf-slides header { gap:2px }
+  .tf-slides header button { padding-inline:5px }
+  .tf-slides header kbd { display:none }
+}

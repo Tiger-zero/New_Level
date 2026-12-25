@@ -327,10 +327,14 @@ func TestShareBrowserBoundary(t *testing.T) {
 }
 
 func TestShareDocumentAttributes(t *testing.T) {
+	// Task planning now validates the checked flag even for owner writes.
+	malformed := []byte(`{"type":"doc","content":[{"type":"taskList","content":[{"type":"taskItem","attrs":{"checked":["img"]},"content":[{"type":"paragraph"}]}]}]}`)
+	if _, err := inspectDocument(malformed, true); err == nil || validateSharedDocument(malformed) == nil {
+		t.Fatal("invalid checked flag must fail both validators")
+	}
 	for _, raw := range []string{
 		`{"type":"doc","content":[{"type":"paragraph","attrs":{"style":"display:none"}}]}`,
 		`{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"链接","marks":[{"type":"link","attrs":{"href":"https://example.com","class":"ws-dialog"}}]}]}]}`,
-		`{"type":"doc","content":[{"type":"taskList","content":[{"type":"taskItem","attrs":{"checked":["img"]},"content":[{"type":"paragraph"}]}]}]}`,
 		`{"type":"doc","content":[{"type":"table","content":[{"type":"tableRow","content":[{"type":"tableCell","attrs":{"colspan":100000000},"content":[{"type":"paragraph"}]}]}]}]}`,
 	} {
 		doc, err := inspectDocument([]byte(raw), true)

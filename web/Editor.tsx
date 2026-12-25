@@ -7,6 +7,8 @@ import { useBlockReferences } from './editor/useBlockReferences'
 import { inlineCommand, localStamp, menuOptions, tableSize, typedCommand, type MenuQuery } from './editor/commands'
 import { BlockPicker, type PickBlock } from './editor/BlockPicker'
 import { SaveList } from './editor/PersonalLists'
+import { HighlightTools } from './editor/HighlightTools'
+import { useBlockRange } from './editor/useBlockRange'
 import { listFolding, revealList } from './editor/foldLists'
 import { PageActions, type CreateChild, type PageAction } from './editor/PageActions'
 import { canConvert, commitBlock, convertBlock, splitDistinctCells } from './editor/blockActions'
@@ -100,7 +102,7 @@ function Editor(props: Props) {
   const [uploading, setUploading] = useState('')
   const uploads = useRef<{file:PendingFile, retry:boolean}[]>([])
   const busy = useRef(false)
-  const drag = useRef('')
+  const drag = useRef<{doc:PMNode,id:string,multiple:boolean}|null>(null)
   const [line, setLine] = useState<number | null>(null)
   const dropPosition = useRef(0)
   const fileKind = useRef<'image' | 'attachment'>('attachment')
@@ -199,6 +201,8 @@ function Editor(props: Props) {
     editor.registerPlugin(plugin)
     return () => { if (!editor.isDestroyed) editor.unregisterPlugin(plugin.spec.key!) }
   },[editor,props.userId,props.pageId])
+  const selection=useBlockRange(editor,readOnly,()=>setBlockMenu(null),setNotice)
+  const {batch}=selection
   const { numbers, toggleNumbering } = useHeadingNumbers(editor, outline)
   const inlineMenu = inlineCommand(menu)
   const referenceMenu = menu?.kind === 'reference' || menu?.kind === 'blockReference'
@@ -263,7 +267,7 @@ function Editor(props: Props) {
     if (empty || !($from.parent.isTextblock)) setFloating(null)
     else {
       const at = view.coordsAtPos(from), end = view.coordsAtPos(to)
-      setFloating({x: (at.left+end.left)/2-65,y:at.top-41})
+      setFloating({x: (at.left+end.left)/2-95,y:at.top-41})
     }
     const typed = empty ? typedCommand($from) : undefined
     const old = menuRef.current
@@ -305,7 +309,7 @@ function Editor(props: Props) {
     setLink(null)
     setMoving(null)
     setPickBlock(undefined)
-    drag.current = ''
+    drag.current = null
     setLine(null)
   }, [editor, readOnly])
   const saveFolds = useCallback((ids:Set<string>) => {
@@ -692,17 +696,36 @@ function Editor(props: Props) {
     setMenu({kind:'toolbar',query:'',selected:0,start:0,x:r.left,y:r.bottom+4})
     setBlockMenu(null)
   }
+  function startDrag(e:React.DragEvent,id:string) {
+    if (!editor?.isEditable) return
+    const doc=editor.state.doc, pos=blockOffset(doc,id)
+    const multiple=!!batch && pos!==null && batch.doc===doc && pos>=batch.from && pos<batch.to
+    if (batch && !multiple) selection.clear()
+    drag.current={id,doc,multiple}
+    e.dataTransfer.effectAllowed='move'
+    e.dataTransfer.setData('application/x-manuscript-block',id)
+    setBlockMenu(null)
+    setMenu(null)
+  }
   function dropAt(e:React.DragEvent, commit:boolean) {
     if (!drag.current || !editor?.isEditable || !shell.current) return
-    const target=hit(e.target),from=blockOffset(editor.state.doc,drag.current)
-    if (!target || from===null) return
     e.preventDefault(); e.stopPropagation()
+    const {doc,id,multiple}=drag.current
+    if (editor.state.doc!==doc || (multiple && !batch)) {
+      setLine(null)
+      if (commit) setNotice('正文或选区已变化，请重新选择。')
+      return
+    }
+    const target=hit(e.target),from=blockOffset(doc,id)
+    if (!target || from===null) { setLine(null); return }
     const after=e.clientY>=target.rect.top+target.rect.height/2
     dropPosition.current=target.pos+(after ? target.node.nodeSize:0)
     const source=editor.state.doc.nodeAt(from)!
     if (!commit) {
       let edge = after ? target.rect.bottom : target.rect.top
-      if (source.type.name==='heading') {
+      if (multiple && batch) {
+        if (dropPosition.current>=batch.from && dropPosition.current<=batch.to) { setLine(null); return }
+      } else if (source.type.name==='heading') {
         const index=chapters(editor.state.doc)
         const a=index.find(s=>s.id===source.attrs.id), b=index.find(s=>s.id===target.node.attrs.id)
         if (!a || !b || a.id===b.id || a.parent!==b.parent || a.level!==b.level) { setLine(null); return }
@@ -714,9 +737,10 @@ function Editor(props: Props) {
       setLine(edge-shell.current.getBoundingClientRect().top)
       return
     }
-    const moved=source.type.name==='heading' ? moveSection(editor.view,drag.current,target.node.attrs.id,after) : moveRange(editor.view,from,from+source.nodeSize,dropPosition.current)
-    if (!moved && source.type.name==='heading') setNotice('请拖到同一父章节下的同级标题之前或之后。')
-    drag.current=''; setLine(null); setBlockMenu(null)
+    if (multiple) selection.apply(dropPosition.current)
+    else if (source.type.name!=='heading') moveRange(editor.view,from,from+source.nodeSize,dropPosition.current)
+    else if (!moveSection(editor.view,id,target.node.attrs.id,after)) setNotice('请拖到同一父章节下的同级标题之前或之后。')
+    drag.current=null; setLine(null); setBlockMenu(null)
   }
   async function copyBlockLink(id: string) {
     const url = location.origin + location.pathname + '#b-' + encodeURIComponent(id)
@@ -766,6 +790,7 @@ function Editor(props: Props) {
   const formatTools=(float=false)=><>
     <Button label={float?'选区加粗':'加粗'} icon="bold" pressed={format?.bold} onClick={()=>editor?.chain().focus().toggleBold().run()}/>
     <Button label={float?'选区斜体':'斜体'} icon="italic" pressed={format?.italic} onClick={()=>editor?.chain().focus().toggleItalic().run()}/>
+    {float && editor && <HighlightTools editor={editor} user={props.userId}/>}
     {float && <Button label="引用页面" icon="page" onClick={referenceSelection}/>}
     <Button label={float?'选区链接':'插入链接'} icon="link" pressed={format?.link} onClick={openLink}/>
   </>
@@ -817,12 +842,20 @@ function Editor(props: Props) {
         {gutter && !readOnly && <div className="editor-gutter" style={{top:gutter.top}}>
           <button type="button" aria-label="在块后插入" title="在块后插入" onMouseDown={e=>e.preventDefault()} onClick={e=>{const r=e.currentTarget.getBoundingClientRect();setMenu({kind:'plus',anchor:gutter.id,query:'',start:0,selected:0,x:r.left,y:r.bottom});setBlockMenu(null)}}><Icon size={14} name="plus"/></button>
           <button type="button" draggable aria-label="块操作与拖动"
-            title={gutter.chapter ? '点击查看操作，拖动整章到同级标题前后' : '点击查看操作，拖动此块排序'}
-            onDragStart={e=>{drag.current=gutter.id;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('application/x-manuscript-block',gutter.id);setBlockMenu(null);setMenu(null)}}
-            onDragEnd={()=>{drag.current='';setLine(null)}} onMouseDown={e=>{if (!e.currentTarget.draggable)e.preventDefault()}} onClick={e=>{const r=e.currentTarget.getBoundingClientRect();setBlockMenu({id:gutter.id,x:r.left,y:r.bottom});setMenu(null)}}><Icon size={15} name="grip"/></button>
+            title={batch ? '拖动 '+batch.count+' 块' : (gutter.chapter ? '拖动整章到同级标题前后' : '拖动此块排序')+'，点击后按住 Shift 再点另一手柄可多选'}
+            onDragStart={e=>startDrag(e,gutter.id)}
+            onDragEnd={()=>{drag.current=null;setLine(null)}}
+            onClick={e=>{
+              const pos=editor ? blockOffset(editor.state.doc,gutter.id) : null
+              if (pos===null || !selection.select(pos,e.shiftKey)) return
+              const r=e.currentTarget.getBoundingClientRect()
+              setBlockMenu({id:gutter.id,x:r.left,y:r.bottom})
+              setMenu(null)
+              setFloating(null)
+            }}><Icon size={15} name="grip"/></button>
         </div>}
         {line!==null && <div className="editor-drop-line" style={{top:line}}>
-          <span>{gutter?.chapter ? '移动整章至此' : '移动此块至此'}</span>
+          <span>{batch ? '移动 '+batch.count+' 块' : gutter?.chapter ? '移动整章至此' : '移动此块至此'}</span>
         </div>}
         <div onClickCapture={e=>{
           if (!(e.target instanceof Element)) return
@@ -878,12 +911,20 @@ function Editor(props: Props) {
       setPickBlock(undefined)
       requestAnimationFrame(() => { if (!editor.isDestroyed) editor.view.focus() })
     }} />}
-    {blockMenu && <div role="menu" className="editor-popup editor-block-menu" style={place(blockMenu.x,blockMenu.y,isHeadingMenu?224:listMenu?190:160,182)} onKeyDown={e=>{if (e.key==='Escape')setBlockMenu(null)}}>
+    {blockMenu && <div role="menu" className="editor-popup editor-block-menu" style={place(blockMenu.x,blockMenu.y,batch?156:isHeadingMenu?238:listMenu?206:174,182)} onKeyDown={e=>{if (e.key==='Escape')setBlockMenu(null)}}>
+      {batch ? <>
+        <button role="menuitem" disabled={!batch.from} onClick={()=>selection.apply('up')}>上移 {batch.count} 块</button>
+        <button role="menuitem" disabled={batch.to===batch.doc.content.size} onClick={()=>selection.apply('down')}>下移 {batch.count} 块</button>
+        <button role="menuitem" onClick={()=>selection.apply('copy')}>复制 {batch.count} 块</button>
+        <button role="menuitem" onClick={selection.clear}>取消选择</button>
+      </> : <>
       <button role="menuitem" disabled={!convertible} title={convertible ? '保留文字与链接' : '仅支持转换正文段落和标题'} onClick={()=>blockAction('convert')}>转换为…</button>
       <button role="menuitem" onClick={()=>blockAction('copy')}>创建块副本</button><button role="menuitem" onClick={()=>blockAction('link')}>复制块链接</button>
       {listMenu && <button role="menuitem" onClick={()=>blockAction('saveList')}>保存为我的清单</button>}
       {isHeadingMenu && <><button role="menuitem" onClick={()=>blockAction('fold')}>{folded.has(isHeadingMenu.id)?'展开章节':'折叠章节'}</button><button role="menuitem" onClick={()=>blockAction('move')}>移动整章…</button></>}
       <button role="menuitem" className="ws-danger" onClick={()=>blockAction('delete')}>删除此块</button>
+      <small>按住 Shift 再点另一手柄多选</small>
+      </>}
     </div>}
     {menu && <div className={'editor-popup editor-palette'+(referenceMenu?' editor-references':'')+(menu.kind==='blockReference'?' editor-block-references':'')} style={place(menu.x,menuTop,menuHeight,menu.kind==='blockReference'?374:referenceMenu?300:272)}>
       {menu.kind==='blockReference' ? <div className="editor-palette-query">引用段落 · 插入所选摘录和链接</div> :
@@ -907,7 +948,7 @@ function Editor(props: Props) {
         }}>帮助</button>
       </div>
     </div>}
-    {floating && !menu && link===null && !readOnly && <div className="editor-float" role="toolbar" aria-label="选区格式" style={place(floating.x,floating.y,38,138)}>{formatTools(true)}</div>}
+    {floating && !menu && link===null && !readOnly && <div className="editor-float" role="toolbar" aria-label="选区格式" style={place(floating.x,floating.y,82,218)}>{formatTools(true)}</div>}
     {link!==null && editor && <div className="editor-shade"><form className="editor-move-modal" role="dialog" aria-label="编辑链接" onKeyDown={e=>{
       if (e.key==='Escape' && !e.nativeEvent.isComposing) { e.preventDefault(); setLink(null); editor.view.focus() }
     }} onSubmit={e=>{

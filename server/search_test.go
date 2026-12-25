@@ -168,3 +168,25 @@ func TestSearchPlan(t *testing.T) {
 	}
 	measure("without-trgm", "电控盒")
 }
+
+func TestSearchByCreation(t *testing.T) {
+	a := testApp(t)
+	c := newPagesClient(t, a)
+	root := c.create(t, "data", nil)
+	child := c.create(t, "data", root)
+	missing := c.create(t, "data", root)
+	if _, err := a.db.Exec(t.Context(), `UPDATE pages SET created_at=CASE WHEN id=$1 THEN '2020-02-29'::date END WHERE id IN ($1,$2)`, child, missing); err != nil {
+		t.Fatal(err)
+	}
+	const base = "search?q=data&from=2020-02-29T00:00:00Z&until=2020-03-01T00:00:00Z"
+	for _, suffix := range []string{"", "&root=" + root} {
+		if got := parsePageResult[[]searchHit](t, c.call(t, "GET", base+suffix, nil, 200)); len(got) != 0 {
+			t.Fatal(got)
+		}
+		if got := parsePageResult[[]searchHit](t, c.call(t, "GET", base+suffix+"&dateField=created", nil, 200)); len(got) != 1 || got[0].PageID != child {
+			t.Fatal(got)
+		}
+	}
+	c.call(t, "GET", base+"&dateField=other", nil, 400)
+	c.call(t, "GET", "pages", nil, 200)
+}

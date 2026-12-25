@@ -1,0 +1,16 @@
+[data-ink=yellow] { --ink-light:#ffed93; --ink-dark:#65531f }
+[data-ink=green] { --ink-light:#c8f1cc; --ink-dark:#23513c }
+[data-ink=blue] { --ink-light:#c9e9ff; --ink-dark:#264e72 }
+[data-ink=pink] { --ink-light:#ffd5e1; --ink-dark:#733649 }
+[data-ink=purple] { --ink-light:#e4dcff; --ink-dark:#4d3c76 }
+mark[data-ink], .editor-ink b { color:var(--ws-ink); background-color:var(--ink-light); border-radius:3px }
+:root[data-theme=dark] :is(mark[data-ink], .editor-ink b) { background-color:var(--ink-dark) }
+.editor-ink { display:flex; align-items:center }
+.editor-ink b { width:18px; height:18px; line-height:18px; text-align:center; display:block; font-size:13px }
+.editor-ink > button[aria-expanded] { width:18px }
+.editor-palette-ink {
+  display:flex; position:absolute; left:0; top:calc(100% + 3px); background:var(--ws-paper);
+  border-radius:6px; box-shadow:var(--ws-shadow); border:1px solid var(--ws-line); padding:3px;
+}
+.editor-palette-ink b { border-radius:50%; border:1px solid rgb(0 0 0 / 10%) }
+.editor-palette-ink [aria-pressed=true] b { outline:1px solid var(--ws-secondary); outline-offset:2px }

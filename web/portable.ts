@@ -80,6 +80,10 @@ function portableHtml(doc:DocNode,title:string,resolve:(n:DocNode)=>string, link
         let s=esc(n.text)
         for(const m of n.marks||[]) {
           const t=({bold:'strong',italic:'em',code:'code',strike:'del',underline:'u'} as Record<string,string>)[m.type]
+          if(m.type==='highlight'){
+            const palette:Record<string,string>={yellow:'#fff0a6',green:'#caf2d8',blue:'#cee8ff',pink:'#ffd6e5',purple:'#ead9fe'}
+            s='<mark style="background:'+esc(palette[m.attrs?.color]||palette.yellow)+'">'+s+'</mark>'
+          }
           if(t) s='<'+t+'>'+s+'</'+t+'>'
           if(m.type==='link') { const href=link(String(m.attrs?.href || '')); if(href) s='<a href="'+esc(href)+'">'+s+'</a>' }
         }
@@ -95,7 +99,7 @@ function portableHtml(doc:DocNode,title:string,resolve:(n:DocNode)=>string, link
       case 'bulletList': case 'taskList': return tag('ul')
       case 'orderedList': return tag('ol',' start="'+(Number(n.attrs?.start)||1)+'"')
       case 'listItem': return tag('li')
-      case 'taskItem': return '<li'+id+'>'+ (n.attrs?.checked?'☑ ':'☐ ')+c+'</li>'
+      case 'taskItem': return '<li'+id+'>'+ (n.attrs?.checked?'☑ ':n.attrs?.taskState==='doing'?'◐ 进行中 ':n.attrs?.taskState==='cancelled'?'⊘ 已取消 ':'☐ ')+(n.attrs?.taskDate?esc(n.attrs.taskDate)+' ':'')+c+'</li>'
       case 'table': {
         const columns = (n.content?.[0]?.content || []).map(cell => {
           const span = Math.min(1000,Math.max(1,Number(cell.attrs?.colspan) || 1))
@@ -186,7 +190,8 @@ export function checkDoc(root: DocNode) {
     if(n.attrs!=null && (typeof n.attrs!=='object' || Array.isArray(n.attrs))) throw Error('正文属性无效。')
     if(n.type==='tableOfContents' && (level!==0 || !isId(n.attrs?.id) || Object.keys(n.attrs).length!==1 || n.content?.length || n.text))
       throw Error('页面目录必须是仅含块 ID 的顶层块。')
-    if(n.marks && (!Array.isArray(n.marks) || n.marks.some(m=>!m || !['bold','italic','code','link','underline','strike'].includes(m.type)))) throw Error('正文格式标记无效。')
+    if(n.marks && (!Array.isArray(n.marks) || n.marks.some(m=>!m || !['bold','italic','code','link','underline','strike','highlight'].includes(m.type)))) throw Error('正文格式标记无效。')
+    if(n.marks?.some(m=>m.type==='highlight' && !['yellow','green','blue','pink','purple'].includes(m.attrs?.color))) throw Error('高亮颜色无效。')
     n.content?.forEach(c=>check(c,level+1))
   }
   if(root?.type!=='doc' || !root.content?.length) throw Error('缺少文档正文。')
@@ -264,6 +269,7 @@ export async function importPackage(pkg:ImportPackage,upload:(file:File)=>Promis
       if(n.type==='image') n.attrs.src='/api/assets/'+id
     }
     if(n.marks) n.marks=n.marks.flatMap(m=>{
+      if(m.type==='highlight')return [{type:'highlight',attrs:{color:m.attrs?.color}}]
       if(m.type!=='link') return [{type:m.type}]
       const raw=normalizeHref(String(m.attrs?.href || ''),pkg.manifest.origin || origin)
       let href=ownLink(raw,pkg.manifest.pageId)

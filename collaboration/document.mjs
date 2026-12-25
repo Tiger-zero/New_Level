@@ -1,4 +1,4 @@
-import { getSchema, Node } from '@tiptap/core'
+import { getSchema, Node, Mark } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import Image from '@tiptap/extension-image'
 import { TableKit } from '@tiptap/extension-table'
@@ -13,6 +13,7 @@ import * as Y from 'yjs'
 const schema = getSchema([
   Node.create({ name: 'doc', topNode: true, content: '(block | tableOfContents)+' }),
   Node.create({ name: 'tableOfContents', atom: true }),
+  Mark.create({ name: 'highlight', inclusive: false, addAttributes: () => ({ color: { default: 'yellow' } }) }),
   StarterKit.configure({ document: false, trailingNode: false }),
   Image.extend({
     addAttributes() { return { ...this.parent(), assetId: { default: null } } },
@@ -21,7 +22,11 @@ const schema = getSchema([
     name: 'attachment', group: 'block', atom: true,
     addAttributes() { return { assetId: { default: null }, name: { default: '附件' } } },
   }),
-  TableKit, TaskList, TaskItem.configure({ nested: true }),
+  TableKit, TaskList, TaskItem.extend({
+    addAttributes() {
+      return { ...this.parent(), taskState:{default:''}, taskDate:{default:''} }
+    },
+  }).configure({ nested: true }),
   UniqueID.configure({ types: ['paragraph', 'heading', 'blockquote', 'codeBlock', 'bulletList', 'orderedList',
     'listItem', 'taskList', 'taskItem', 'table', 'tableRow', 'tableCell', 'tableHeader', 'image', 'attachment',
     'horizontalRule', 'tableOfContents'] }),

@@ -42,7 +42,7 @@ async function searchWorkspace(userId: string, pages: Page[], query: string, fil
     return { query, filter, root, hits: await api<Hit[]>('search?q=' + encodeURIComponent(query) + scope + filter) }
   } catch (e) {
     if (!(e instanceof TypeError)) throw e
-    if (filter) throw new Error('离线副本缺少更新时间，联网后可按日期筛选。')
+    if (filter) throw new Error('离线副本缺少完整时间记录，联网后可按日期筛选。')
   }
   const cached = await list<Snapshot>(userId + '/page/')
   const byId = new Map(pages.map(page => [page.id, page]))
@@ -90,11 +90,12 @@ export default function Search({ initialQuery, currentId, userId, pages: allPage
   const [text, setText] = useState(initialQuery)
   const [titlesOnly, setTitlesOnly] = useState(false)
   const [scoped, setScoped] = useState(false)
+  const [created, setCreated] = useState(false)
   const [period, setPeriod] = useState('')
   const [start, setStart] = useState('')
   const [end, setEnd] = useState('')
   const range = searchRange(period, start, end)
-  const filter = range ? range + (titlesOnly ? '&kind=titles' : '') : ''
+  const filter = range ? range + (created ? '&dateField=created' : '') + (titlesOnly ? '&kind=titles' : '') : ''
   const root = scoped ? currentId : undefined
   const pages = useMemo(() => root ? subtree(allPages, root) : allPages, [root, allPages])
   const [response, setResponse] = useState<Response>()
@@ -212,7 +213,11 @@ export default function Search({ initialQuery, currentId, userId, pages: allPage
       <span><kbd>↑</kbd> <kbd>↓</kbd> 选择　<kbd>Enter</kbd> 打开　<kbd>Alt + Enter</kbd> 右侧打开　<kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'} + 点击</kbd> 新标签页</span>
     </div>
     <div className="ws-search-dates">
-      <label>最近更新
+      <select aria-label="筛选日期类型" value={created?'created':'updated'} onChange={e=>{setCreated(e.target.value==='created');setActive(0);setResponse(undefined)}}>
+        <option value="updated">更新时间</option>
+        <option value="created">创建时间</option>
+      </select>
+      <label>范围
         <select aria-label="最近更新" value={period} onChange={e => {setPeriod(e.target.value); setActive(0); setResponse(undefined)}}>
           <option value="">不限时间</option>
           <option value="1">今天</option>
@@ -227,6 +232,7 @@ export default function Search({ initialQuery, currentId, userId, pages: allPage
         <input type="date" aria-label="结束日期" value={end} onChange={e => {setEnd(e.target.value); setActive(0); setResponse(undefined)}}/>
       </>}
     </div>
+    {created && pages.some(p=>p.createdAt===null) && <p className="ws-search-caption">部分旧页创建时间未知，指定创建日期后将略过这些页面。</p>}
     {!searching && <>
       <Review pages={pages} currentId={currentId} recent={recent} ancestors={ancestors} onOpen={onOpen}/>
       <h3 className="ws-search-caption">最近访问</h3>

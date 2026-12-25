@@ -1,0 +1,52 @@
+.ws-dialog:has(.task-center) { width:min(650px,calc(100vw - 30px)) }
+.ws-dialog:has(.tf-lanes) { width:min(1140px,calc(100vw - 30px)) }
+.task-center .tf-filter { display:flex; gap:8px; min-width:0 }
+.ws-dialog .tf-filter select { width:120px }
+.task-center .tf-usage { display:block; margin-block:10px }
+.task-center [role=group] { align-items:center }
+.task-center [role=group] strong { margin-inline-start:auto; font-size:13px }
+.task-center .ws-list .tf-task-row { gap:7px; padding-block:6px; align-items:start }
+.task-center .tf-task-row input { margin:9px 0 0 }
+.tf-task-row .tf-source { display:grid; gap:1px; overflow-wrap:anywhere; width:100%; max-width:100% }
+.tf-task-row .tf-source span { line-height:1.55; white-space:pre-wrap }
+.tf-task-row[data-status=cancelled] .tf-source span { text-decoration:line-through; color:var(--ws-muted) }
+.tf-task-row .tf-when { display:grid; align-items:center; max-width:41%; gap:3px }
+.tf-when small { padding-inline:5px }
+.tf-when b { font-weight:500; font-size:12px }
+.tf-task-row[data-status=doing] b { color:var(--ws-active) }
+.tf-task-row[data-status=cancelled] b,.tf-task-row[data-status=done] b { color:var(--ws-muted) }
+.tf-when time { display:block; color:var(--ws-muted); font-size:12px }
+.tf-when time.past { color:var(--ws-danger) }
+.ws-dialog .task-center .tf-alerts,.ws-dialog .tf-task-row .tf-dismiss {
+  color:var(--ws-active); background:var(--ws-tint); margin-top:6px;
+}
+.tf-lanes {
+  display:grid; gap:9px; grid-template-columns:repeat(4,minmax(172px,1fr)); min-height:170px;
+  max-height:48dvh; overflow:auto; align-items:stretch; overscroll-behavior:contain;
+}
+.tf-lane {
+  background:var(--ws-surface); padding:0 8px 9px; border-radius:9px;
+  border:1px solid transparent; min-height:136px;
+}
+.tf-lane.is-target { border-color:var(--ws-accent); background:var(--ws-tint) }
+.tf-lane h3 {
+  display:flex; align-items:center; gap:10px; padding:11px 4px; margin:0;
+  position:sticky; top:0; background:inherit; z-index:1;
+}
+.tf-lane h3 span { color:var(--ws-muted); font-weight:400 }
+.tf-lane.is-today h3 { color:var(--ws-active) }
+.tf-lane .tf-task-row {
+  cursor:grab; border-radius:8px; background:var(--ws-paper); padding:6px 8px;
+  display:grid; grid-template-columns:18px minmax(0,1fr); column-gap:4px;
+  border:1px solid var(--ws-line);
+}
+.tf-lane .tf-task-row + .tf-task-row { margin-top:6px }
+.tf-lane .tf-when { grid-column:1/-1; max-width:none }
+.tf-lane .tf-when :is(time,b) { display:inline-block; margin-right:7px }
+@media(max-width:760px) {
+  .tf-lanes { grid-template-columns:repeat(4, min(225px,72vw)); scroll-snap-type:x proximity }
+  .tf-lane { scroll-snap-align:start }
+  .task-center[data-view=calendar] .tf-lanes { display:block }
+  .task-center[data-view=calendar] .tf-lane { min-height:48px; margin-bottom:5px }
+  .task-center .tf-task-row :is(.tf-source,.tf-when button) { min-height:36px }
+}

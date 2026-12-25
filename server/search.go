@@ -137,6 +137,15 @@ func (a *App) searchPages(w http.ResponseWriter, r *http.Request) error {
 		kind = "titles"
 	}
 	sql, pattern := searchQuery(q, scoped, dated, kind)
+	switch params.Get("dateField") {
+	case "created":
+		if dated {
+			sql = strings.ReplaceAll(sql, "updated_at", "created_at")
+		}
+	case "", "updated":
+	default:
+		return fail(400, "无效的日期类型")
+	}
 	args := []any{ownerID(r), pattern, q}
 	if scoped {
 		args = append(args, params.Get("root"))
@@ -147,7 +156,7 @@ func (a *App) searchPages(w http.ResponseWriter, r *http.Request) error {
 		from, errFrom := time.Parse(time.RFC3339, params.Get("from"))
 		until, errUntil := time.Parse(time.RFC3339, params.Get("until"))
 		if errFrom != nil || errUntil != nil || !from.Before(until) {
-			return fail(400, "更新时间范围无效")
+			return fail(400, "日期范围无效")
 		}
 		args = append(args, from, until)
 	}

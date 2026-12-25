@@ -68,3 +68,14 @@ test('only relative cursor positions are relayed', () => {
   for (const value of [null, {}, {anchor}, {anchor, head: {}}, {anchor, head:{tname:'extra'}},
     {anchor, head:{item:{client:-1,clock:0}}}]) assert.equal(safeCursor(value),null)
 })
+
+test('highlights preserve their palette color and other marks across room edits', () => {
+  for (const color of ['yellow','green','blue','pink','purple']) {
+    const marks=[{type:'bold'},{type:'highlight',attrs:{color}}]
+    const state=initialState({doc:{type:'doc',content:[block('paragraph',{},[text('检查',marks)]),block('paragraph',{},[text('磁盘')])]}})
+    const edit=update(root=>root.get(1).get(0).insert(0,'硬'),state)
+    const saved=prepareUpdate(state,edit).doc.content[0].content[0].marks
+    assert.equal(saved.find(m=>m.type==='highlight').attrs.color,color)
+    assert.ok(saved.some(m=>m.type==='bold'))
+  }
+})

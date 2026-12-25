@@ -1,3 +1,4 @@
+import { TaskEntry } from './TaskEntry'
 import { useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
 import { api, type Page, type User } from './data'
 import { Brand, Tool } from './Controls'
@@ -309,7 +310,7 @@ export default function Sidebar({
         <Tool name="clock" label="最近文档" expanded={menu === 'recent'} disabled={!recentPages.length}
           click={() => setMenu(menu === 'recent' ? '' : 'recent')} />
         <Tool name="today" label="今日速记" hint="今日速记 · 打开今天的每日计划" disabled={busy} click={today} />
-        <Tool name="tasks" label="我的待办" click={() => manage('tasks')} />
+        <TaskEntry open={() => manage('tasks')} />
         <Tool name="import" label="导入文件" click={() => manage('exchange')} />
         <Tool name="newPage" label="新建页面" click={() => manage('new')} />
         {menu === 'recent' && (

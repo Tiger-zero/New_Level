@@ -1,4 +1,5 @@
 import { Extension, Node, mergeAttributes } from '@tiptap/core'
+import { Highlight } from './highlight'
 import { ContentsBlock } from './Contents'
 import { codeView } from './diagram'
 import { numberingPlugin } from './numbering'
@@ -6,7 +7,8 @@ import StarterKit from '@tiptap/starter-kit'
 import Image from '@tiptap/extension-image'
 import { Table, TableKit } from '@tiptap/extension-table'
 import { columnResizing } from '@tiptap/pm/tables'
-import { TaskList, TaskItem } from '@tiptap/extension-list'
+import { TaskList } from '@tiptap/extension-list'
+import { PlannedTask } from './PlannedTask'
 import UniqueID from '@tiptap/extension-unique-id'
 import { Plugin } from '@tiptap/pm/state'
 import { Slice } from '@tiptap/pm/model'
@@ -116,9 +118,10 @@ export const manuscriptExtensions = [
   // A page directory belongs to the document, never inside a list, quote or table.
   Node.create({ name: 'doc', topNode: true, content: '(block | tableOfContents)+' }),
   ContentsBlock,
+  Highlight,
   StarterKit.configure({ document: false, trailingNode: false, link: { openOnClick: false, isAllowedUri: validHref, HTMLAttributes: { rel: 'noopener noreferrer', target: null } } }),
   ManuscriptImage, Attachment, ManuscriptTable, TableKit.configure({ table: false }),
-  TaskList, TaskItem.configure({ nested: true }), ManuscriptID,
+  TaskList, PlannedTask, ManuscriptID,
   Extension.create({
     name: 'manuscriptChapterState',
     addProseMirrorPlugins() { return [foldPlugin(), numberingPlugin(), uploadPositions(), new Plugin({props:{nodeViews:{codeBlock:codeView}}})] },

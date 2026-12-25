@@ -23,7 +23,7 @@ func (a *App) registerPages(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/pages/today", a.handle(a.todayPage))
 	mux.HandleFunc("GET /api/daily-settings", a.handle(a.dailySettings))
 	mux.HandleFunc("PUT /api/daily-settings", a.handle(a.dailySettings))
-	mux.HandleFunc("GET /api/tasks", a.handle(a.listTasks))
+	a.registerTasks(mux)
 	mux.HandleFunc("GET /api/pages/{id}", a.handle(a.getPage))
 	mux.HandleFunc("PATCH /api/pages/{id}", a.handle(a.updatePage))
 	mux.HandleFunc("DELETE /api/pages/{id}", a.handle(a.deletePage))
@@ -60,11 +60,15 @@ type pageSnapshot struct {
 }
 
 func (a *App) listPages(w http.ResponseWriter, r *http.Request) error {
-	rows, err := a.db.Query(r.Context(), "SELECT "+pageFields+" FROM pages p WHERE owner_id=$1 ORDER BY p.position,p.id", ownerID(r))
+	type listedPage struct {
+		pageMeta
+		CreatedAt *time.Time `json:"createdAt"`
+	}
+	rows, err := a.db.Query(r.Context(), "SELECT "+pageFields+",p.created_at FROM pages p WHERE owner_id=$1 ORDER BY p.position,p.id", ownerID(r))
 	if err != nil {
 		return err
 	}
-	pages, err := pgx.CollectRows(rows, pgx.RowToStructByPos[pageMeta])
+	pages, err := pgx.CollectRows(rows, pgx.RowToStructByPos[listedPage])
 	if err != nil {
 		return err
 	}
@@ -73,8 +77,12 @@ func (a *App) listPages(w http.ResponseWriter, r *http.Request) error {
 
 func (a *App) getPage(w http.ResponseWriter, r *http.Request) error {
 	var page pageSnapshot
+	privateOnly := ""
+	if r.URL.Query().Has("private") {
+		privateOnly = " AND NOT " + publiclyAccessible
+	}
 	err := a.db.QueryRow(r.Context(), `SELECT `+pageFields+","+instanceField+`,COALESCE(d.pending,v.doc),`+editableShare+currentPage+`
-        WHERE p.id=$1 AND p.owner_id=$2 AND p.deleted_at IS NULL`, r.PathValue("id"), ownerID(r)).
+        WHERE p.id=$1 AND p.owner_id=$2 AND p.deleted_at IS NULL`+privateOnly, r.PathValue("id"), ownerID(r)).
 		Scan(&page.ID, &page.Title, &page.ParentID, &page.DeletedAt, &page.Position, &page.Version, &page.InstanceID, &page.Doc, &page.Live)
 	if err != nil {
 		return pageError(err)

@@ -9,6 +9,7 @@ export type Page = {
   title: string
   parentId: string | null
   version: number
+  createdAt?: string | null
   deletedAt: string | null
   position: number
 }
