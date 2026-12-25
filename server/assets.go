@@ -30,6 +30,8 @@ func (a *App) registerAssets(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/assets", a.handle(a.uploadAsset))
 	mux.HandleFunc("GET /api/assets/images", a.handle(a.recentImages))
 	mux.HandleFunc("GET /api/assets/{id}", a.handle(a.getAsset))
+	mux.HandleFunc("GET /api/assets/{id}/text", a.handle(a.imageText))
+	mux.HandleFunc("PUT /api/assets/{id}/text", a.handle(a.imageText))
 }
 
 var assetType = regexp.MustCompile(`^[a-zA-Z0-9.+-]+/[a-zA-Z0-9.+-]+$`)

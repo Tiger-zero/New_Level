@@ -28,6 +28,7 @@ type editorMark struct {
 	Attrs M      `json:"attrs,omitempty"`
 }
 type indexedBlock struct {
+	Image       string   `json:"image,omitempty"`
 	TaskState   string   `json:"taskState,omitempty"`
 	TaskDate    string   `json:"taskDate,omitempty"`
 	Checked     bool     `json:"checked"`
@@ -52,10 +53,10 @@ type docInspector struct {
 
 var documentBlocks = []string{"paragraph", "heading", "blockquote", "bulletList", "orderedList", "taskList", "codeBlock", "image", "attachment", "table", "horizontalRule"}
 var allowedChildren = map[string][]string{
-	"doc":        slices.Concat(documentBlocks, []string{"tableOfContents"}),
+	"doc":        slices.Concat(documentBlocks, []string{"tableOfContents", "footnote"}),
 	"blockquote": documentBlocks, "listItem": documentBlocks, "taskItem": documentBlocks,
 	"tableCell": documentBlocks, "tableHeader": documentBlocks,
-	"paragraph": {"text", "hardBreak"}, "heading": {"text", "hardBreak"}, "codeBlock": {"text"},
+	"footnote": {"text", "hardBreak"}, "paragraph": {"text", "hardBreak"}, "heading": {"text", "hardBreak"}, "codeBlock": {"text"},
 	"bulletList": {"listItem"}, "orderedList": {"listItem"}, "taskList": {"taskItem"},
 	"table": {"tableRow"}, "tableRow": {"tableHeader", "tableCell"},
 }
@@ -120,6 +121,10 @@ func (v *docInspector) visit(n *editorNode, parent string, depth int) error {
 	}
 	v.blockIDs[id] = true
 	switch n.Type {
+	case "footnote":
+		if len(n.Attrs) != 1 {
+			return fail(400, "脚注仅允许块 ID，编号由页面引用顺序生成")
+		}
 	case "tableOfContents":
 		// The editor derives entries from the page outline. Never store
 		// heading snapshots or links that could go stale after editing.
@@ -171,6 +176,14 @@ func (v *docInspector) visit(n *editorNode, parent string, depth int) error {
 	if n.Type == "image" || n.Type == "attachment" {
 		if err := v.inspectAsset(n.Attrs, &body); err != nil {
 			return err
+		}
+		if n.Type == "image" {
+			for _, key := range []string{"assetId", "src", "href"} {
+				if value, _ := n.Attrs[key].(string); value != "" {
+					v.blocks[pos].Image = strings.TrimPrefix(value, "/api/assets/")
+					break
+				}
+			}
 		}
 	}
 	slices.Sort(links)
@@ -325,17 +338,18 @@ func indexDocument(ctx context.Context, tx pgx.Tx, id, owner string, doc documen
         SELECT (value->>'id')::uuid AS id,ord::int AS ordinal,value->>'type' AS type,value->>'body' AS body,
                ARRAY(SELECT jsonb_array_elements_text(value->'linkedPages'))::uuid[] AS links,
                COALESCE((value->>'checked')::boolean,false) AS checked,
-               COALESCE(value->>'taskState','') AS task_state,COALESCE(value->>'taskDate','') AS task_date
+               COALESCE(value->>'taskState','') AS task_state,COALESCE(value->>'taskDate','') AS task_date,
+               (value->>'image')::uuid AS image_asset
         FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY AS b(value,ord)
       ), changed AS (
         UPDATE blocks b SET ordinal=i.ordinal,type=i.type,body=i.body,linked_pages=i.links,task_done=i.checked,
-          task_state=i.task_state,task_date=i.task_date FROM input i
+          task_state=i.task_state,task_date=i.task_date,image_asset=i.image_asset FROM input i
         WHERE b.id=i.id AND b.page_id=$1
-          AND (b.ordinal,b.type,b.body,b.linked_pages,b.task_done,b.task_state,b.task_date)
-            IS DISTINCT FROM (i.ordinal,i.type,i.body,i.links,i.checked,i.task_state,i.task_date)
+          AND (b.ordinal,b.type,b.body,b.linked_pages,b.task_done,b.task_state,b.task_date,b.image_asset)
+            IS DISTINCT FROM (i.ordinal,i.type,i.body,i.links,i.checked,i.task_state,i.task_date,i.image_asset)
       )
-      INSERT INTO blocks(id,page_id,ordinal,type,body,linked_pages,task_done,task_state,task_date)
-      SELECT i.id,$1,i.ordinal,i.type,i.body,i.links,i.checked,i.task_state,i.task_date FROM input i
+      INSERT INTO blocks(id,page_id,ordinal,type,body,linked_pages,task_done,task_state,task_date,image_asset)
+      SELECT i.id,$1,i.ordinal,i.type,i.body,i.links,i.checked,i.task_state,i.task_date,i.image_asset FROM input i
       WHERE NOT EXISTS (SELECT 1 FROM blocks b WHERE b.page_id=$1 AND b.id=i.id)`, id, doc.blocks)
 	var dbErr *pgconn.PgError
 	if errors.As(err, &dbErr) && dbErr.Code == "23505" {

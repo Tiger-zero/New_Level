@@ -1,0 +1,16 @@
+.ProseMirror aside[data-footnote] {
+  font-size:.92em; margin:.5em 0; padding:.35em 0; color:var(--ws-secondary); line-height:1.7;
+}
+.ProseMirror :not([data-footnote]) + aside[data-footnote] {
+  margin-top:2em; padding-top:1em; border-top:1px solid var(--ws-line);
+}
+.ProseMirror .tf-note-marker { font-size:0; line-height:0 }
+.ProseMirror :is(.tf-note-ref,.tf-note-back) {
+  display:inline; font-weight:600; padding:0 3px; line-height:1.25; color:var(--ws-active); border-radius:4px;
+}
+.ProseMirror .tf-note-ref { vertical-align:super; font-size:.76em }
+.ProseMirror .tf-note-back { margin-right:6px }
+.ProseMirror :is(.tf-note-ref,.tf-note-back):hover { background:var(--ws-hover) }
+.tf-note-form textarea { width:100%; resize:vertical; min-height:5em; line-height:1.6 }
+.tf-note-form p { overflow:auto; overflow-wrap:anywhere; max-height:40vh }
+.tf-note-form small { color:var(--ws-muted); line-height:1.6 }

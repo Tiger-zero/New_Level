@@ -8,8 +8,9 @@ type Result = {query: string, hits: Hit[], error?: string}
 
 // Only the owner editor mounts this hook. Never issue an empty search or use
 // results for an earlier selection after typing, dismissing or changing pages.
-export function useBlockReferences(menu: MenuQuery | null) {
-  const query = menu?.kind === 'blockReference' ? menu.query.trim() : ''
+export function useBlockReferences(menu: MenuQuery | null, page: string) {
+  const embedding = menu?.kind === 'embed'
+  const query = embedding || menu?.kind === 'blockReference' ? menu.query.trim() : ''
   const [result, setResult] = useState<Result>()
   useEffect(() => {
     setResult(undefined)
@@ -29,7 +30,8 @@ export function useBlockReferences(menu: MenuQuery | null) {
     }
   }, [query])
   const response = result?.query === query ? result : undefined
-  const hint = !query ? '输入要引用的正文片段' : !response ? '正在搜索…' :
+  const hint = !query ? (embedding ? '输入其他页面的原文关键词' : '输入要引用的正文片段') : !response ? '正在搜索…' :
     response.error ?? '没有匹配的段落'
-  return {hint, hits: response?.hits ?? noHits}
+  const hits = response?.hits ?? noHits
+  return {hint, hits: embedding ? hits.filter(h=>h.pageId!==page && h.text.trim()!=='嵌入原文') : hits}
 }

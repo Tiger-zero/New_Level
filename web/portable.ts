@@ -1,7 +1,7 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { getSchema } from '@tiptap/core'
 import { manuscriptExtensions } from './editor/schema'
-import { assetId, isId, safeLink, textOf, writeMarkdown, type DocNode } from './markdown'
+import { assetId, exportNotes, isId, safeLink, textOf, writeMarkdown, type DocNode } from './markdown'
 import { uuid } from './uuid.js'
 
 export const MAX_PACKAGE = 128 * 1024 * 1024
@@ -70,6 +70,7 @@ function contentsHtml(doc:DocNode) {
 }
 function portableHtml(doc:DocNode,title:string,resolve:(n:DocNode)=>string, link:(h:string)=>string|null) {
   const contents = contentsHtml(doc)
+  const notes=exportNotes(doc)
   function html(n:DocNode):string {
     const id = isId(n.attrs?.id) ? ' id="b-'+n.attrs.id+'"' : ''
     const c=(n.content||[]).map(html).join('')
@@ -77,6 +78,10 @@ function portableHtml(doc:DocNode,title:string,resolve:(n:DocNode)=>string, link
     switch(n.type) {
       case 'doc': return c
       case 'text': {
+        const ref=notes.refs.get(n)
+        if (ref) return ref.parts.map((text,i)=>
+          (i ? '<sup id="note-'+ref.note.number+'-'+(ref.first+i-1)+'"><a href="#b-'+ref.note.id+'">['+ref.note.number+']</a></sup>' : '')+
+          (text ? html({...n,text,marks:n.marks?.filter(m=>m.type!=='link')}) : '')).join('')
         let s=esc(n.text)
         for(const m of n.marks||[]) {
           const t=({bold:'strong',italic:'em',code:'code',strike:'del',underline:'u'} as Record<string,string>)[m.type]
@@ -91,6 +96,13 @@ function portableHtml(doc:DocNode,title:string,resolve:(n:DocNode)=>string, link
       }
       case 'heading': return tag('h'+Math.min(6,Math.max(1,Number(n.attrs?.level)||1)))
       case 'tableOfContents': return '<nav'+id+' aria-label="页面目录">'+contents+'</nav>'
+      case 'footnote': {
+        const note=notes.definitions.get(n.attrs?.id)
+        if (!note?.total) return '<aside'+id+'>未引用 '+c+'</aside>'
+        const back=Array.from({length:note.total},(_,i)=>'<a href="#note-'+note.number+'-'+(i+1)+'">↩'+
+          (note.total>1?String(i+1):'')+'</a>').join(' ')
+        return '<aside'+id+'>['+note.number+'] '+c+' '+back+'</aside>'
+      }
       case 'paragraph': return tag('p')
       case 'hardBreak': return '<br>'
       case 'horizontalRule': return '<hr'+id+'>'
@@ -179,7 +191,7 @@ export async function makePackage(doc:DocNode,title:string,pageId:string|undefin
   return {zip,manifest}
 }
 export function checkDoc(root: DocNode) {
-  const types = new Set('doc heading paragraph text hardBreak horizontalRule tableOfContents codeBlock blockquote bulletList orderedList taskList listItem taskItem table tableRow tableCell tableHeader image attachment'.split(' '))
+  const types = new Set('doc heading paragraph text hardBreak horizontalRule tableOfContents footnote codeBlock blockquote bulletList orderedList taskList listItem taskItem table tableRow tableCell tableHeader image attachment'.split(' '))
   let count=0, blocks=0
   function check(n:DocNode,level:number) {
     if(!n || !types.has(n.type) || ++count>150000 || level>70) throw Error('正文节点格式或层级不受支持。')
@@ -188,6 +200,8 @@ export function checkDoc(root: DocNode) {
     if(n.text!==undefined && typeof n.text!=='string') throw Error('正文文字无效。')
     if(n.type==='text' && (!n.text || n.text.includes('\0'))) throw Error('正文文字无效。')
     if(n.attrs!=null && (typeof n.attrs!=='object' || Array.isArray(n.attrs))) throw Error('正文属性无效。')
+    if(n.type==='footnote' && (level!==0 || !isId(n.attrs?.id) || Object.keys(n.attrs).length!==1 || n.text))
+      throw Error('脚注必须是仅含块 ID 的顶层文字块。')
     if(n.type==='tableOfContents' && (level!==0 || !isId(n.attrs?.id) || Object.keys(n.attrs).length!==1 || n.content?.length || n.text))
       throw Error('页面目录必须是仅含块 ID 的顶层块。')
     if(n.marks && (!Array.isArray(n.marks) || n.marks.some(m=>!m || !['bold','italic','code','link','underline','strike','highlight'].includes(m.type)))) throw Error('正文格式标记无效。')

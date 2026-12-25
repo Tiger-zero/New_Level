@@ -40,6 +40,8 @@ app 容器 · Go 服务
 | 工作区 | React 19.3.1、TypeScript 5.9.3 | 页面树、搜索、模板、版本历史与设置 |
 | 编辑器 | Tiptap 3.35.1、ProseMirror | 结构化文档、选区、编辑事务、撤销与重做 |
 | 界面 | 原生 CSS、SVG | 响应式布局、工具栏、图标和阅读视图 |
+| 附件阅读 | PDF.js 6.5.438、Canvas、TextDecoder | 本地按页渲染 PDF 和只读 UTF-8 文本 |
+| 图片检索 | Tesseract.js 7.0.0、Web Worker、WebAssembly | 按需从本站加载简体中文和英文模型，作者确认后保存私有检索文本 |
 | 图表预览 | Mermaid 11.17.2 | 由应用分发静态资源，浏览器沙箱按需渲染流程图与时序图 |
 | 实时协作 | Tiptap Collaboration、Yjs 13、Hocuspocus 4、Node.js 24 | 正文并发合并，WebSocket 推送编辑、光标及选区 |
 | 前端构建 | Node.js 24、Vite 7.3.8 | 开发服务器、按需加载与生产打包 |
@@ -47,8 +49,8 @@ app 容器 · Go 服务
 | 身份认证 | Argon2id、服务端会话 | 密码哈希与登录状态管理 |
 | 数据访问 | pgx v5.14.0 | Go 与 PostgreSQL 之间的连接、查询与事务 |
 | 数据存储 | PostgreSQL 18.7、JSONB | 页面层级、文档快照、附件元数据、段落引用与待办索引、评论和表单 |
-| 中文检索 | `pg_trgm`、GIN 索引、`strpos` | 搜索页名和块正文，定位到匹配内容 |
-| 本机存储 | IndexedDB、localStorage、Service Worker | 草稿、待上传文件、显示偏好和静态资源缓存 |
+| 中文检索 | `pg_trgm`、GIN 索引、`strpos` | 搜索页名、块正文和作者已确认的图片文字，定位到匹配内容 |
+| 本机存储 | IndexedDB、localStorage、Service Worker | 草稿、待上传文件、显示偏好、独立的只读离线副本和静态资源缓存 |
 | 文档交换 | mdast、micromark、GFM、fflate 0.8.3 | Markdown 解析与生成、图文 ZIP 打包和解包 |
 | 备份与恢复 | PostgreSQL 18.7 的 `pg_dump`、`pg_restore` | 数据库导出、恢复，配合附件文件完成整站备份 |
 | 测试 | Go Test、Node.js 测试运行器、Playwright Core 1.65.1、Python unittest | 服务端与数据库测试、编辑器单测、浏览器回归、发布脚本验证 |

@@ -7,6 +7,7 @@ import { read, type Snapshot, type Page } from '../data'
 import { hostedImage, validHref } from './schema'
 import { blockOffset } from './sections'
 import { Icon } from './icons'
+import OcrPanel from './OcrPanel'
 import './previews.css'
 
 type Props = {
@@ -156,6 +157,8 @@ function Lightbox({source, close}: {source: HTMLImageElement, close: () => void}
   const image = useRef<HTMLImageElement>(null)
   const [size, setSize] = useState<'fit' | 'width' | number>('fit')
   const [failed, setFailed] = useState(false)
+  const [ocr, setOcr] = useState(false)
+  const id = hostedImage(source.src)
   useLayoutEffect(() => {
     const node = dialog.current!, frame = source.closest('.ws-document')
     const top = frame?.scrollTop ?? 0, left = frame?.scrollLeft ?? 0
@@ -174,10 +177,10 @@ function Lightbox({source, close}: {source: HTMLImageElement, close: () => void}
     if (el?.naturalWidth) setSize(Math.max(.05, Math.min(12, el.width / el.naturalWidth * factor)))
   }
   return <dialog ref={dialog} className="editor-lightbox" aria-label="图片预览"
-    onCancel={e => {e.preventDefault(); close()}}
+    onCancel={e => {e.preventDefault(); e.stopPropagation(); ocr ? setOcr(false) : close()}}
     onKeyDown={e => {
       e.stopPropagation()
-      if (e.ctrlKey || e.metaKey || e.altKey) return
+      if (ocr || e.ctrlKey || e.metaKey || e.altKey) return
       if (e.key === '+' || e.key === '=') zoom(1.25)
       if (e.key === '-') zoom(.8)
       if (e.key === '0') setSize('fit')
@@ -188,12 +191,14 @@ function Lightbox({source, close}: {source: HTMLImageElement, close: () => void}
         <img ref={image} src={source.src} alt={source.alt || '笔记图片'} onError={() => setFailed(true)}
           className={size === 'fit' ? 'fit' : ''} style={{width: size === 'width' ? '100%' : typeof size === 'number' ? source.naturalWidth * size : undefined}}/>}
     </div>
-    {!failed && <div className="editor-image-tools" role="group" aria-label="图片缩放">
+    {ocr && id ? <OcrPanel image={source} id={id} close={() => setOcr(false)} /> :
+    !failed && <div className="editor-image-tools" role="group" aria-label="图片缩放">
       <button type="button" aria-label="缩小" onClick={() => zoom(.8)}>−</button>
       <button type="button" aria-label="放大" onClick={() => zoom(1.25)}>＋</button>
       <button type="button" onClick={() => setSize('width')}>适应宽度</button>
       <button type="button" onClick={() => setSize(1)}>实际大小</button>
       <button type="button" onClick={() => setSize('fit')}>复位</button>
+      {id && <button type="button" onClick={() => setOcr(true)}>识别文字</button>}
     </div>}
   </dialog>
 }

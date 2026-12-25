@@ -105,13 +105,21 @@ func searchQuery(term string, scoped, dated bool, kind string) (string, string) 
 		titleFilter += predicate
 		blockFilter += predicate
 	}
+	imageHits := ""
+	if kind == "" {
+		imageHits = `
+        UNION ALL
+        SELECT p.id,b.id,p.title,'图片文字 · '||substring(a.ocr_text FROM GREATEST(1,strpos(lower(a.ocr_text),lower($3::text))-24) FOR 125),2,b.ordinal,p.updated_at
+        FROM assets a JOIN blocks b ON a.id=b.image_asset JOIN pages p ON p.id=b.page_id
+        WHERE a.owner_id=$1 AND p.owner_id=$1 AND p.deleted_at IS NULL AND a.ocr_text<>'' AND ` + predicate("a.ocr_text") + blockFilter
+	}
 	return prefix + `SELECT id,block_id,title,text FROM (
         SELECT p.id,NULL::uuid AS block_id,p.title,p.title AS text,0 AS priority,0 AS ordinal,p.updated_at
         FROM pages p WHERE p.owner_id=$1 AND p.deleted_at IS NULL AND ` + predicate("p.title") + titleFilter + `
         UNION ALL
         SELECT p.id,b.id,p.title,substring(b.body FROM GREATEST(1,strpos(lower(b.body),lower($3::text))-24) FOR 125),1,b.ordinal,p.updated_at
         FROM blocks b JOIN pages p ON b.page_id=p.id
-        WHERE p.owner_id=$1 AND p.deleted_at IS NULL AND ` + predicate("b.body") + blockFilter + `
+        WHERE p.owner_id=$1 AND p.deleted_at IS NULL AND ` + predicate("b.body") + blockFilter + imageHits + `
     ) hits` + filter + " ORDER BY " + order + " LIMIT 100", pattern
 }
 

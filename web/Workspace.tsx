@@ -47,6 +47,7 @@ const Editor = feature(
   <p className="ws-loading" role="status">正在加载编辑器…</p>,
 )
 const Tasks = feature('我的待办', () => import('./Tasks'))
+const MindMap = feature('大纲思维导图', () => import('./MindMap'))
 const OfflineLibrary = feature('离线阅读', () => import('./OfflineLibrary'))
 const Presentation = feature('演示模式', () => import('./Presentation'))
 const Exchange = feature('导入与导出', () => import('./Exchange'))
@@ -130,6 +131,7 @@ function SaveAlerts({ writer, busy, downloadDraft, compare, saveCopy }: {
 }
 
 export default function Workspace({ user, signout }: { user: User; signout: () => void }) {
+  const [mindMap, setMindMap] = useState<{doc:Doc,title:string}>()
   const [library, setLibrary] = useState(false)
   const [presentation, setPresentation] = useState<{doc:Doc,title:string}>()
   const [pages, setPages] = useState<Page[]>([]),
@@ -854,6 +856,10 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
                   {current && (
                     <>
                       <button onMouseDown={e => e.preventDefault()} onClick={() => manage('share', current)}><Icon name="share" />分享与协作</button>
+                      {active && <button onClick={()=>{
+                        setMenu('')
+                        setMindMap({doc:active.room?.currentDoc() ?? active.doc, title:current.title})
+                      }}><Icon name="branches" />大纲思维导图</button>}
                       <button onClick={showGraph}><Icon name="branches" />页面关系图</button>
                       <button onClick={() => manage('rename', current)}><Icon name="newPage" />重命名</button>
                       {mobileRead && <button onClick={() => manage('history')}><Icon name="history" />版本历史</button>}
@@ -968,6 +974,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
         if(activeRef.current?.page.id===id && !activeRef.current.dirty && !activeRef.current.saving)
           await open(id,undefined,'replace',{refresh:true,canSwitch:()=>!activeRef.current?.dirty})
       }}/>}
+      {mindMap && <MindMap {...mindMap} close={()=>setMindMap(undefined)} onJump={id=>setJump({id,seq:performance.now()})}/>}
       {library && <OfflineLibrary user={user.id} pages={livePages} current={current?.id} close={()=>setLibrary(false)}/>}
       {presentation && <Presentation {...presentation} close={()=>setPresentation(undefined)} />}
       {reference && <ReferencePane key={reference.seq} target={reference} userId={user.id}

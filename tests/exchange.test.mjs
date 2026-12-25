@@ -248,3 +248,49 @@ test('merged cells keep their position in Markdown and retain spans and widths i
   assert(html.includes('colspan="2" rowspan="2"'))
   assert(html.includes('<col style="width:230px">'))
 })
+
+test('脚注多处复用，Markdown 与离线 ZIP 往返后仍可跳转',async()=>{
+  const {doc,warnings}=readMarkdown('上册[^a]，下册[^b]，再读[^a]。\n\n[^b]: 第二本\n\n[^a]: **第一本**')
+  assert.deepEqual(warnings,[])
+  inspectDoc(doc)
+  checkDoc(doc)
+  const a=doc.content.at(-1).attrs.id
+  const refs=doc.content[0].content.filter(n=>n.text==='※')
+  assert.equal(refs.length,3)
+  assert.equal(refs[0].marks[0].attrs.href,'#b-'+a)
+  assert.equal(refs[2].marks[0].attrs.href,'#b-'+a)
+  const {markdown}=writeMarkdown(doc)
+  assert.match(markdown,/上册\[\^1\]，下册\[\^2\]，再读\[\^1\]。/)
+  assert.match(markdown,/\[\^1\]: \*\*第一本\*\*/)
+  inspectDoc(readMarkdown(markdown).doc)
+  const origin='https://example.org'
+  const {zip}=await makePackage(doc,'来源',id(),()=>assert.fail(),origin)
+  const files=unzipSync(zip)
+  const html=strFromU8(files['index.html'])
+  assert(html.includes('id="note-1-2"><a href="#b-'+a+'">[1]</a>'))
+  assert(html.includes('href="#note-1-1"') && html.includes('href="#note-1-2"'))
+  const copy=await importPackage(await openPackage(zip),()=>assert.fail(),origin)
+  assert.notEqual(copy.content.at(-1).attrs.id,a)
+  assert.equal(copy.content[0].content[1].marks[0].attrs.href,'#b-'+copy.content.at(-1).attrs.id)
+  inspectDoc(copy)
+  for (const bad of [
+    block('footnote',[],{number:5}),
+    block('footnote',[block('paragraph')]),
+    block('blockquote',[block('footnote')]),
+  ]) {
+    const invalid={type:'doc', content:[bad]}
+    assert.throws(()=>checkDoc(invalid))
+    assert.throws(()=>inspectDoc(invalid))
+  }
+})
+
+test('脚注与后续文字合并为单个链接时，导出保留文字和每个脚注号',async()=>{
+  const note=block('footnote',[text('第一本')])
+  const source=block('paragraph',[text('※续※',[{type:'link',attrs:{href:'#b-'+note.attrs.id}}])])
+  const doc={type:'doc',content:[source,note]}
+  const {markdown}=writeMarkdown(doc)
+  assert.match(markdown,/\[\^1\]续\[\^1\]/)
+  const {zip}=await makePackage(doc,'书',id(),()=>assert.fail(),'https://example.org')
+  const html=strFromU8(unzipSync(zip)['index.html'])
+  assert(html.includes('</sup>续<sup id="note-1-2">'))
+})

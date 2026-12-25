@@ -11,9 +11,10 @@ import * as Y from 'yjs'
 // seed on first open. Re-creating Yjs items from JSON on each join duplicates
 // existing paragraphs when a disconnected tab comes back.
 const schema = getSchema([
-  Node.create({ name: 'doc', topNode: true, content: '(block | tableOfContents)+' }),
+  Node.create({ name: 'doc', topNode: true, content: '(block | tableOfContents | footnote)+' }),
   Node.create({ name: 'tableOfContents', atom: true }),
   Mark.create({ name: 'highlight', inclusive: false, addAttributes: () => ({ color: { default: 'yellow' } }) }),
+  Node.create({ name: 'footnote', content: 'inline*', defining:true }),
   StarterKit.configure({ document: false, trailingNode: false }),
   Image.extend({
     addAttributes() { return { ...this.parent(), assetId: { default: null } } },
@@ -29,7 +30,7 @@ const schema = getSchema([
   }).configure({ nested: true }),
   UniqueID.configure({ types: ['paragraph', 'heading', 'blockquote', 'codeBlock', 'bulletList', 'orderedList',
     'listItem', 'taskList', 'taskItem', 'table', 'tableRow', 'tableCell', 'tableHeader', 'image', 'attachment',
-    'horizontalRule', 'tableOfContents'] }),
+    'horizontalRule', 'tableOfContents', 'footnote'] }),
 ])
 
 export const limit = 16 * 1024 * 1024

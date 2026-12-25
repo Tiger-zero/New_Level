@@ -8,6 +8,8 @@ import Image from '@tiptap/extension-image'
 import { Table, TableKit } from '@tiptap/extension-table'
 import { columnResizing } from '@tiptap/pm/tables'
 import { TaskList } from '@tiptap/extension-list'
+import { Footnote } from './footnotes'
+import './footnotes.css'
 import { PlannedTask } from './PlannedTask'
 import UniqueID from '@tiptap/extension-unique-id'
 import { Plugin } from '@tiptap/pm/state'
@@ -58,7 +60,7 @@ export const Attachment = Node.create({
   },
 })
 
-const blockTypes = ['paragraph','heading','blockquote','codeBlock','bulletList','orderedList','listItem','taskList','taskItem','table','tableRow','tableCell','tableHeader','image','attachment','horizontalRule','tableOfContents']
+const blockTypes = ['paragraph','heading','blockquote','codeBlock','bulletList','orderedList','listItem','taskList','taskItem','table','tableRow','tableCell','tableHeader','image','attachment','horizontalRule','tableOfContents','footnote']
 
 // UniqueID maintains IDs across typing, splitting and merging. Clipboard copies
 // additionally remap links inside the copied fragment. A cut from this view may
@@ -116,11 +118,11 @@ const ManuscriptTable = Table.extend({
 
 export const manuscriptExtensions = [
   // A page directory belongs to the document, never inside a list, quote or table.
-  Node.create({ name: 'doc', topNode: true, content: '(block | tableOfContents)+' }),
+  Node.create({ name: 'doc', topNode: true, content: '(block | tableOfContents | footnote)+' }),
   ContentsBlock,
   Highlight,
   StarterKit.configure({ document: false, trailingNode: false, link: { openOnClick: false, isAllowedUri: validHref, HTMLAttributes: { rel: 'noopener noreferrer', target: null } } }),
-  ManuscriptImage, Attachment, ManuscriptTable, TableKit.configure({ table: false }),
+  Footnote, ManuscriptImage, Attachment, ManuscriptTable, TableKit.configure({ table: false }),
   TaskList, PlannedTask, ManuscriptID,
   Extension.create({
     name: 'manuscriptChapterState',

@@ -1,7 +1,7 @@
 import type { ResolvedPos } from '@tiptap/pm/model'
 import type { Page } from '../data'
 
-export type MenuKind = 'slash' | 'reference' | 'blockReference' | 'plus' | 'toolbar'
+export type MenuKind = 'slash' | 'reference' | 'blockReference' | 'embed' | 'plus' | 'toolbar'
 export type MenuQuery = { kind: MenuKind, query: string, start: number }
 
 export const blockCommands = [
@@ -16,6 +16,7 @@ export const blockCommands = [
   ['ordered','有序列表','ordered','szlb','数字列表 ordered list liebiao'],
   ['task','待办列表','task','dblb','task todo 任务清单 daiban'],
   ['snippet','常用清单','task','snippet','片段 模板 巡检 摘录 会议 qingdan'],
+  ['footnote','插入脚注','link','footnote','脚注 复用 引用 jz jiaozhu fn'],
   ['quote','引用','quote','yswz','引述文字 quote yinyong'],
   ['image','图片','image','tp','image tupian photo'],
   ['file','附件','attach','fj','attachment file fujian'],
@@ -28,11 +29,11 @@ export const blockCommands = [
   ['time','当前时间','clock','sj','shijian'],
   ['week','当前星期几','today','xq','xingqi 周几'],
   ['now','当前日期和时间','clock','xz','xianzai 现在'],
-  ['page','新建子页面','page','page','ym yemian 页面 子页'],
-  ['rule','分割线','rule','fgx','divider horizontal rule fengexian'],
   ['search','打开工作区搜索','panel','search','sousuo 搜索 查找'],
   ['graph','打开页面关系图','panel','network','ymgxt 关系图'],
-
+  ['page','新建子页面','page','page','ym yemian 页面 子页'],
+  ['embed','嵌入原文','link','embed','只读 qianru qr 原文'],
+  ['rule','分割线','rule','fgx','divider horizontal rule fengexian'],
 ]
 
 // Conversion targets only affect an existing text block. Keep ordinary slash
@@ -82,6 +83,10 @@ export function typedCommand(pos: ResolvedPos): MenuQuery | undefined {
     }
   }
   if (pos.marks().some(m => m.type.name === 'link')) return
+  if (parent.type.name==='paragraph' && pos.depth===1 && pos.parentOffset===parent.content.size && pos.parentOffset<=66) {
+    const match=/^(?:\{\{|｛｛)([^{}｛｝\n]{0,64})$/.exec(text)
+    if (match) return {kind:'embed', start:pos.start(), query:match[1]}
+  }
   const block = /(?:\(\(|（（)([^()（）\n]{0,64})$/.exec(text)
   if (block) return {kind:'blockReference', start: pos.pos - block[0].length, query: block[1]}
   const match = /(?:\[\[|【【)([^\[\]【】\n]{0,64})$/.exec(text)
@@ -91,12 +96,12 @@ export function typedCommand(pos: ResolvedPos): MenuQuery | undefined {
 }
 
 export function inlineCommand(menu?: MenuQuery | null) {
-  return menu?.kind === 'slash' || menu?.kind === 'reference' || menu?.kind === 'blockReference'
+  return menu?.kind === 'slash' || menu?.kind === 'reference' || menu?.kind === 'blockReference' || menu?.kind === 'embed'
 }
 
 export function menuOptions(menu: MenuQuery, pages: Map<string,Page>,
   hits: {pageId: string, blockId: string, title: string, text: string}[] = []) {
-  if (menu.kind === 'blockReference') {
+  if (menu.kind === 'blockReference' || menu.kind === 'embed') {
     return hits.map(hit => ({
       key: '/p/' + hit.pageId + '#b-' + hit.blockId,
       label: hit.text.replace(/\s+/g, ' ').trim(), sign: 'page', hint: hit.title,

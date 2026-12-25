@@ -66,3 +66,15 @@ test('中英文双圆括号搜索段落，插入摘录链接，跳过代码和�
     assert.equal(read(trigger + '备份', 'paragraph','link'),undefined)
   }
 })
+
+test('只读嵌入只匹配独立段落末尾的双花括号',()=>{
+  for (const prefix of ['{{','｛｛']) {
+    const query=read(prefix+'巡检')
+    assert.deepEqual(query,{kind:'embed',start:1,query:'巡检'})
+    assert.equal(menuOptions(query,new Map(),[{pageId:'page',blockId:'id',text:'私有摘录',title:'检查'}])[0].key,'/p/page#b-id')
+    assert.equal(read('原文'+prefix+'巡检'),undefined)
+    assert.equal(read(prefix+'巡检}}'),undefined)
+    assert.equal(read(prefix+'巡检','codeBlock'),undefined)
+    assert.equal(read(prefix+'巡检','paragraph','link'),undefined)
+  }
+})

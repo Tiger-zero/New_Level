@@ -3,6 +3,7 @@ import { gfmFromMarkdown, gfmToMarkdown } from 'mdast-util-gfm'
 import { gfm } from 'micromark-extension-gfm'
 import { toMarkdown } from 'mdast-util-to-markdown'
 import { uuid } from './uuid.js'
+import { noteMarker } from './editor/footnotes'
 import { validHref } from './editor/schema'
 
 export type DocNode = {
@@ -37,8 +38,10 @@ export function readMarkdown(input: string) {
   const source = input.replace(/^\uFEFF/, '')
   const ast = fromMarkdown(source, {extensions:[gfm()], mdastExtensions:[gfmFromMarkdown()]}) as Md
   const defs = new Map<string, Md>()
+  const noteIds=new Map<string,string>()
   function gatherDefs(n: Md) {
     if (n.type === 'definition' && !defs.has(n.identifier)) defs.set(n.identifier, n)
+    if (n.type==='footnoteDefinition' && !noteIds.has(n.identifier)) noteIds.set(n.identifier,uuid())
     n.children?.forEach(gatherDefs)
   }
   gatherDefs(ast)
@@ -51,6 +54,11 @@ export function readMarkdown(input: string) {
     const n = reference(input)
     const text = (s: string): DocNode[] => s ? [{type:'text', text:s, ...(marks.length ? {marks} : {})}] : []
     if (n.type === 'text') return text(n.value)
+    if (n.type==='footnoteReference') {
+      const target=noteIds.get(n.identifier)
+      if (!target) return text('[^'+n.identifier+']')
+      return [{type:'text',text:noteMarker,marks:[{type:'link',attrs:{href:'#b-'+target}}]}]
+    }
     if (n.type === 'inlineCode') {
       if (marks.length) warnings.add('行内代码已保留，代码上的其他格式或链接已移除。')
       return [{type:'text', text:n.value, marks:[{type:'code'}]}]
@@ -78,6 +86,8 @@ export function readMarkdown(input: string) {
   function block(type: string, content: DocNode[], attrs = {}): DocNode {
     return {type, attrs:{...attrs,id:uuid()}, ...(content.length ? {content} : {})}
   }
+  const importedNotes:DocNode[]=[]
+  const usedIds=new Set<string>()
   function blocks(n: Md): DocNode[] {
     const c = n.children || []
     switch (n.type) {
@@ -123,6 +133,27 @@ export function readMarkdown(input: string) {
         return [block('table',c.map((row,i)=>block('tableRow', Array.from({length:width},(_,j)=>block(i===0 ? 'tableHeader' : 'tableCell',[paragraph((row.children?.[j]?.children || []).flatMap(v=>inline(v)))])))))]
       }
       case 'thematicBreak': return [block('horizontalRule',[])]
+      case 'footnoteDefinition': {
+        const id=noteIds.get(n.identifier)
+        if (!id) return []
+        const lines:DocNode[]=[]
+        for (const part of c) {
+          if (lines.length) lines.push({type:'hardBreak'})
+          if (part.type==='paragraph') lines.push(...(part.children||[]).flatMap(v=>inline(v)))
+          else {
+            warnings.add('脚注中的复杂块已保留为文字。')
+            lines.push(...inline(part))
+          }
+        }
+        const note:DocNode={type:'footnote',attrs:{id},content:lines}
+        if (usedIds.has(id)) {
+          warnings.add('相同编号的多条脚注仅引用第一条，其他说明保留为未引用。')
+          note.attrs={id:uuid()}
+        }
+        usedIds.add(id)
+        importedNotes.push(note)
+        return []
+      }
       case 'definition': return []
       case 'html': warnings.add('原始 HTML 标签已忽略。'); return []
       default: warnings.add('以下 Markdown 扩展已降级或省略：'+n.type); return c.flatMap(blocks)
@@ -148,6 +179,8 @@ export function readMarkdown(input: string) {
     previousAnchor = undefined
     content.push(...nodes)
   }
+  for (const id of noteIds.values()) anchors.set(id,id)
+  content.push(...importedNotes)
   function remap(n: DocNode) {
     // Sibling text runs can share a mark. Remap each from the original href.
     if (n.marks) n.marks = n.marks.map(m => {
@@ -167,9 +200,44 @@ export function readMarkdown(input: string) {
 export type Resolver = (n: DocNode) => string
 export type Links = (href: string) => string | null
 export const appAsset: Resolver = n => assetId(n) ? '/api/assets/'+assetId(n) : ''
+// Static exports use the same first-occurrence order as the live editor.
+// Keep the occurrence index so a reused definition links back to every source.
+export function exportNotes(doc:DocNode) {
+  type Definition={number:number,total:number,id:string}
+  const definitions=new Map<string,Definition>()
+  const refs=new Map<DocNode,{note:Definition,first:number,parts:string[]}>()
+  for (const n of doc.content||[]) {
+    const id=n.attrs?.id
+    if (n.type==='footnote' && isId(id)) definitions.set(id,{number:0,total:0,id})
+  }
+  let count=0
+  function visit(n:DocNode) {
+    if (n.type==='footnote') return
+    if (n.type==='text' && n.text?.includes(noteMarker)) {
+      const href=n.marks?.find(m=>m.type==='link')?.attrs?.href
+      const note=typeof href==='string' && href.startsWith('#b-') && definitions.get(href.slice(3))
+      if (note) {
+        if (!note.number) note.number=++count
+        const parts=n.text.split(noteMarker)
+        refs.set(n,{note,first:note.total+1,parts})
+        note.total+=parts.length-1
+      }
+    }
+    n.content?.forEach(visit)
+  }
+  if (definitions.size) visit(doc)
+  return {definitions,refs}
+}
+
 export function writeMarkdown(doc: DocNode, resolve: Resolver = appAsset, link: Links = safeLink, anchors = false) {
   const warnings = new Set<string>()
+  const notes=exportNotes(doc)
   function inline(n: DocNode): Md[] {
+    const ref=notes.refs.get(n)
+    if (ref) return ref.parts.flatMap((text,i)=>[
+      ...(i ? [{type:'footnoteReference',identifier:String(ref.note.number)}] : []),
+      ...(text ? inline({...n,text,marks:n.marks?.filter(m=>m.type!=='link')}) : []),
+    ])
     if (n.type === 'hardBreak') return [{type:'break'}]
     if (n.type !== 'text') return []
     let result: Md = txt(n.text || '')
@@ -199,6 +267,15 @@ export function writeMarkdown(doc: DocNode, resolve: Resolver = appAsset, link: 
     switch(n.type) {
       // Emit a raw marker. Normal paragraph text is escaped by the serializer.
       case 'tableOfContents': return {type:'html',value:'[toc]'}
+      case 'footnote': {
+        const note=notes.definitions.get(n.attrs?.id)
+        const children=c.flatMap(inline)
+        if (!note?.total) {
+          warnings.add('未引用的脚注已按普通段落保留。')
+          return {type:'paragraph', children:[txt('【未引用脚注】'),...children]}
+        }
+        return {type:'footnoteDefinition',identifier:String(note.number),children:[{type:'paragraph',children}]}
+      }
       case 'heading': return {type:'heading',depth:n.attrs?.level || 1,children:c.flatMap(inline)}
       case 'codeBlock': return {type:'code',lang:n.attrs?.language || null,value:textOf(n)}
       case 'blockquote': return {type:'blockquote',children:c.map(one)}
@@ -243,7 +320,7 @@ export function writeMarkdown(doc: DocNode, resolve: Resolver = appAsset, link: 
   }
   const children: Md[] = []
   for (const n of doc.content || []) {
-    if (anchors && isId(n.attrs?.id)) children.push({type:'html',value:'<a id="b-'+n.attrs.id+'"></a>'})
+    if (anchors && n.type!=='footnote' && isId(n.attrs?.id)) children.push({type:'html',value:'<a id="b-'+n.attrs.id+'"></a>'})
     children.push(one(n))
   }
   return {markdown:toMarkdown({type:'root',children} as any,{extensions:[gfmToMarkdown()],bullet:'-', fences:true}),warnings:[...warnings]}

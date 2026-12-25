@@ -1,0 +1,11 @@
+.editor-excerpt {
+  display:block; padding:10px 14px; margin-block:6px 13px; background:var(--ws-surface);
+  border-inline-start:3px solid var(--ws-border); border-radius:0 6px 6px 0; overflow-wrap:anywhere;
+  color:var(--ws-ink); font-style:normal; font-weight:400; cursor:default;
+}
+.editor-excerpt > span { display:block; white-space:pre-wrap; max-height:18em; overflow:auto }
+.editor-excerpt > span:first-child { margin-bottom:5px; color:var(--ws-secondary); font-size:12px }
+.editor-excerpt > button { margin:7px 12px 0 0; padding:2px 0; background:none; border:0; color:var(--ws-strong); font-size:13px; cursor:pointer }
+.editor-excerpt > button:enabled:hover { text-decoration:underline }
+.editor-excerpt > button:disabled { color:var(--ws-muted) }
+@media print { .editor-excerpt { display:none } }

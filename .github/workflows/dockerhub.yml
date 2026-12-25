@@ -130,6 +130,11 @@ jobs:
           docker buildx build --platform "$PLATFORM" --load -t new-level:postgres-smoke deploy/postgres
           docker buildx build --platform "$PLATFORM" --load -t new-level:collaboration-smoke collaboration
           .github/scripts/smoke.sh new-level:smoke new-level:postgres-smoke new-level:collaboration-smoke
+      - name: Exercise writing, task planning and private reading workflows
+        if: matrix.platform == 'linux/amd64'
+        env:
+          THINKFLOW_SUITE: features
+        run: .github/scripts/smoke.sh new-level:smoke new-level:postgres-smoke new-level:collaboration-smoke
       - name: Check database initialization, restored drafts and backups under load
         if: matrix.platform == 'linux/amd64'
         env:

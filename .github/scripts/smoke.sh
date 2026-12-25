@@ -104,7 +104,15 @@ backup=$("${http[@]}" -b "$work/cookie" -X POST "$base/api/backups" | jq -er '.i
 echo 'PASS PostgreSQL health, frontend JS, native password hashing, login, page creation and readback'
 if [[ -n "${CHROMIUM_PATH:-}" ]]; then
   export E2E_ORIGIN="$base" E2E_USER=smoke E2E_PASSWORD="$password"
-  for suite in save-safety upload-queue workspace exchange contents templates outline-ui previews reading daily realtime knowledge planner reading-extras; do
+  # Run the new workflows in a separate disposable project so every suite
+  # gets a predictable calendar and the owner login rate limit stays intact.
+  if [[ "${THINKFLOW_SUITE:-}" == features ]]; then
+    suites=(quick-note share-preview editor-actions editor-lists reading-next form-tools
+      task-planning editor-range offline-library editor-embeds footnotes mind-map)
+  else
+    suites=(save-safety upload-queue workspace exchange contents templates outline-ui previews reading daily realtime knowledge planner reading-extras)
+  fi
+  for suite in "${suites[@]}"; do
     node "$root/tests/e2e/$suite.mjs"
   done
 fi

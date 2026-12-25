@@ -1,0 +1,164 @@
+import {Node} from '@tiptap/core'
+import type {Node as PMNode} from '@tiptap/pm/model'
+import {Plugin, PluginKey, TextSelection, type EditorState} from '@tiptap/pm/state'
+import {Decoration, DecorationSet, type EditorView} from '@tiptap/pm/view'
+import {uuid} from '../uuid.js'
+
+// A normal local link retains its target through paste, duplicate, import and
+// page templates. Only its marker gets a view-only ordinal, never a Yjs write.
+export const noteMarker = '※'
+export type NoteRange = {doc: PMNode, from: number, to: number}
+type Note = {id:string, number:number, pos:number, text:string, refs:number[]}
+type Notes = Map<string,Note>
+
+export function notesOf(doc: PMNode) {
+  const notes:Notes = new Map()
+  doc.forEach((node,pos)=>{
+    if (node.type.name==='footnote' && node.attrs.id) {
+      const id = node.attrs.id
+      notes.set(id,{id,pos,text:node.textContent,number:0,refs:[]})
+    }
+  })
+  if (!notes.size) return notes
+  let number=0
+  doc.descendants((node,pos)=>{
+    if (node.type.name==='footnote') return false
+    if (!node.text?.includes(noteMarker)) return
+    const href=node.marks.find(m=>m.type.name==='link')?.attrs.href
+    const note=typeof href==='string' && href.startsWith('#b-') && notes.get(href.slice(3))
+    if (!note) return
+    if (!note.number) note.number=++number
+    // Adjacent links to the same note can form one ProseMirror text node.
+    for (let i=node.text.indexOf(noteMarker); i>=0; i=node.text.indexOf(noteMarker,i+1)) note.refs.push(pos+i)
+  })
+  return notes
+}
+
+export function insertFootnote(state:EditorState, {doc,from,to}:NoteRange, reuse:string, text:string) {
+  if (state.doc!==doc || from>to || (!reuse && !text.trim())) return
+  if (reuse && !notesOf(doc).has(reuse)) return
+  const {schema,tr}=state
+  const at=doc.resolve(from)
+  if (!at.sameParent(doc.resolve(to)) || (!at.depth && from!==to)) return
+  if (at.depth && !['paragraph','heading'].includes(at.parent.type.name)) return
+  const id=reuse || uuid()
+  const marker=schema.text(noteMarker,[schema.mark('link',{href:'#b-'+id})])
+  let caret=from+1
+  if (at.depth) {
+    tr.replaceWith(from,to,marker)
+  } else {
+    tr.insert(from,schema.node('paragraph',{id:uuid()},marker))
+    caret++
+  }
+  if (!reuse) {
+    const content=text.trim().split(/\r?\n/).flatMap((line,i)=>[
+      ...(i ? [schema.node('hardBreak')] : []), ...(line ? [schema.text(line)] : []),
+    ])
+    tr.insert(tr.doc.content.size,schema.node('footnote',{id},content))
+  }
+  return tr.setSelection(TextSelection.create(tr.doc,caret)).setStoredMarks([]).setMeta('preventAutolink',true)
+}
+
+type Index = {notes:Notes, decorations:DecorationSet, last:Map<string,number>}
+const key=new PluginKey<Index>('footnotes')
+
+function jump(view:EditorView,id:string,from?:number) {
+  const index=key.getState(view.state)
+  const note=index?.notes.get(id)
+  if (!index || !note?.refs.length) return
+  const returning=from===undefined
+  const ref=from ?? index.last.get(id) ?? note.refs[0]
+  const block=returning ? view.state.doc.resolve(ref).parent.attrs.id : id
+  if (!returning) view.dispatch(view.state.tr.setMeta(key,{id,from}))
+  // The owner can reveal a collapsed section. Guests and read-only previews
+  // scroll only within their own view and never change the share URL fragment.
+  view.dom.dispatchEvent(new CustomEvent('thinkflow:footnote',{detail:block}))
+  const target=returning
+    ? view.dom.querySelectorAll<HTMLButtonElement>('[data-note-ref="'+CSS.escape(id)+'"]')[note.refs.indexOf(ref)]
+    : view.dom.querySelector<HTMLButtonElement>('[data-note-back="'+CSS.escape(id)+'"]')
+  if (!target) return
+  target.scrollIntoView({block:'center'})
+  target.focus({preventScroll:true})
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+    target.animate([{backgroundColor:'var(--ws-tint)',outline:'2px solid currentColor'},{}],{duration:900})
+}
+
+function noteButton(view:EditorView,note:Note,position?:()=>number|undefined) {
+  const button=document.createElement('button')
+  button.type='button'
+  button.className=position?'tf-note-ref':'tf-note-back'
+  button.dataset[position?'noteRef':'noteBack']=note.id
+  button.disabled=!note.number
+  button.textContent=note.number ? '['+note.number+']'+(position?'':' ↩') : '未引用'
+  button.title=position ? note.text.slice(0,160) : note.number ? '回到刚才的引用位置' : '可从脚注菜单再次引用'
+  button.setAttribute('aria-label',position ? '查看脚注 '+note.number : note.number ? '返回引用 '+note.number : '未引用')
+  button.onmousedown=e=>e.preventDefault()
+  button.onclick=e=>{
+    e.preventDefault()
+    e.stopPropagation()
+    const pos=position?.()
+    if (!position || pos!=null) jump(view,note.id,pos)
+  }
+  return button
+}
+
+function indexNotes(doc:PMNode,last=new Map<string,number>()):Index {
+  const notes=notesOf(doc)
+  const items:Decoration[]=[]
+  for (const note of notes.values()) {
+    const {id,number,pos,refs}=note
+    const at=last.get(id)
+    if (at!=null && !refs.includes(at)) last.delete(id)
+    const stamp=id+'-'+number
+    items.push(Decoration.widget(pos+1,view=>noteButton(view,note),
+      {key:'note-back-'+stamp,side:-1,marks:[],stopEvent:()=>true}))
+    const preview=note.text.slice(0,160)
+    for (const ref of refs) {
+      items.push(Decoration.widget(ref,(view,getPos)=>noteButton(view,note,getPos),
+        {key:'note-ref-'+stamp+preview,marks:[],stopEvent:()=>true}))
+      items.push(Decoration.inline(ref,ref+1,{class:'tf-note-marker','aria-hidden':'true'}))
+    }
+  }
+  return {notes,last,decorations:DecorationSet.create(doc,items)}
+}
+
+export function footnotePlugin() {
+  return new Plugin<Index>({
+    key,
+    state:{
+      init:(_,state)=>indexNotes(state.doc),
+      apply(tr,old) {
+        const clicked=tr.getMeta(key)
+        if (clicked) return {...old,last:new Map(old.last).set(clicked.id,clicked.from)}
+        if (!tr.docChanged) return old
+        const mapped=new Map<string,number>()
+        for (const [id,pos] of old.last) {
+          const next=tr.mapping.mapResult(pos)
+          if (!next.deleted) mapped.set(id,next.pos)
+        }
+        return indexNotes(tr.doc,mapped)
+      },
+    },
+    // Tiptap links are inclusive. After revisiting a note at the end of a
+    // paragraph, ordinary typing must not extend the hidden marker's link.
+    appendTransaction(transactions,_old,state) {
+      if (state.storedMarks || !state.selection.empty ||
+          !transactions.some(t=>t.selectionSet || t.docChanged)) return
+      const {$from}=state.selection
+      if (!$from.nodeBefore?.text?.endsWith(noteMarker) && !$from.nodeAfter?.text?.startsWith(noteMarker)) return
+      const href=$from.marks().find(m=>m.type.name==='link')?.attrs.href
+      if (typeof href==='string' && href.startsWith('#b-') && key.getState(state)?.notes.has(href.slice(3)))
+        return state.tr.removeStoredMark(state.schema.marks.link).setMeta('addToHistory',false)
+    },
+    props:{decorations:state=>key.getState(state)?.decorations},
+  })
+}
+
+export const Footnote=Node.create({
+  name:'footnote',
+  content:'inline*',
+  defining:true,
+  parseHTML() { return [{tag:'aside[data-footnote]'}] },
+  renderHTML({HTMLAttributes}) { return ['aside',{...HTMLAttributes,'data-footnote':''},0] },
+  addProseMirrorPlugins() { return [footnotePlugin()] },
+})

@@ -35,6 +35,7 @@ func (a *App) registerPages(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /api/pages/{id}/history/{version}", a.handle(a.pinVersion))
 	mux.HandleFunc("POST /api/pages/{id}/history/{version}/restore", a.handle(a.savePage))
 	mux.HandleFunc("GET /api/search", a.handle(a.searchPages))
+	mux.HandleFunc("GET /api/pages/{id}/blocks/{block}/excerpt", a.handle(a.excerpt))
 	mux.HandleFunc("GET /api/pages/{id}/backlinks", a.handle(a.backlinks))
 	mux.HandleFunc("GET /api/pages/{id}/graph", a.handle(a.pageGraph))
 }

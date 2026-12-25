@@ -1,12 +1,14 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { Fragment as OptionGroup, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { EditorContent, useEditor, useEditorState, type Editor as TiptapEditor } from '@tiptap/react'
 import { Fragment, type Node as PMNode } from '@tiptap/pm/model'
 import { uuid, type Doc, type Page, type RoomState } from './data'
 import { liveExtensions, LiveBar, useLive } from './live'
+import { excerptPlugin, embedLink } from './editor/embeds'
 import { useBlockReferences } from './editor/useBlockReferences'
 import { inlineCommand, localStamp, menuOptions, tableSize, typedCommand, type MenuQuery } from './editor/commands'
 import { BlockPicker, type PickBlock } from './editor/BlockPicker'
 import { SaveList } from './editor/PersonalLists'
+import { FootnoteDialog, type NoteRange } from './editor/FootnoteDialog'
 import { HighlightTools } from './editor/HighlightTools'
 import { useBlockRange } from './editor/useBlockRange'
 import { listFolding, revealList } from './editor/foldLists'
@@ -83,13 +85,14 @@ function Editor(props: Props) {
   const [active, setActive] = useState('')
   const [saveList,setSaveList] = useState<PMNode>()
   const [pageAction,setPageAction] = useState<PageAction>()
+  const [note,setNote] = useState<NoteRange>()
   const [pickBlock,setPickBlock] = useState<PickBlock>()
   const [moving, setMoving] = useState<string | null>(null)
   const [gutter, setGutter] = useState<Gutter | null>(null)
   const [blockMenu, setBlockMenu] = useState<(Point & { id: string }) | null>(null)
   const [menu, reactSetMenu] = useState<Menu | null>(null)
   const pages = useMemo(() => new Map(props.pages.map(p => [p.id, p])), [props.pages])
-  const blocks = useBlockReferences(menu)
+  const blocks = useBlockReferences(menu,props.pageId)
   const options = useMemo(() => menu ? menuOptions(menu, pages, blocks.hits) : [], [menu, pages, blocks.hits])
   const selectedOption = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<Menu | null>(null)
@@ -201,11 +204,18 @@ function Editor(props: Props) {
     editor.registerPlugin(plugin)
     return () => { if (!editor.isDestroyed) editor.unregisterPlugin(plugin.spec.key!) }
   },[editor,props.userId,props.pageId])
+  useLayoutEffect(()=>{
+    if (!editor) return
+    const plugin=excerptPlugin(props.pageId,(id,block)=>propsRef.current.onOpenPage(id,block))
+    editor.registerPlugin(plugin)
+    return ()=>{if (!editor.isDestroyed) editor.unregisterPlugin(plugin.spec.key!)}
+  },[editor,props.pageId])
   const selection=useBlockRange(editor,readOnly,()=>setBlockMenu(null),setNotice)
   const {batch}=selection
   const { numbers, toggleNumbering } = useHeadingNumbers(editor, outline)
   const inlineMenu = inlineCommand(menu)
-  const referenceMenu = menu?.kind === 'reference' || menu?.kind === 'blockReference'
+  const blockResults = menu?.kind==='blockReference' || menu?.kind==='embed'
+  const referenceMenu = menu?.kind === 'reference' || blockResults
   const activeOption = menu && options[menu.selected] ? 'editor-command-' + menu.selected : undefined
   useLayoutEffect(() => {
     if (!editor || !inlineMenu) return
@@ -308,6 +318,7 @@ function Editor(props: Props) {
     setFloating(null)
     setLink(null)
     setMoving(null)
+    setNote(undefined)
     setPickBlock(undefined)
     drag.current = null
     setLine(null)
@@ -356,6 +367,13 @@ function Editor(props: Props) {
   }
   const jumpFn = useRef(jumpTo)
   jumpFn.current = jumpTo
+  useEffect(() => {
+    if (!editor) return
+    const el = editor.view.dom
+    const reveal = (event:Event) => jumpFn.current((event as CustomEvent<string>).detail,false,false,false)
+    el.addEventListener('thinkflow:footnote',reveal)
+    return () => el.removeEventListener('thinkflow:footnote',reveal)
+  },[editor])
   useEffect(() => {
     if (!editor) return
     const follow = () => {
@@ -530,6 +548,41 @@ function Editor(props: Props) {
     if (!editor?.isEditable) return
     const m=menuRef.current
     setMenu(null); setFloating(null); setBlockMenu(null)
+    if (m?.kind==='embed') {
+      const typed=typedCommand(editor.state.selection.$from)
+      if (typed?.kind!=='embed' || typed.start!==m.start || typed.query!==m.query ||
+          !blocks.hits.some(h=>'/p/'+h.pageId+'#b-'+h.blockId===key)) return
+      const tr=embedLink(editor.state,key,props.pageId)
+      if (tr) commitBlock(editor.view,tr)
+      editor.view.focus()
+      return
+    }
+    if (key==='embed') {
+      const {selection,doc,tr,schema}=editor.state
+      const {$from}=selection
+      let caret:number
+      if (m?.kind==='plus' && m.anchor) {
+        const at=blockOffset(doc,m.anchor)
+        if (at===null) return
+        const end=at+doc.nodeAt(at)!.nodeSize
+        tr.insert(end,schema.node('paragraph',{id:uuid()},schema.text('{{')))
+        caret=end+3
+      } else {
+        const from=m?.kind==='slash'?m.start:selection.from
+        if (!selection.empty || $from.depth!==1 || $from.parent.type.name!=='paragraph' ||
+            from!==$from.start() || selection.from!==$from.end() ||
+            (m?.kind==='slash' && typedCommand($from)?.query!==m.query)) {
+          setNotice('请在单独的空段落中嵌入原文。')
+          return
+        }
+        tr.replaceWith(from,selection.from,schema.text('{{'))
+        caret=from+2
+      }
+      editor.view.dispatch(tr.setSelection(TextSelection.create(tr.doc,caret)))
+      editor.view.focus()
+      refreshSelection(editor.view)
+      return
+    }
     if (m?.kind === 'reference' || m?.kind === 'blockReference') {
       const choice = m.kind === 'reference' ? pages.get(key)?.title : options.find(o => o.key === key)?.label
       const href = m.kind === 'reference' ? '/p/' + key : key
@@ -591,7 +644,7 @@ function Editor(props: Props) {
       editor.view.focus()
       return
     }
-    if (key === 'snippet') {
+    if (key === 'snippet' || key === 'footnote') {
       const {doc,selection} = editor.state
       let from = m?.kind === 'slash' ? m.start : selection.from
       let to = selection.from
@@ -600,11 +653,16 @@ function Editor(props: Props) {
         if (at === null) return
         from = to = at + doc.nodeAt(at)!.nodeSize
       } else if (selection.$from.parent.type.spec.code || !selection.empty) {
-        setNotice('请先将光标放在要插入清单的正文位置。')
+        setNotice('请先将光标放在要插入内容的正文位置。')
         return
       }
-      if (m?.kind === 'slash') dismissed.current = m.start
-      setPickBlock({kind:'snippet',doc,from,to})
+      if (m?.kind === 'slash') {
+        const typed=typedCommand(selection.$from)
+        if (typed?.kind!=='slash' || typed.start!==m.start || typed.query!==m.query) return
+        dismissed.current = m.start
+      }
+      if (key==='footnote') setNote({doc,from,to})
+      else setPickBlock({kind:'snippet',doc,from,to})
       return
     }
     let chain=editor.chain()
@@ -794,7 +852,7 @@ function Editor(props: Props) {
     {float && <Button label="引用页面" icon="page" onClick={referenceSelection}/>}
     <Button label={float?'选区链接':'插入链接'} icon="link" pressed={format?.link} onClick={openLink}/>
   </>
-  const menuHeight = Math.min(270,innerHeight/2,Math.max(1,options.length)*(menu?.kind==='blockReference'?84:34)) + 84
+  const menuHeight = Math.min(270,innerHeight/2,Math.max(1,options.length)*(blockResults?84:34)) + 84
   const menuTop = menu && inlineMenu && menu.y+menuHeight>innerHeight && menu.y>menuHeight+36
     ? menu.y-menuHeight-36 : menu?.y ?? 0
   const blockAt = blockMenu && editor ? blockOffset(editor.state.doc,blockMenu.id) : null
@@ -878,6 +936,7 @@ function Editor(props: Props) {
     <Previews editor={editor} pages={pages} userId={props.userId} pageId={props.pageId} readOnly={readOnly} onOpenPage={props.onOpenPage} onReference={props.onReference} />
     <Outline items={outline} numbers={numbers} toggleNumbering={toggleNumbering} subpages={props.subpages} onOpenPage={props.onOpenPage} active={active} folded={folded} readOnly={readOnly} open={props.outlineDrawerOpen} moving={moving} setMoving={setMoving}
       onClose={props.onCloseOutline} onJump={jump} onMove={move} onFold={fold}/>
+    {note && editor && !readOnly && <FootnoteDialog editor={editor} range={note} close={()=>setNote(undefined)}/>}
     {gallery && editor && !readOnly && <RecentImages close={()=>setGallery(false)} insert={({id,name})=>{
       if (!editor.isEditable) return
       setGallery(false)
@@ -926,18 +985,22 @@ function Editor(props: Props) {
       <small>按住 Shift 再点另一手柄多选</small>
       </>}
     </div>}
-    {menu && <div className={'editor-popup editor-palette'+(referenceMenu?' editor-references':'')+(menu.kind==='blockReference'?' editor-block-references':'')} style={place(menu.x,menuTop,menuHeight,menu.kind==='blockReference'?374:referenceMenu?300:272)}>
-      {menu.kind==='blockReference' ? <div className="editor-palette-query">引用段落 · 插入所选摘录和链接</div> :
+    {menu && <div className={'editor-popup editor-palette'+(referenceMenu?' editor-references':'')+(blockResults?' editor-block-references':'')} style={place(menu.x,menuTop,menuHeight,blockResults?374:referenceMenu?300:272)}>
+      {menu.kind==='embed' ? <div className="editor-palette-query">嵌入原文 · 仅自己可预览，分享只含链接</div> :
+      menu.kind==='blockReference' ? <div className="editor-palette-query">引用段落 · 插入所选摘录和链接</div> :
       menu.kind==='reference' ? <div className="editor-palette-query">引用页面 · 输入页名筛选</div> :
       menu.kind==='slash' ? <div className="editor-palette-query">{menu.query?'匹配「'+menu.query+'」':'插入内容块'}</div> :
         <input autoFocus aria-label="搜索内容块" aria-controls="editor-commands" aria-activedescendant={activeOption} placeholder="搜索内容块…" value={menu.query} onChange={e=>setMenu({...menu,query:e.target.value,selected:0})}
           onKeyDown={e=>{if (editor && actions.current.key(e.nativeEvent,editor.view)) e.preventDefault()}}/>}
-      <div className="editor-options" id="editor-commands" role="listbox" aria-label={menu.kind==='blockReference'?'引用段落':menu.kind==='reference'?'引用页面':'插入内容块'}>{options.map(({key,label,sign,hint},i)=>
-        <button type="button" key={key} ref={i===menu.selected ? selectedOption : null} id={'editor-command-'+i} tabIndex={-1} role="option" title={label+' · '+hint} aria-selected={i===menu.selected} className={'editor-option'+(i===menu.selected?' selected':'')} onMouseDown={e=>e.preventDefault()} onClick={()=>choose(key)}>
+      <div className="editor-options" id="editor-commands" role="listbox" aria-label={menu.kind==='embed'?'嵌入原文':menu.kind==='blockReference'?'引用段落':menu.kind==='reference'?'引用页面':'插入内容块'}>{options.map(({key,label,sign,hint},i)=>
+        <OptionGroup key={key}>
+        {sign==='panel' && options[i-1]?.sign!=='panel' && <span role="presentation">打开工具</span>}
+        {sign!=='panel' && options[i-1]?.sign==='panel' && <span role="presentation">插入内容</span>}
+        <button type="button" ref={i===menu.selected ? selectedOption : null} id={'editor-command-'+i} tabIndex={-1} role="option" title={label+' · '+hint} aria-selected={i===menu.selected} className={'editor-option'+(i===menu.selected?' selected':'')} onMouseDown={e=>e.preventDefault()} onClick={()=>choose(key)}>
           <b aria-hidden="true">{sign === 'T' || sign.startsWith('H') ? sign :
             sign === 'clock' || sign === 'today' ? <WorkspaceIcon name={sign}/> : <Icon name={sign} size={18}/>}</b><span>{label}</span><small aria-hidden="true">{hint}</small>
-        </button>)}
-        {!options.length && <span>{menu.kind==='blockReference'?blocks.hint:menu.kind==='reference'?'没有匹配的页面':
+        </button></OptionGroup>)}
+        {!options.length && <span>{blockResults?blocks.hint:menu.kind==='reference'?'没有匹配的页面':
           /^\d+[x*×]/i.test(menu.query) ? '先写列数再写行数，如 /5x2。行列均为 1 至 10。' : '没有匹配的内容块'}</span>}</div>
       <div className="editor-palette-hint">
         <span><kbd>↑</kbd><kbd>↓</kbd> 选择</span><span><kbd>↵</kbd> 确认</span><span><kbd>Esc</kbd> 关闭</span>
