@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { HttpError, uuid, type Doc } from './data'
 import { Brand } from './Controls'
+import { CommentBubbles } from './CommentBubbles'
 import { commentSelection } from './commentAnchor'
 import Dialog from './Dialog'
 import { blockOffset } from './editor/sections'
@@ -319,10 +320,12 @@ function Manuscript({page, draft, generation = 0, token, revoke, replace}: Props
         {action('撤销',() => editor.chain().focus().undo().run())}
         {action('重做',() => editor.chain().focus().redo().run())}
       </div>}
+      {editable && unresolved>0 && <CommentBubbles role={{token}} total={unresolved}
+        open={blockId => { setQuote({blockId,query:''});setModal('讨论') }}/>}
       <div onClickCapture={follow} onAuxClickCapture={follow}><EditorContent editor={editor}/></div>
     </main>
     {modal && <Dialog title={modal} close={() => setModal(undefined)}>
-      {modal==='讨论' && <Discussion role={{token}} canPost quote={quote.query} blockId={quote.blockId}
+      {modal==='讨论' && <Discussion role={{token}} canPost quote={quote.query} blockId={quote.blockId} filterBlock={!quote.query ? quote.blockId : undefined}
         onLocate={locateComment} onPost={() => setUnresolved(n => n + 1)}/>}
       {modal==='填写表单' && <GuestForm token={token}/>}
       {modal==='查看新版本' && <>

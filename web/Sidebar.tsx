@@ -51,6 +51,7 @@ type Props = {
   setMenu: (menu: string) => void
   closeMobile: () => void
   today: () => void
+  side:(id:string)=>void
   open: (id: string) => void
   manage: (type: Modal['type'], page?: Page, parentId?: string) => void
   ancestors: (page: Page) => Page[]
@@ -60,7 +61,7 @@ type Props = {
 
 export default function Sidebar({
   ref, user, livePages, current, recent, mobile, hidden, menu, busy, setMenu,
-  closeMobile, today, open, manage, ancestors, actionable, pagesList,
+  closeMobile, today, side, open, manage, ancestors, actionable, pagesList,
 }: Props) {
   const [treeOpen, setTreeOpen] = useState(true)
   const [savedCollapsed, setSavedCollapsed] = useState<string[]>(() => {
@@ -214,7 +215,8 @@ export default function Sidebar({
               title={p.title}
               aria-label={p.title}
               aria-current={current?.id === p.id ? 'page' : undefined}
-              onClick={() => void open(p.id)}
+              onClick={e=>{if(e.altKey)side(p.id);else if(e.metaKey||e.ctrlKey)window.open('/p/'+p.id,'_blank','noopener');else void open(p.id)}}
+              onAuxClick={e=>{if(e.button===1){e.preventDefault();window.open('/p/'+p.id,'_blank','noopener')}}}
             >
               <PageIcon id={p.id} title={p.title} parent={childrenByParent.has(p.id)} />
               <span>{query ? highlight(p.title, query) : p.title}</span>
@@ -233,6 +235,7 @@ export default function Sidebar({
             </span>
             {menu === p.id && (
               <PageMenu>
+                <button onClick={()=>side(p.id)}><Icon name="file"/>在右侧打开</button>
                 <button onClick={() => manage('rename', p)}><Icon name="newPage" />重命名</button>
                 <button onClick={() => manage('move', p)}><Icon name="move" />移动到…</button>
                 <button
@@ -313,7 +316,8 @@ export default function Sidebar({
           <div className="ws-recents ws-menu">
             <h2>最近文档</h2>
             {recentPages.map((p) => (
-              <button key={p.id} title={p.title} onClick={() => void open(p.id)}>
+              <button key={p.id} title={p.title} onClick={e=>{if(e.altKey)side(p.id);else if(e.metaKey||e.ctrlKey)window.open('/p/'+p.id,'_blank','noopener');else void open(p.id)}}
+              onAuxClick={e=>{if(e.button===1){e.preventDefault();window.open('/p/'+p.id,'_blank','noopener')}}}>
                 <PageIcon id={p.id} title={p.title} parent={childrenByParent.has(p.id)} />
                 <span>{p.title}</span>
               </button>

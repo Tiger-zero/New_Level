@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useState } from 'react'
+import { memo, useCallback, useEffect, useId, useState } from 'react'
 import type { Editor } from '@tiptap/core'
 import type { Node } from '@tiptap/pm/model'
 
@@ -39,15 +39,21 @@ export function useEditProtection(userId: string, pageId: string, readOnly?: boo
   return {locked, toggle}
 }
 
-type Counts = { characters: number, tasks: number, done: number }
+type Counts = { characters: number, tasks: number, done: number, cancelled: number, images: number, files: number, tables: number }
 // ProseMirror nodes are immutable. Editing one paragraph need not inspect
 // the text or checkboxes of every other paragraph, list or table again.
 const counts = new WeakMap<Node, Counts>()
 function measure(node: Node): Counts {
   const cached = counts.get(node)
   if (cached) return cached
-  const task = node.type.name === 'taskItem'
-  const result = { characters: 0, tasks: Number(task), done: Number(task && !!node.attrs.checked) }
+  const kind = node.type.name
+  const task = kind === 'taskItem'
+  const cancelled = task && !node.attrs.checked && node.attrs.taskState === 'cancelled'
+  const result = {
+    characters: 0, tasks: Number(task && !cancelled), done: Number(task && !!node.attrs.checked),
+    cancelled: Number(cancelled), images: Number(kind === 'image'),
+    files: Number(kind === 'attachment'), tables: Number(kind === 'table'),
+  }
   if (node.text) {
     for (const ch of node.text) if (!/\s/.test(ch)) result.characters++
   }
@@ -56,6 +62,10 @@ function measure(node: Node): Counts {
     result.characters += part.characters
     result.tasks += part.tasks
     result.done += part.done
+    result.cancelled += part.cancelled
+    result.images += part.images
+    result.files += part.files
+    result.tables += part.tables
   })
   counts.set(node, result)
   return result
@@ -74,11 +84,22 @@ export const PageDetails = memo(function PageDetails({editor, locked, toggle}: {
     editor.on('update', update)
     return () => { editor.off('update', update); clearTimeout(timer) }
   }, [editor])
-  const {characters, tasks, done} = measure(doc)
+  const {characters, tasks, done, cancelled, images, files, tables} = measure(doc)
+  const [expanded,setExpanded] = useState(false)
+  const details = useId()
   const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'
   const label = locked ? '解除编辑保护' : '开启编辑保护'
   return <div className="editor-page-details" role="group" aria-label="页面统计与编辑保护">
-    <span title="正文不含空白字符，块数按顶层内容统计">{characters} 字 · {doc.childCount} 个块</span>
+    <button type="button" aria-expanded={expanded} aria-controls={details}
+      title="查看分类统计。字数不含空白，块数按顶层内容统计。"
+      onClick={() => setExpanded(v => !v)}
+      onFocus={e => { if (e.currentTarget.matches(':focus-visible')) setExpanded(true) }}
+      onKeyDown={e => { if (e.key === 'Escape') setExpanded(false) }}>
+      {characters} 字 · {doc.childCount} 个块
+      <svg width="12" height="12" aria-hidden="true" viewBox="0 0 12 12" fill="none" stroke="currentColor">
+        <path d={expanded ? 'M2 8l4-4 4 4' : 'M2 4l4 4 4-4'}/>
+      </svg>
+    </button>
     {tasks > 0 && <span title="包括子任务">
       <progress value={done} max={tasks} aria-label="待办进度"/>待办 {done}/{tasks}
     </span>}
@@ -90,5 +111,9 @@ export const PageDetails = memo(function PageDetails({editor, locked, toggle}: {
       </svg>
       {locked ? '已保护 · 点击解锁' : '编辑保护'}
     </button>}
+    {expanded && <span id={details} style={{flexBasis:'100%', flexWrap:'wrap', gap:'4px 15px'}}>
+      <span>图片 {images}</span><span>附件 {files}</span><span>表格 {tables}</span>
+      <span>未完成 {tasks-done}</span><span>已完成 {done}</span><span>已取消 {cancelled}</span>
+    </span>}
   </div>
 })

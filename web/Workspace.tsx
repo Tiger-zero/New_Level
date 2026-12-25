@@ -10,6 +10,9 @@ import {
   type FormEvent,
 } from 'react'
 import { ThemePicker } from './Theme'
+import {CommentBubbles} from './CommentBubbles'
+import Trash from './Trash'
+import {usePageLayout} from './usePageLayout'
 import QuickNote from './QuickNote'
 import BackupNotice from './BackupNotice'
 import { Tool } from './Controls'
@@ -144,9 +147,8 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     [desktopOutline, setDesktopOutline] = useState(true),
     [focus, setFocus] = useState(false),
     [pinned, setPinned] = useState(localStorage.getItem('thinkflow-toolbar') === 'true'),
-    [font, setFont] = useState(localStorage.getItem('thinkflow-type-size') || 'normal'),
-    [showBlocks, setShowBlocks] = useState(false),
-    [wide, setWide] = useState(localStorage.getItem('thinkflow-wide') === 'true')
+    [showBlocks, setShowBlocks] = useState(false)
+  const {font,wide,setFont,setWide,independent,toggle:toggleLayout}=usePageLayout(user.id,active?.page.id)
   const [recent, setRecent] = useState<string[]>(() => readIds('thinkflow/' + user.id + '/recent'))
   const [reference, setReference] = useState<Reference>()
   const [jump, setJump] = useState<{ id: string; seq: number }>()
@@ -196,7 +198,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     scrollAnchor.current = null
     const frame = anchor?.element.closest('.ws-document')
     if (anchor && frame) frame.scrollTop += anchor.element.getBoundingClientRect().top - anchor.top
-  }, [leftClosed, desktopOutline, focus, wide, reference])
+  }, [leftClosed, desktopOutline, focus, wide, font, reference])
 
   const actionable = async (fn: () => Promise<void>) => {
     if (busy) return
@@ -221,12 +223,23 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     setError('')
   }, [])
   const showGraph = useCallback(() => manage('graph'), [manage])
-  const showReference = useCallback((id:string, block?:string) => {
+  const stack=useRef<Reference[]>([])
+  const lastRef=useRef<Reference|undefined>(undefined)
+  const sideRef=useRef<Reference|undefined>(undefined)
+  sideRef.current=reference
+  const sidePosition=()=>document.querySelector('.ws-reference-body')?.scrollTop
+  const showReference = useCallback((id:string, block?:string, file?:Reference['file']) => {
+    const previous=sideRef.current
+    if(previous){
+      stack.current=[...stack.current.slice(-19),{...previous,local:undefined,scroll:sidePosition()}]
+    }
+    setMenu('')
+    setMobileNav(false)
     const writer = activeRef.current
     const local = writer?.page.id === id ? {...writer.page, doc:writer.room?.currentDoc() ?? writer.doc} : undefined
     rememberReadingPosition()
     setOutlineDrawerOpen(false)
-    setReference({id,block,local,seq:performance.now()})
+    setReference({id,block,file,local:file?undefined:local,seq:performance.now()})
   }, [rememberReadingPosition])
   useEffect(() => {
     const editor = activeEditor.current
@@ -238,8 +251,34 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
   }, [reference])
   const closeReference = useCallback(() => {
     rememberReadingPosition()
+    if(sideRef.current)lastRef.current={...sideRef.current,local:undefined,scroll:sidePosition()}
     setReference(undefined)
   }, [rememberReadingPosition])
+  function reopen(target?:Reference){
+    if(!target)return
+    rememberReadingPosition()
+    setMenu('')
+    setReference({...target,seq:performance.now()})
+  }
+  async function swap(){
+    if(!active||!reference||active.page.id===reference.id)return
+    if(active.room?.dirty || active.dirty || active.saving){
+      setError('请等待当前页同步完成后再互换。')
+      return
+    }
+    const scroll=document.querySelector('.ws-document')?.scrollTop
+    const previous=active.page.id
+    if(await open(reference.id,reference.block)){
+      reopen({id:previous,scroll,seq:performance.now()})
+    }
+  }
+  function fileClick(e:React.MouseEvent){
+    const el=e.target instanceof Element && e.target.closest<HTMLAnchorElement>('a[data-attachment][download]')
+    if(!el||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||!/^\/api\/assets\/[a-f0-9-]{36}$/i.test(el.pathname))return
+    e.preventDefault()
+    const id=el.pathname.split('/').pop()!
+    showReference(id,undefined,{id,name:el.download})
+  }
   const showHelp = useCallback(() => manage('help'), [manage])
   function toggleTree() {
     if (mobileRead) setMobileNav(v => !v)
@@ -722,7 +761,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
         user={user} livePages={livePages} current={current} recent={recent}
         mobile={mobile} hidden={focus || leftClosed} menu={menu} busy={busy}
         setMenu={setMenu} closeMobile={() => setMobileNav(false)}
-        open={open} today={openToday} manage={manage} ancestors={ancestors} actionable={actionable} pagesList={pagesList}
+        open={open} side={showReference} today={openToday} manage={manage} ancestors={ancestors} actionable={actionable} pagesList={pagesList}
       />
       <BackupNotice />
       <div className="ws-main">
@@ -827,12 +866,12 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
                     onClick={() => {
                       rememberReadingPosition()
                       setWide(!wide)
-                      localStorage.setItem('thinkflow-wide', String(!wide))
                       setMenu('')
                     }}
                   >
                     <Icon name="width" />{wide ? '标准宽度' : '宽版正文'}
                   </button>
+                  {!reference&&lastRef.current&&<button onClick={()=>reopen(lastRef.current)}>重开参考页</button>}
                   <button onClick={() => manage('settings')}><Icon name="settings" />工作区设置</button>
                 </div>
               )}
@@ -867,7 +906,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
           </div>
         )}
         {active && current ? (
-          <main className="ws-document" aria-busy={loading}>
+          <main className="ws-document" onClickCapture={fileClick} aria-busy={loading}>
             <Editor
               key={active.page.id + '-' + active.initialKey}
               activeEditor={activeEditor}
@@ -892,6 +931,8 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
               readOnly={mobileRead || restoring === active || active.paused}
               jump={jump}
             />
+            {unresolved>0 && <CommentBubbles key={active.page.id} role={{pageId:active.page.id}} total={unresolved}
+              open={blockId=>setModal({type:'share',page:active.page,discussion:true,blockId})}/>}
           </main>
         ) : reloadId && !loading ? (
           <div className="ws-loading" role="alert">
@@ -926,6 +967,8 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
       }}/>}
       {presentation && <Presentation {...presentation} close={()=>setPresentation(undefined)} />}
       {reference && <ReferencePane key={reference.seq} target={reference} userId={user.id}
+        back={stack.current.length?()=>reopen(stack.current.pop()):undefined}
+        swap={active&&reference.id!==active.page.id&&!reference.file&&!mobileRead?swap:undefined}
         mobile={mobileRead} close={closeReference} onOpen={open} onReference={showReference}/>}
       {modal && (
         <Dialog key={modal.type} title={titleOf[modal.type]} close={close}>
@@ -990,32 +1033,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
             discussion={modal.discussion} onLocate={id => { close(); setJump({id, seq:performance.now()}) }}
             onModeChange={enabled => syncMode(active, enabled)} liveDirty={!!active.room?.dirty}
             unsaved={active.dirty || active.saving || !!active.room?.dirty}/>}
-          {modal.type === 'trash' && (
-            <div className="ws-list">
-              {pages.some((p) => p.deletedAt) ? (
-                pages
-                  .filter((p) => p.deletedAt)
-                  .map((p) => (
-                    <div key={p.id}>
-                      <span>{p.title}</span>
-                      <button
-                        disabled={busy}
-                        onClick={() =>
-                          actionable(async () => {
-                            await api('pages/' + p.id + '/restore', 'POST')
-                            await pagesList()
-                          })
-                        }
-                      >
-                        恢复页面
-                      </button>
-                    </div>
-                  ))
-              ) : (
-                <p>回收站为空</p>
-              )}
-            </div>
-          )}
+          {modal.type==='trash'&&<Trash pages={pages} refresh={pagesList}/>}
           {modal.type === 'graph' && current && <PageGraph id={current.id} onOpen={id => {close(); void open(id)}}/>}
           {modal.type === 'search' && (
             <Search currentId={current?.id} initialQuery={modal.query || ''} userId={user.id} pages={livePages} recent={recent} ancestors={ancestors}
@@ -1028,7 +1046,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
           {modal.type === 'history' && active && (
             <VersionHistory key={active.page.id + '/' + active.version} pageId={active.page.id} version={active.version}
               live={active.page.live} unsaved={active.dirty || active.saving || active.paused || !!active.room?.dirty}
-              busy={busy} onSettings={() => manage('retention')}
+              busy={busy} editor={activeEditor.current} close={close} onSettings={() => manage('retention')}
               onRestore={(version, key) => actionable(() => restoreVersion(active, version, key))}
             />
           )}
@@ -1100,6 +1118,11 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
                 <span>当前账号</span>
                 <strong>{user.username}</strong>
               </div>
+              {current&&<div>
+                <span>仅本页设置宽度和字号</span>
+                <input aria-label="仅本页设置宽度和字号" type="checkbox" checked={independent} onChange={()=>{rememberReadingPosition();toggleLayout()}}/>
+              </div>}
+              {independent&&<small className="tf-muted">关闭「仅本页」即可恢复默认布局。仅保存在本机。</small>}
               <div>
                 <span>宽版正文</span>
                 <input
@@ -1108,7 +1131,6 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
                   checked={wide}
                   onChange={(e) => {
                     setWide(e.target.checked)
-                    localStorage.setItem('thinkflow-wide', String(e.target.checked))
                   }}
                 />
               </div>
@@ -1117,7 +1139,6 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
                 <span>正文字号</span>
                 <select aria-label="正文字号" value={font} onChange={e => {
                   setFont(e.target.value)
-                  localStorage.setItem('thinkflow-type-size',e.target.value)
                 }}>
                   <option value="small">小</option>
                   <option value="normal">标准</option>

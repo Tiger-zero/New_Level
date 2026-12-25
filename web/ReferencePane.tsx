@@ -3,27 +3,30 @@ import {api, read, type Snapshot} from './data'
 import {Tool} from './Controls'
 import {feature} from './feature'
 
+import type {AttachmentFile} from './AttachmentReader'
+const Reader=feature('附件预览',()=>import('./AttachmentReader'))
 const Preview = feature('参考页', () => import('./VersionPreview'))
 
-export type Reference = {seq:number, id:string, block?:string, local?: Snapshot}
+export type Reference = {seq:number, id:string, scroll?:number,file?:AttachmentFile, block?:string, local?: Snapshot}
 type Props = {
   target: Reference
   userId: string
   mobile: boolean
+  back?:()=>void;swap?:()=>void
   close: () => void
   onReference: (id:string, block?:string) => void
   onOpen: (id:string, block?:string) => void
 }
 
 // A passive snapshot with no Writer, autosave, history or collaboration room.
-export default function ReferencePane({target, userId, mobile, close, onReference, onOpen}:Props) {
+export default function ReferencePane({target, userId, mobile, close, back, swap, onReference, onOpen}:Props) {
   const {id, block, local} = target
   const [snapshot, setSnapshot] = useState(local)
   const [offline, setOffline] = useState(false)
   const [error, setError] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
-    if (local) return
+    if (local || target.file) return
     let current = true
     async function load() {
       let page: Snapshot | undefined, cached = false
@@ -52,6 +55,16 @@ export default function ReferencePane({target, userId, mobile, close, onReferenc
     el.showModal()
     return () => el.close()
   }, [mobile])
+  useLayoutEffect(()=>{
+    if(target.scroll===undefined)return
+    const body=document.querySelector<HTMLElement>('.ws-reference-body')
+    if(!body)return
+    const restore=()=>{body.scrollTop=target.scroll!}
+    const watch=new MutationObserver(()=>{if(body.querySelector('.tiptap,pre,canvas')){restore();watch.disconnect()}})
+    watch.observe(body,{childList:true,subtree:true})
+    const frame=requestAnimationFrame(restore)
+    return ()=>{watch.disconnect();cancelAnimationFrame(frame)}
+  },[target,snapshot])
   function follow(e:MouseEvent) {
     const a = e.target instanceof Element && e.target.closest<HTMLAnchorElement>('a[href]')
     if (!a || a.hasAttribute('download')) return
@@ -66,11 +79,13 @@ export default function ReferencePane({target, userId, mobile, close, onReferenc
   }
   const body = <>
     <header>
-      <span>参考页 · {offline ? '离线副本' : '只读'}</span>
+      {back&&<button onClick={back}>← 后退</button>}
+      <span>{target.file?'附件预览':offline?'参考页 · 离线副本':'参考页 · 只读'}</span>
+      {snapshot&&swap&&<button onClick={swap}>左右互换</button>}
       {snapshot && <button onClick={() => {close(); onOpen(id,block)}}>在正文打开</button>}
       <Tool name="close" label="关闭参考页" click={close}/>
     </header>
-    {snapshot ?
+    {target.file?<Reader file={target.file}/>:snapshot ?
       <div className="ws-reference-body" onClickCapture={follow}>
         <h2>{snapshot.title}</h2>
         <Preview doc={snapshot.doc} reference={target}/>

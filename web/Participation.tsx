@@ -1,12 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, HttpError, uuid } from './data'
+import { labels, reorderQuestions, QuestionFields, QuestionSetup, QuestionStats,
+  type Question, type FieldStats, type FormDefinition } from './QuestionFields'
 import './sharing.css'
 
 export type Access = 'off' | 'read' | 'write' | 'form'
 type Comment = { id: string; body: string; quote: string; blockId?: string; located: boolean; createdAt: string; resolved: boolean; current: boolean; guest: boolean }
-type Feedback = { generation?: string; fields: string[]; revision: string; comments: Comment[]; more: boolean }
+type Feedback = FormDefinition & { generation?: string; revision: string; comments: Comment[]; more: boolean }
 type ResponseRow = { id: string; createdAt: string; fields: string[]; answers: string[] }
-type Group = { latest: string; fields: string[]; count: number }
+type Group = FormDefinition & { latest: string; count: number; stats?: FieldStats[] }
 type Inbox = { responses: ResponseRow[]; more: boolean; groups?: Group[] }
 
 export function message(e: unknown) {
@@ -30,7 +32,7 @@ export async function visitor<T>(token: string, suffix = '', method = 'GET', dat
   return (await visitorFetch(token, suffix, method, data)).json()
 }
 
-type Role = { token: string } | { pageId: string }
+export type Role = { token: string } | { pageId: string }
 function call<T>(role: Role, path: string, method = 'GET', data?: unknown) {
   return 'token' in role ? visitor<T>(role.token, '/' + path, method, data)
     : api<T>('pages/' + role.pageId + '/' + path, method, data)
@@ -40,25 +42,36 @@ function date(value: string) {
   return new Date(value).toLocaleString('zh-CN', {year:'numeric',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})
 }
 
-export function Discussion({role, quote = '', blockId, canPost, onLocate, onPost}: {
+export function Discussion({role, quote = '', blockId, canPost, onLocate, onPost, filterBlock}: {
+  filterBlock?: string
   role: Role; quote?: string; blockId?: string; canPost: boolean
   onLocate: (id: string) => void; onPost?: () => void
 }) {
   const [state, setState] = useState<Feedback>()
   const [pending, setPending] = useState(false)
   const [text, setText] = useState('')
-  const [selection, setSelection] = useState(quote)
+  const [selection, setSelection] = useState(() => {
+    if (!filterBlock) return quote
+    const scope = 'token' in role ? '.guest-sheet' : '.ws-document'
+    const block = document.querySelector(scope + ' .editor-prose [data-id="' + CSS.escape(filterBlock) + '"]')
+    return Array.from(block?.textContent?.trim() || '').slice(0,160).join('')
+  })
   const [key, setKey] = useState(uuid)
   const [error, setError] = useState('')
-  const [openOnly, setOpenOnly] = useState(false)
+  const [openOnly, setOpenOnly] = useState(!!filterBlock)
+  const [scoped,setScoped] = useState(filterBlock)
   const guest = 'token' in role
-  async function load(earlier = false) {
+  async function load(earlier = false, all = false) {
+    const query = new URLSearchParams()
     const before = earlier && state?.comments.at(-1)?.id
-    const result = await call<Feedback>(role, 'feedback' + (before ? '?before=' + before : ''))
+    if (before) query.set('before',before)
+    if (scoped && !all) query.set('block',scoped)
+    const result = await call<Feedback>(role, 'feedback' + (query.size ? '?' + query : ''))
     if (state && state.generation !== result.generation) {
       setError('分享链接已更换，请重新打开面板核对讨论对象。')
       return
     }
+    if (all) { setScoped(undefined); setOpenOnly(false) }
     setState(before && state ? {...result, comments: [...state.comments, ...result.comments]} : result)
   }
   async function perform(action: () => Promise<void>) {
@@ -73,9 +86,9 @@ export function Discussion({role, quote = '', blockId, canPost, onLocate, onPost
       await call(role, 'comments', 'POST', {body: text, quote: selection, blockId: selection ? blockId : undefined, key, generation: state?.generation})
       setText('')
       setKey(uuid())
-      setSelection('')
+      if (!scoped) setSelection('')
       onPost?.()
-      await load()
+      await load(false,!!scoped && !selection)
     })
   }
   function resolve(row: Comment) {
@@ -86,6 +99,8 @@ export function Discussion({role, quote = '', blockId, canPost, onLocate, onPost
   }
   const comments = state?.comments.filter(c => !openOnly || !c.resolved)
   return <div className="share-pane">
+    {scoped && <div className="share-line"><strong>本段讨论</strong>
+      <button disabled={pending} onClick={() => void perform(() => load(false,true))}>查看全部讨论</button></div>}
     {canPost ? <form onSubmit={post}>
       <label>评论内容
         <textarea rows={3} placeholder="写下问题或建议，持本次读写链接的人可见" maxLength={1000} required
@@ -120,12 +135,14 @@ export function Discussion({role, quote = '', blockId, canPost, onLocate, onPost
 
 export function FormSetup({pageId, enabled}: {pageId: string; enabled: boolean}) {
   const [fields, setFields] = useState('')
+  const [questions,setQuestions] = useState<Question[]>([])
   const [revision, setRevision] = useState<string>()
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
   const [pending, setPending] = useState(false)
   async function load() {
-    const current = await call<Feedback>({pageId}, 'feedback')
+    const current = await call<Feedback>({pageId}, 'feedback?form=1')
+    setQuestions(current.questions ?? [])
     setFields(current.fields.join('\n'))
     setRevision(current.revision)
   }
@@ -135,18 +152,29 @@ export function FormSetup({pageId, enabled}: {pageId: string; enabled: boolean})
     setStatus('')
     setPending(true)
     try {
-      await call({pageId}, 'form', 'PUT', {revision, fields: stop ? [] : fields.trim().split('\n')})
+      const names = labels(fields)
+      await call({pageId}, 'form', 'PUT', {revision, fields: stop ? [] : names,
+        questions: stop ? [] : names.map((_,i)=> {
+          const q = questions[i] ?? {type:'text'}
+          return {...q,options:q.options?.filter(option=>option.trim())}
+        })})
       await load()
       setStatus(stop ? '已停止收集，历史答卷保留在收件箱。' : '表单已保存。')
     } catch (e) { setError(message(e)) } finally { setPending(false) }
   }
   return <div className="share-pane">
-    <p>每行一个必填问题，最多 12 个，每题最多 80 字。答卷只进入你的收件箱，不写入正文。</p>
+    <p>每行一个问题，最多 12 个，每题最多 80 字。默认为必填文字题。答卷只进入你的收件箱，不写入正文。</p>
     {!enabled && <p className="share-hint">可先设置问题。开启「允许读写」后可限制访客仅提交表单，禁止修改正文。</p>}
     <label>表单问题
       <textarea rows={5} value={fields} disabled={pending || revision === undefined}
-        onChange={e => {setFields(e.target.value); setStatus('')}} placeholder={'姓名\n可参加的时间\n希望讨论的话题'}/>
+        onChange={e => {
+          setQuestions(reorderQuestions(labels(fields),labels(e.target.value),questions))
+          setFields(e.target.value)
+          setStatus('')
+        }} placeholder={'姓名\n可参加的时间\n希望讨论的话题'}/>
     </label>
+    <QuestionSetup fields={labels(fields)} questions={questions} disabled={pending || revision===undefined}
+      onChange={values=>{setQuestions(values); setStatus('')}}/>
     {status && <p role="status">{status}</p>}{error && <p role="alert">{error}</p>}
     <footer>
       {revision && <button disabled={pending} onClick={() => save(true)}>停止收集</button>}
@@ -175,10 +203,13 @@ export function Responses({pageId}: {pageId: string}) {
       <button disabled={pending} onClick={() => load()}>刷新收件箱</button>
     </div>
     {inbox?.groups?.length ? <div className="share-summary">
-      <p className="share-hint">按提交时的问题和顺序分组，导出该组全部答卷。</p>
-      {inbox.groups.map(group => <div key={group.latest} className="share-line">
+      <p className="share-hint">按提交时的问题、题型和选项分组，导出该组全部答卷。</p>
+      {inbox.groups.map(group => <div key={group.latest}>
+        <div className="share-line">
         <div><strong>{group.count} 份</strong> · {group.fields.join(' / ')}</div>
         <a download href={'/api/pages/' + pageId + '/responses/' + group.latest + '/csv'}>导出 CSV</a>
+        </div>
+        <QuestionStats group={group}/>
       </div>)}
     </div> : null}
     {error && <p role="alert">{error}</p>}
@@ -197,7 +228,7 @@ export function GuestForm({token}: {token: string}) {
   const [sent, setSent] = useState(false)
   const [error, setError] = useState('')
   const [key, setKey] = useState(uuid)
-  useEffect(() => { void visitor<Feedback>(token,'/feedback').then(setForm,e => setError(message(e))) }, [token])
+  useEffect(() => { void visitor<Feedback>(token,'/feedback?form=1').then(setForm,e => setError(message(e))) }, [token])
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     setPending(true)
@@ -211,10 +242,8 @@ export function GuestForm({token}: {token: string}) {
   if (sent) return <p role="status">已提交，只有页面所有者能查看你的答卷。</p>
   return <div className="share-pane">
     {form && (form.fields.length ? <form onSubmit={submit} onChange={() => setKey(uuid())}>
-      <p>所有问题均为必填项。答卷仅页面所有者可见，提交后不会修改正文。</p>
-      {form.fields.map(field => <label key={field}>{field}
-        <textarea name="answer" required maxLength={1000} rows={2} disabled={pending}/>
-      </label>)}
+      <p>除选填项外均需填写。答卷仅页面所有者可见，提交后不会修改正文。</p>
+      <QuestionFields form={form} disabled={pending}/>
       <footer><button disabled={pending} className="ws-primary">提交表单</button></footer>
     </form> : <p>页面所有者尚未开放表单。</p>)}
     {error && <p role="alert">{error}</p>}

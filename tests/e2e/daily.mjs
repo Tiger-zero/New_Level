@@ -85,6 +85,7 @@ try {
   await page.getByRole('alert').filter({ hasText: '已在回收站，请先恢复' }).waitFor()
   await button(sidebar(page), '回收站').click()
   await button(dialog.locator('.ws-list > div').filter({ hasText: title }), '恢复页面').click()
+  await button(dialog,'确认恢复').click()
   await row.waitFor()
   await button(dialog, '关闭').click()
   assert.equal((await today(page)).status(), 200)

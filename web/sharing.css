@@ -175,3 +175,35 @@
 .share-inspect .ws-preview { border:none; margin:12px 0 0; padding:0; max-height:none; overflow:visible }
 .share-inspect .share-sample { max-height:45dvh; overflow:auto }
 .share-inspect .ws-preview p { color:var(--ws-text) }
+.guest-sheet { position:relative }
+.comment-bubbles { position:absolute; top:0; width:0; height:0; z-index:3 }
+.comment-bubbles button {
+  position:absolute; left:3px; width:24px; height:22px; padding:0;
+  font:600 12px/1 system-ui; border-radius:10px 10px 10px 2px;
+  font-variant-numeric:tabular-nums;
+  color:var(--ws-active); background:var(--ws-tint); border:1px solid var(--ws-line)
+}
+.comment-bubbles button:hover,.comment-bubbles button:focus-visible { color:white; background:var(--ws-button) }
+.ws-dialog:has(.share-pane .share-quote) .share-pane blockquote { overflow-wrap:anywhere }
+@media (max-width:1050px) {
+  .comment-bubbles button { left:0; width:18px; font-size:10px; border-radius:8px 8px 8px 2px }
+}
+@media (max-width:600px) {
+  .ws-dialog:has(.share-pane article) { margin-bottom:0; width:100%; max-width:none; border-radius:16px 16px 0 0 }
+}
+.form-inputs, .form-config fieldset { display:grid; gap:12px; min-width:0; overflow-wrap:anywhere }
+.form-inputs label { min-width:0; display:grid; gap:6px }
+.form-inputs small { font-weight:400; color:var(--ws-muted) }
+.form-inputs :is(textarea,select,input), .form-config :is(textarea,select) {
+  box-sizing:border-box; min-width:0; width:100%; max-width:100%; color:var(--ws-text);
+  border:1px solid var(--ws-border); padding:9px; border-radius:6px; background:var(--ws-paper)
+}
+.form-config, .form-stats { min-width:0 }
+.form-config summary, .form-stats summary { cursor:pointer; color:var(--ws-active); font-size:14px; padding:3px 0 }
+.form-config fieldset { margin-top:10px; padding:10px; border:1px solid var(--ws-line); border-radius:8px; background:var(--ws-surface) }
+.form-config legend { font-size:14px; font-weight:500; margin:0; padding:0 4px; overflow-wrap:anywhere }
+.field-tools { display:flex; align-items:center; gap:12px }
+.field-tools label { display:flex; flex:none; align-items:center; gap:6px }
+.field-tools input { margin:0; width:16px; height:16px }
+.form-stats dl { margin-top:8px; padding:10px; border-radius:6px; background:var(--ws-paper) }
+.form-stats dd { line-height:1.6 }

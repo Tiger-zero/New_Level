@@ -6,6 +6,8 @@ import { liveExtensions, LiveBar, useLive } from './live'
 import { useBlockReferences } from './editor/useBlockReferences'
 import { inlineCommand, localStamp, menuOptions, tableSize, typedCommand, type MenuQuery } from './editor/commands'
 import { BlockPicker, type PickBlock } from './editor/BlockPicker'
+import { SaveList } from './editor/PersonalLists'
+import { listFolding, revealList } from './editor/foldLists'
 import { PageActions, type CreateChild, type PageAction } from './editor/PageActions'
 import { canConvert, commitBlock, convertBlock, splitDistinctCells } from './editor/blockActions'
 import { PageDetails, useEditProtection } from './editor/PageDetails'
@@ -77,6 +79,7 @@ function Editor(props: Props) {
   })
   const [folded, setFolded] = useState<Set<string>>(readFolds)
   const [active, setActive] = useState('')
+  const [saveList,setSaveList] = useState<PMNode>()
   const [pageAction,setPageAction] = useState<PageAction>()
   const [pickBlock,setPickBlock] = useState<PickBlock>()
   const [moving, setMoving] = useState<string | null>(null)
@@ -190,6 +193,12 @@ function Editor(props: Props) {
     props.activeEditor.current = editor
     return () => { props.activeEditor.current = null }
   }, [editor, props.activeEditor])
+  useLayoutEffect(() => {
+    if (!editor) return
+    const plugin=listFolding(props.userId,props.pageId)
+    editor.registerPlugin(plugin)
+    return () => { if (!editor.isDestroyed) editor.unregisterPlugin(plugin.spec.key!) }
+  },[editor,props.userId,props.pageId])
   const { numbers, toggleNumbering } = useHeadingNumbers(editor, outline)
   const inlineMenu = inlineCommand(menu)
   const referenceMenu = menu?.kind === 'reference' || menu?.kind === 'blockReference'
@@ -232,7 +241,13 @@ function Editor(props: Props) {
     const dom = view.nodeDOM(pos)
     if (!node?.attrs.id || !(dom instanceof HTMLElement) || !shell.current) return
     const rect = dom.getBoundingClientRect()
-    const top = rect.top-shell.current.getBoundingClientRect().top + Math.min(8,Math.max(0,(rect.height-24)/2))
+    let y = rect.top + Math.min(8,Math.max(0,(rect.height-24)/2))
+    // A deep link may land midway through a tall list. Keep its handle below the sticky toolbar.
+    if (node.type.name.endsWith('List')) {
+      const start = shell.current.closest('.ws-document')?.getBoundingClientRect().top ?? 0
+      y = Math.min(rect.bottom-24, Math.max(y,start+64))
+    }
+    const top = y-shell.current.getBoundingClientRect().top
     const chapter = node.type.name === 'heading'
     setGutter(old => old && old.id === node.attrs.id && old.chapter === chapter && Math.abs(old.top-top)<1 ? old : {id:node.attrs.id,top,chapter})
   }
@@ -281,6 +296,7 @@ function Editor(props: Props) {
     editor?.setEditable(!readOnly, false)
     if (!readOnly) return
     setGallery(false)
+    setSaveList(undefined)
     setPageAction(undefined)
     // Close desktop controls that can dispatch commands even on a non-editable view.
     setMenu(null)
@@ -302,6 +318,7 @@ function Editor(props: Props) {
     locator.current?.cancel()
     const {view} = editor, pos = blockOffset(view.state.doc,id)
     if (pos === null) { setNotice('这个内容块已移除。'); return }
+    revealList(view,pos)
     const next = readFolds()
     for (const c of chapters(view.state.doc)) if (c.start < pos && c.end > pos) next.delete(c.id)
     if (next.size !== folded.size || [...next].some(item => !folded.has(item))) saveFolds(next)
@@ -521,6 +538,16 @@ function Editor(props: Props) {
       editor.view.focus()
       return
     }
+    if ((key==='search' || key==='graph') && props.openTool) {
+      if (m?.kind==='slash') {
+        const {selection,tr}=editor.state
+        const typed=typedCommand(selection.$from)
+        if (!selection.empty || typed?.kind!=='slash' || typed.start!==m.start || typed.query!==m.query) return
+        editor.view.dispatch(tr.delete(m.start,selection.from))
+      }
+      props.openTool(key)
+      return
+    }
     if (key.startsWith('convert:') && m?.kind === 'slash') {
       const {selection}=editor.state
       const {$from,from}=selection
@@ -706,7 +733,9 @@ function Editor(props: Props) {
     if (pos===null) return
     const node=editor.state.doc.nodeAt(pos)!
     setBlockMenu(null)
-    if (action==='convert') {
+    if (action==='saveList') {
+      setSaveList(node)
+    } else if (action==='convert') {
       setPickBlock({kind:'convert',doc:editor.state.doc,at:pos})
     } else if (action==='link') {
       void copyBlockLink(blockMenu.id)
@@ -745,6 +774,7 @@ function Editor(props: Props) {
     ? menu.y-menuHeight-36 : menu?.y ?? 0
   const blockAt = blockMenu && editor ? blockOffset(editor.state.doc,blockMenu.id) : null
   const convertible = blockAt !== null && canConvert(editor?.state.doc.nodeAt(blockAt))
+  const listMenu=blockAt!==null && ['taskList','bulletList','orderedList'].includes(editor?.state.doc.nodeAt(blockAt)?.type.name??'')
   const isHeadingMenu=blockMenu && outline.find(c=>c.id===blockMenu.id)
   return <div className={'editor-manuscript'+(props.desktopOutline?'':' outline-closed')+(outline.length || props.subpages.length?'':' outline-empty')+(readOnly?' is-reading':'')}>
     <div className="editor-work">
@@ -840,13 +870,18 @@ function Editor(props: Props) {
           )
         }
       }} />}
+    {saveList && !readOnly && <SaveList source={saveList} close={message=>{
+      setSaveList(undefined)
+      if (message) setNotice(message)
+    }}/>}
     {pickBlock && editor && <BlockPicker request={pickBlock} editor={editor} close={() => {
       setPickBlock(undefined)
       requestAnimationFrame(() => { if (!editor.isDestroyed) editor.view.focus() })
     }} />}
-    {blockMenu && <div role="menu" className="editor-popup editor-block-menu" style={place(blockMenu.x,blockMenu.y,isHeadingMenu?224:160,182)} onKeyDown={e=>{if (e.key==='Escape')setBlockMenu(null)}}>
+    {blockMenu && <div role="menu" className="editor-popup editor-block-menu" style={place(blockMenu.x,blockMenu.y,isHeadingMenu?224:listMenu?190:160,182)} onKeyDown={e=>{if (e.key==='Escape')setBlockMenu(null)}}>
       <button role="menuitem" disabled={!convertible} title={convertible ? '保留文字与链接' : '仅支持转换正文段落和标题'} onClick={()=>blockAction('convert')}>转换为…</button>
       <button role="menuitem" onClick={()=>blockAction('copy')}>创建块副本</button><button role="menuitem" onClick={()=>blockAction('link')}>复制块链接</button>
+      {listMenu && <button role="menuitem" onClick={()=>blockAction('saveList')}>保存为我的清单</button>}
       {isHeadingMenu && <><button role="menuitem" onClick={()=>blockAction('fold')}>{folded.has(isHeadingMenu.id)?'展开章节':'折叠章节'}</button><button role="menuitem" onClick={()=>blockAction('move')}>移动整章…</button></>}
       <button role="menuitem" className="ws-danger" onClick={()=>blockAction('delete')}>删除此块</button>
     </div>}

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { JSONContent } from '@tiptap/core'
 import { api, type Snapshot } from './data'
 import Dialog from './Dialog'
+import { QuestionFields, type FormDefinition } from './QuestionFields'
 import VersionPreview from './VersionPreview'
 import { message, type Access } from './Participation'
 
@@ -31,7 +32,7 @@ function disclosures(page: Snapshot) {
   return {files: [...files.values()], references: [...references]}
 }
 
-type Preview = ReturnType<typeof disclosures> & { page: Snapshot, fields: string[] }
+type Preview = ReturnType<typeof disclosures> & FormDefinition & { page: Snapshot }
 export default function SharePreview({pageId, mode, close, configure}: {
   pageId: string; mode: Exclude<Access, 'off'>; close: () => void; configure: () => void
 }) {
@@ -43,7 +44,7 @@ export default function SharePreview({pageId, mode, close, configure}: {
     // Owner reads only. No grant, live room or visitor cookie is created.
     void Promise.all([
       api<Snapshot>(path),
-      mode === 'read' ? {fields: []} : api<{fields: string[]}>(path + '/feedback?form=1'),
+      mode === 'read' ? {fields: []} : api<FormDefinition>(path + '/feedback?form=1'),
     ]).then(([page, form]) => {
       if (active) setPreview({page, ...form, ...disclosures(page)})
     }, err => { if (active) setError(message(err)) })
@@ -67,7 +68,7 @@ export default function SharePreview({pageId, mode, close, configure}: {
           <div inert><VersionPreview doc={preview.page.doc}/></div>
         </div>
         {mode !== 'read' && (preview.fields.length ?
-          <section><strong>访客可填写的表单</strong><ol>{preview.fields.map(field => <li key={field}>{field}</li>)}</ol></section>
+          <section><strong>访客可填写的表单</strong><QuestionFields form={preview} disabled/></section>
           : <div className="share-line"><span>还没有开放的表单。</span><button onClick={configure}>先设置问题</button></div>)}
       </>}
       <footer><button onClick={close}>返回分享设置</button></footer>

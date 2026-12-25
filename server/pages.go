@@ -15,6 +15,7 @@ import (
 )
 
 func (a *App) registerPages(mux *http.ServeMux) {
+	a.registerSnippets(mux)
 	mux.HandleFunc("GET /api/capture", a.handle(a.captureTargets))
 	mux.HandleFunc("POST /api/capture", a.handle(a.capture))
 	mux.HandleFunc("GET /api/pages", a.handle(a.listPages))
@@ -26,6 +27,7 @@ func (a *App) registerPages(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/pages/{id}", a.handle(a.getPage))
 	mux.HandleFunc("PATCH /api/pages/{id}", a.handle(a.updatePage))
 	mux.HandleFunc("DELETE /api/pages/{id}", a.handle(a.deletePage))
+	mux.HandleFunc("GET /api/pages/{id}/restore", a.handle(a.planRecovery))
 	mux.HandleFunc("POST /api/pages/{id}/restore", a.handle(a.restorePage))
 	mux.HandleFunc("PUT /api/pages/{id}/content", a.handle(a.savePage))
 	mux.HandleFunc("GET /api/pages/{id}/history", a.handle(a.listHistory))
@@ -381,6 +383,15 @@ func (a *App) restorePage(w http.ResponseWriter, r *http.Request) error {
 		}
 		var parent *string
 		var batch string
+		if token := r.URL.Query().Get("scope"); token != "" {
+			scope, err := recoveryScope(ctx, tx, owner, id)
+			if err != nil {
+				return err
+			}
+			if scope.Token != token {
+				return fail(409, "目录已变化，请重新核对恢复范围")
+			}
+		}
 		var orphan bool
 		err := tx.QueryRow(ctx, `SELECT p.parent_id,p.delete_batch,p.parent_id IS NOT NULL AND NOT EXISTS(
             SELECT FROM pages live WHERE live.id=p.parent_id AND live.owner_id=$2 AND live.deleted_at IS NULL)

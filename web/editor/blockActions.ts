@@ -24,6 +24,10 @@ export function snippet(schema: Schema, preset: typeof snippets[number]) {
 }
 
 export function insertSnippet(state: EditorState, from: number, to: number, preset: typeof snippets[number]) {
+  return insertListFragment(state,from,to,snippet(state.schema,preset))
+}
+
+export function insertListFragment(state: EditorState, from: number, to: number, blocks: Fragment) {
   const $from = state.doc.resolve(from)
   const $to = state.doc.resolve(to)
   // Replace an empty standalone paragraph. Inside text, preserve the parts
@@ -33,7 +37,7 @@ export function insertSnippet(state: EditorState, from: number, to: number, pres
     from = $from.before()
     to = $to.after()
   }
-  const tr = state.tr.replaceRange(from,to,new Slice(snippet(state.schema,preset),0,0))
+  const tr = state.tr.replaceRange(from,to,new Slice(blocks,0,0))
   const tail = tr.mapping.map(to,1)
   tr.setSelection(TextSelection.near(tr.doc.resolve(tail),-1))
   return tr

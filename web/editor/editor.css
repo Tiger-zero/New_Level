@@ -557,3 +557,25 @@
 #page-action-list { margin-top: 12px }
 #page-action-list small { display:block; font-size:12px; color:var(--ws-muted) }
 .editor-notice .editor-open-child { color:var(--ws-active); text-decoration:underline; text-underline-offset:3px }
+.editor-prose .editor-sublist-folded { display:none }
+.editor-prose button.editor-fold-list {
+  display:inline-flex; align-items:center; vertical-align:middle;
+  padding:0 4px; margin-right:4px; min-height:1.55em; font-size:.85em;
+  color:var(--ws-muted); border-radius:4px; user-select:none; text-decoration:none;
+}
+.editor-fold-list::before {
+  content:""; display:block; width:6px; height:6px; border:solid currentColor;
+  border-width:0 1.5px 1.5px 0; transform:translateY(-1px) rotate(45deg); margin:3px;
+}
+.editor-fold-list[aria-expanded=false]::before { transform:rotate(-45deg) }
+.editor-fold-list::after { content:attr(data-summary); font-variant-numeric:tabular-nums }
+.editor-prose .editor-fold-list:is(:hover,:focus,[aria-expanded=false]) { color:var(--ws-active); background:var(--ws-tint) }
+.editor-saved-lists { margin-top:18px; padding-top:14px; border-top:1px solid var(--ws-line); display:grid; gap:10px }
+.editor-saved-lists h3 { margin:0 }
+.editor-saved-lists label, .editor-saved-lists > div { display:flex;align-items:center;gap:6px;flex-wrap:wrap }
+.editor-saved-lists input:not([type=checkbox]) { flex:1;min-width:120px }
+.editor-saved-lists :is(select,small) { min-width:0; width:100% }
+.editor-saved-lists small { color:var(--ws-muted); font-size:13px }
+.editor-list-text { white-space:pre-line; padding:8px 12px; background:var(--ws-surface); border-radius:6px;
+  max-height:min(22vh,180px); overflow:auto; overflow-wrap:anywhere; font-size:14px }
+.editor-prose li [data-id] {scroll-margin-top:116px}

@@ -11,17 +11,45 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+type fieldStats struct {
+	Answered int            `json:"answered"`
+	Total    string         `json:"total,omitempty"`
+	Counts   map[string]int `json:"counts,omitempty"`
+}
+
 type responseGroup struct {
-	Latest string   `json:"latest"`
-	Fields []string `json:"fields"`
-	Count  int      `json:"count"`
+	Questions []question   `json:"questions,omitempty"`
+	Stats     []fieldStats `json:"stats,omitempty"`
+	Latest    string       `json:"latest"`
+	Fields    []string     `json:"fields"`
+	Count     int          `json:"count"`
 }
 
 func (a *App) responseGroups(r *http.Request, latest string) ([]responseGroup, error) {
-	rows, err := a.db.Query(r.Context(), `SELECT max(f.id)::text, f.fields, count(*)
-      FROM form_responses f JOIN pages p ON p.id=f.page_id
+	// Use the pinned snapshot for both the response count and all per-question
+	// metrics. Changing a field's type or options also creates a new group.
+	rows, err := a.db.Query(r.Context(), `WITH entries AS (
+      SELECT f.id, f.fields, f.questions, f.answers FROM form_responses f JOIN pages p ON p.id=f.page_id
       WHERE f.page_id=$1 AND p.owner_id=$2 AND p.deleted_at IS NULL AND f.id <= $3::text::bigint
-      GROUP BY f.fields ORDER BY max(f.id) DESC`, r.PathValue("id"), ownerID(r), latest)
+    ), grouped AS (
+      SELECT fields, questions, max(id) AS latest, count(*) AS count FROM entries
+      GROUP BY fields, questions
+    ), answers AS (
+      SELECT g.latest, q.n, q.def->>'type' AS kind, NULLIF(e.answers[q.n], '') AS answer
+      FROM grouped g JOIN entries e USING (fields, questions)
+      CROSS JOIN LATERAL jsonb_array_elements(g.questions) WITH ORDINALITY AS q(def,n)
+    ), choices AS (
+      SELECT latest, n, CASE WHEN kind='single' THEN answer END AS choice,
+          count(answer) AS answered, sum(CASE WHEN kind='number' THEN answer::numeric END) AS amount
+      FROM answers GROUP BY latest, n, choice
+    ), totals AS (
+      SELECT latest, n, jsonb_build_object('answered',sum(answered),'total',sum(amount)::text,
+          'counts', jsonb_object_agg(choice,answered) FILTER (WHERE choice IS NOT NULL)) AS stats
+      FROM choices GROUP BY latest, n
+    )
+    SELECT g.questions, (SELECT jsonb_agg(stats ORDER BY n) FROM totals WHERE latest=g.latest),
+        g.latest::text, g.fields, g.count
+    FROM grouped g ORDER BY g.latest DESC`, r.PathValue("id"), ownerID(r), latest)
 	if err != nil {
 		return nil, err
 	}
@@ -49,7 +77,7 @@ func (a *App) exportResponses(w http.ResponseWriter, r *http.Request) error {
 	// question array (including order), not today's form or a client header.
 	rows, err := a.db.Query(r.Context(), `SELECT f.created_at,f.fields,f.answers
       FROM form_responses f JOIN pages p ON p.id=f.page_id
-      JOIN form_responses last ON last.page_id=f.page_id AND last.fields=f.fields
+      JOIN form_responses last ON last.page_id=f.page_id AND last.fields=f.fields AND last.questions=f.questions
       WHERE p.id=$1 AND p.owner_id=$2 AND p.deleted_at IS NULL AND last.id=$3
         AND f.id <= last.id ORDER BY f.id`, r.PathValue("id"), ownerID(r), latest)
 	if err != nil {

@@ -76,6 +76,10 @@ func discussionGeneration(ctx context.Context, tx pgx.Tx, id string) (string, er
 
 func (a *App) feedback(guest bool) handler {
 	return func(w http.ResponseWriter, r *http.Request) error {
+		block := r.URL.Query().Get("block")
+		if block != "" && !validUUID(block) {
+			return fail(400, "无效的段落")
+		}
 		before, err := beforeID(r)
 		if err != nil {
 			return err
@@ -90,22 +94,50 @@ func (a *App) feedback(guest bool) handler {
 			var revision string
 			var formOnly bool
 			var fields []string
+			var questions []question
 			var version int
-			err = tx.QueryRow(ctx, `SELECT COALESCE(f.revision::text,''),COALESCE(f.fields,'{}'),p.head_version,COALESCE(p.share_mode='form',false)
-    FROM pages p LEFT JOIN page_forms f ON f.page_id=p.id WHERE p.id=$1`, id).Scan(&revision, &fields, &version, &formOnly)
+			err = tx.QueryRow(ctx, `SELECT COALESCE(f.revision::text,''),COALESCE(f.fields,'{}'),COALESCE(f.questions,'[]'),p.head_version,COALESCE(p.share_mode='form',false)
+    FROM pages p LEFT JOIN page_forms f ON f.page_id=p.id WHERE p.id=$1`, id).Scan(&revision, &fields, &questions, &version, &formOnly)
 			if err != nil {
 				return err
 			}
+			result = M{"fields": fields, "revision": revision}
+			if len(questions) > 0 {
+				result["questions"] = questions
+			}
 			if (guest && formOnly) || r.URL.Query().Get("form") == "1" {
-				result = M{"fields": fields, "revision": revision}
 				return nil
+			}
+			if r.URL.Query().Get("blocks") == "1" {
+				// Aggregate before pagination and only within the caller's audience.
+				rows, err := tx.Query(ctx, `SELECT c.block_id::text, count(*)
+    FROM page_comments c JOIN pages p ON p.id=c.page_id
+    JOIN blocks b ON b.page_id=c.page_id AND b.id=c.block_id
+    WHERE c.page_id=$1 AND NOT c.resolved AND (NOT $2 OR c.grant_hash=p.share_token_hash)
+    GROUP BY c.block_id`, id, guest)
+				if err != nil {
+					return err
+				}
+				defer rows.Close()
+				counts := make(map[string]int)
+				for rows.Next() {
+					var key string
+					var count int
+					if err := rows.Scan(&key, &count); err != nil {
+						return err
+					}
+					counts[key] = count
+				}
+				result = M{"blocks": counts}
+				return rows.Err()
 			}
 			rows, err := tx.Query(ctx, `SELECT c.id::text,c.body,c.quote,COALESCE(c.block_id::text,''),b.id IS NOT NULL,c.guest,c.resolved,
     COALESCE(c.grant_hash=p.share_token_hash,false),c.created_at
     FROM page_comments c JOIN pages p ON p.id=c.page_id
     LEFT JOIN blocks b ON b.page_id=c.page_id AND b.id=c.block_id
     WHERE c.page_id=$1 AND (NOT $2 OR c.grant_hash=p.share_token_hash) AND c.id<$3
-    ORDER BY c.id DESC LIMIT 51`, id, guest, before)
+      AND ($4='' OR c.block_id=NULLIF($4,'')::uuid)
+    ORDER BY c.id DESC LIMIT 51`, id, guest, before, block)
 			if err != nil {
 				return err
 			}
@@ -113,7 +145,7 @@ func (a *App) feedback(guest bool) handler {
 			if err != nil {
 				return err
 			}
-			result = M{"comments": comments[:min(len(comments), 50)], "more": len(comments) > 50, "fields": fields, "revision": revision, "version": version}
+			result["comments"], result["more"], result["version"] = comments[:min(len(comments), 50)], len(comments) > 50, version
 			if !guest {
 				result["generation"], err = discussionGeneration(ctx, tx, id)
 			}
@@ -212,8 +244,9 @@ func (a *App) resolveComment(w http.ResponseWriter, r *http.Request) error {
 
 func (a *App) configureForm(w http.ResponseWriter, r *http.Request) error {
 	var body struct {
-		Fields   []string
-		Revision string
+		Fields    []string
+		Questions []question
+		Revision  string
 	}
 	if err := decode(r, &body); err != nil {
 		return err
@@ -230,8 +263,12 @@ func (a *App) configureForm(w http.ResponseWriter, r *http.Request) error {
 		body.Fields[i] = field
 		seen[field] = true
 	}
+	questions, err := normalizeQuestions(body.Questions, body.Fields)
+	if err != nil {
+		return err
+	}
 	ctx := r.Context()
-	err := a.write(ctx, func(tx pgx.Tx) error {
+	err = a.write(ctx, func(tx pgx.Tx) error {
 		id, err := feedbackPage(ctx, tx, r, false, true)
 		if err != nil {
 			return err
@@ -247,8 +284,8 @@ func (a *App) configureForm(w http.ResponseWriter, r *http.Request) error {
 		if len(body.Fields) == 0 {
 			_, err = tx.Exec(ctx, "DELETE FROM page_forms WHERE page_id=$1", id)
 		} else {
-			_, err = tx.Exec(ctx, `INSERT INTO page_forms(page_id,fields) VALUES($1,$2)
-     ON CONFLICT(page_id) DO UPDATE SET revision=gen_random_uuid(),fields=EXCLUDED.fields`, id, body.Fields)
+			_, err = tx.Exec(ctx, `INSERT INTO page_forms(page_id,fields,questions) VALUES($1,$2,$3)
+     ON CONFLICT(page_id) DO UPDATE SET revision=gen_random_uuid(),fields=EXCLUDED.fields,questions=EXCLUDED.questions`, id, body.Fields, questions)
 		}
 		return err
 	})
@@ -272,8 +309,8 @@ func (a *App) submitForm(w http.ResponseWriter, r *http.Request) error {
 	}
 	for i, s := range body.Answers {
 		body.Answers[i] = strings.TrimSpace(s)
-		if body.Answers[i] == "" || !feedbackText(s, 1000) {
-			return fail(400, "每项请填写 1 至 1000 字")
+		if !feedbackText(s, 1000) {
+			return fail(400, "每项最多填写 1000 字")
 		}
 	}
 	ctx := r.Context()
@@ -282,23 +319,32 @@ func (a *App) submitForm(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `INSERT INTO form_responses(page_id,request_id,fields,answers)
-    SELECT page_id,$2,fields,$3 FROM page_forms WHERE page_id=$1 AND revision=$4 AND cardinality(fields)=$5
-    ON CONFLICT(page_id,request_id) DO NOTHING`, id, body.Key, body.Answers, body.Revision, len(body.Answers))
+		// Preserve acknowledgement of an exact retry even after the form changes.
+		var retry bool
+		err = tx.QueryRow(ctx, "SELECT answers=$3 FROM form_responses WHERE page_id=$1 AND request_id=$2", id, body.Key, body.Answers).Scan(&retry)
+		if err == nil {
+			if retry {
+				return nil
+			}
+			return fail(409, "该次提交内容已变化，请重新填写")
+		}
+		if err != pgx.ErrNoRows {
+			return err
+		}
+		var questions []question
+		err = tx.QueryRow(ctx, `SELECT questions FROM page_forms WHERE page_id=$1 AND revision=$2 AND cardinality(fields)=$3`, id, body.Revision, len(body.Answers)).Scan(&questions)
+		if err == pgx.ErrNoRows {
+			return fail(409, "表单已更新或停止收集，请核对后重新填写")
+		}
 		if err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
-			var replay bool
-			err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM form_responses WHERE page_id=$1 AND request_id=$2 AND answers=$3)", id, body.Key, body.Answers).Scan(&replay)
-			if err != nil {
-				return err
-			}
-			if !replay {
-				return fail(409, "表单已更新或停止收集，请核对后重新填写")
-			}
+		if err := validateAnswers(questions, body.Answers); err != nil {
+			return err
 		}
-		return nil
+		_, err = tx.Exec(ctx, `INSERT INTO form_responses(page_id,request_id,fields,answers,questions)
+    SELECT page_id,$2,fields,$3,questions FROM page_forms WHERE page_id=$1 AND revision=$4`, id, body.Key, body.Answers, body.Revision)
+		return err
 	})
 	if err != nil {
 		return err

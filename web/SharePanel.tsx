@@ -121,7 +121,7 @@ export default function SharePanel({pageId, title, quote, blockId, discussion, o
         </button>
       </footer>}
     </div>}
-    {grant && tab === tabs[1] && <Discussion role={{pageId}} quote={quote} blockId={blockId} onLocate={onLocate} canPost={grant.mode==='write'}/>}
+    {grant && tab === tabs[1] && <Discussion role={{pageId}} quote={quote} blockId={blockId} filterBlock={discussion && !quote ? blockId : undefined} onLocate={onLocate} canPost={grant.mode==='write'}/>}
     {grant && tab === tabs[2] && <FormSetup pageId={pageId} enabled={grant.mode==='write' || grant.mode==='form'}/>}
     {grant && tab === tabs[3] && <Responses pageId={pageId}/>}
   </div>

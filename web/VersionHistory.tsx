@@ -1,3 +1,5 @@
+import { HistoryExtract } from './HistoryExtract'
+import type {Editor} from '@tiptap/core'
 import { useEffect, useState } from 'react'
 import { api, uuid, type Doc } from './data'
 import { Icon } from './icons'
@@ -5,6 +7,7 @@ import VersionPreview from './VersionPreview'
 
 type Entry = { version: number; createdAt: string; pinned: boolean; guest?: boolean }
 type Props = {
+  editor:Editor|null; close:()=>void
   pageId: string
   version: number
   unsaved: boolean
@@ -17,7 +20,7 @@ type Props = {
 const batch = 50
 const errorText = (e: unknown) => e instanceof TypeError ? '无法连接服务器，请检查网络后重试。' : String(e)
 
-export default function VersionHistory({ pageId, version, unsaved, live, busy, onSettings, onRestore }: Props) {
+export default function VersionHistory({ editor,close,pageId, version, unsaved, live, busy, onSettings, onRestore }: Props) {
   const [entries, setEntries] = useState<Entry[]>([])
   const [more, setMore] = useState(false)
   const [pending, setPending] = useState(true)
@@ -106,6 +109,7 @@ export default function VersionHistory({ pageId, version, unsaved, live, busy, o
       {preview && (
         <>
           <VersionPreview key={preview.version} doc={preview.doc} />
+          <HistoryExtract key={preview.version} doc={preview.doc} editor={editor} close={close}/>
           <footer>
             {unsaved && <small>{live ? '请等待实时同步完成。' : '请先处理未同步草稿。'}</small>}
             <button disabled={disabled || unsaved} onClick={() => {

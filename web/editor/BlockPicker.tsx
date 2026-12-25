@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Editor } from '@tiptap/core'
 import type { Node } from '@tiptap/pm/model'
 import Dialog from '../Dialog'
+import { PersonalLists } from './PersonalLists'
 import { commitBlock, conversions, convertBlock, insertSnippet, snippets } from './blockActions'
 
 export type PickBlock = { doc: Node } & (
@@ -54,5 +55,6 @@ export function BlockPicker({ editor, request, close }: {
     </div>
     {error && <p role="alert">{error}</p>}
     <small>↑ ↓ 选择 · 回车确认 · Esc 取消</small>
+    {request.kind==='snippet' && <PersonalLists editor={editor} request={request} close={close}/>}
   </Dialog>
 }

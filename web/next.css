@@ -10,3 +10,17 @@
 @media(max-width:760px){
   .ws-dialog:has(.tf-note){margin:auto 0 0;width:100vw;max-width:none;max-height:92dvh;border-radius:18px 18px 0 0;padding-bottom:env(safe-area-inset-bottom)}
 }
+.tf-trash small,.tf-extract small{display:block;color:var(--ws-muted);font-size:12px}
+.tf-trash strong,.tf-trash p{overflow-wrap:anywhere}
+.tf-trash input{margin-bottom:10px}
+.tf-trash button{white-space:nowrap}
+.tf-extract{margin:12px 0;padding:12px;background:var(--ws-surface);border-radius:9px}
+.tf-extract summary{cursor:pointer;color:var(--ws-active)}
+.tf-extract select{margin:10px 0;max-width:100%}
+.tf-extract pre,.tf-file pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.66;font-size:14px;color:var(--ws-ink)}
+.tf-extract pre{max-height:160px;overflow:auto;margin:4px 0 12px}
+.ws-reference header{flex-wrap:wrap}
+.tf-file canvas{width:100%;display:block}
+.tf-file .tf-tabs{margin:14px 0}
+.tf-file a{color:var(--ws-active);margin-left:auto}
+.ws-more>.ws-menu{max-height:calc(100dvh - 72px);overflow-y:auto}
