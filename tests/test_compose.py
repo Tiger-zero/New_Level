@@ -31,6 +31,13 @@ class ComposeTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'one deployment template'):
             check(self.root)
 
+    def test_documentation_does_not_ship_a_second_template(self):
+        examples = self.root / 'docs' / 'examples' / 'nas'
+        examples.mkdir(parents=True)
+        (examples / SOURCE).write_bytes(self.file.read_bytes())
+        with self.assertRaisesRegex(ValueError, 'one deployment template'):
+            check(self.root)
+
     def test_public_app(self):
         self.reject('tiger2896/new_level:latest', 'example/other:latest', 'app image')
 

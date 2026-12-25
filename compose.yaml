@@ -1,6 +1,9 @@
 # Thinkflow · 全新安装请将此文件复制到 NAS 私有空目录，填好密码和协作密钥后执行 docker compose up -d。
 # app 和 postgres 的 DB_NAME、DB_USER、DB_PASSWORD 必须一致。
-# app 和 collaboration 的 COLLAB_SECRET 必须一致。可用 openssl rand -hex 32 单独生成。
+# 密码中的每个 $ 在此文件里写成 $$。已有站点请保留原数据库凭据、NAS 账号和挂载路径。
+#
+# 协作密钥 COLLAB_SECRET 至少 32 字节，须为单行随机值，首尾不能有空白。
+# 单独执行一次 openssl rand -hex 32，把生成的 64 个十六进制字符填入下方两处。
 # 请勿提交或分享填写后的文件。
 # 访问 http://NAS地址:8923，首次初始化码见 docker compose logs app。
 services:
@@ -14,8 +17,8 @@ services:
       DB_USER: "thinkflow_app"
       DB_PASSWORD: ""  # 必填，与下方 postgres 的 DB_PASSWORD 相同
       COLLAB_URL: "http://collaboration:1234"
-      COLLAB_SECRET: ""  # 必填，至少 32 个随机字符，勿复用数据库密码
-      # NAS 账号可选，仅未设置的项默认取 1000。
+      COLLAB_SECRET: ""  # 必填，至少 32 字节，勿复用数据库密码
+      # NAS 账号可选，仅未设置的项默认取 1000。绝对路径示例见 docs/deploy.md 的「NAS 绝对路径示例」。
       PUID: "${PUID-1000}"
       PGID: "${PGID-1000}"
     volumes:
@@ -34,8 +37,9 @@ services:
     image: tiger2896/new_level:collaboration
     restart: unless-stopped
     pull_policy: always
+    # 请复制 app 中的协作密钥，不要另行生成。
     environment:
-      COLLAB_SECRET: ""  # 必填，与上方 app 的 COLLAB_SECRET 相同
+      COLLAB_SECRET: ""  # 必填，至少 32 字节，与 app 的 COLLAB_SECRET 相同
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 

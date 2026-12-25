@@ -35,7 +35,7 @@ def require(ok, message):
 
 
 def check(root):
-    templates = {file.relative_to(root) for directory in (root, root / 'deploy', root / 'nas', root / 'collaboration')
+    templates = {file.relative_to(root) for directory in (root, root / 'deploy', root / 'nas', root / 'collaboration', root / 'docs')
                  for suffix in ('yaml', 'yml')
                  for file in directory.glob(('' if directory == root else '**/') + f'*compose*.{suffix}')}
     require(templates == {Path(SOURCE)}, 'expected one deployment template')
