@@ -1,3 +1,4 @@
+# PostgreSQL 18.7 仅支持全新安装，请使用独立项目和空目录或空卷。
 services:
   app:
     build: .
@@ -17,7 +18,7 @@ services:
     build: ./deploy/postgres
     restart: unless-stopped
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - pgdata:/var/lib/postgresql
       - db-auth:/run/doc-auth
     networks: [storage]
 networks:

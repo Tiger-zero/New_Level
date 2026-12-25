@@ -21,7 +21,7 @@ import (
 	"github.com/google/uuid"
 )
 
-const backupFormat = 3
+const backupFormat = 4
 
 var (
 	backupIDPattern    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{1,127}$`)
@@ -42,13 +42,14 @@ type backupAsset struct {
 }
 
 type backupManifest struct {
-	Format       int           `json:"format"`
-	ID           string        `json:"id"`
-	CreatedAt    time.Time     `json:"createdAt"`
-	InstanceID   string        `json:"instanceId"`
-	Automatic    bool          `json:"automatic"`
-	DatabaseHash string        `json:"databaseSha256"`
-	Assets       []backupAsset `json:"assets"`
+	Format          int           `json:"format"`
+	PostgresVersion int           `json:"postgresVersionNum"`
+	ID              string        `json:"id"`
+	CreatedAt       time.Time     `json:"createdAt"`
+	InstanceID      string        `json:"instanceId"`
+	Automatic       bool          `json:"automatic"`
+	DatabaseHash    string        `json:"databaseSha256"`
+	Assets          []backupAsset `json:"assets"`
 }
 
 type backupReceipt struct {
@@ -232,7 +233,8 @@ func (s backupStore) inspect(id string) (*backupPackage, error) {
 		return nil, errInvalidPackage
 	}
 	var m backupManifest
-	if err = json.Unmarshal(data, &m); err != nil || m.Format != backupFormat || m.ID != id || m.CreatedAt.IsZero() ||
+	if err = json.Unmarshal(data, &m); err != nil || m.Format != backupFormat || m.PostgresVersion != postgresVersion ||
+		m.ID != id || m.CreatedAt.IsZero() ||
 		!validUUID(m.InstanceID) || m.Assets == nil || !backupHashPattern.MatchString(m.DatabaseHash) {
 		return nil, errInvalidPackage
 	}

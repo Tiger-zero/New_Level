@@ -55,6 +55,10 @@ async function login(site) {
 try {
   for (const site of [source, target]) await writeTestCompose(join(dir, site), { bind: true })
   up(source)
+  const storage = compose(source, 'exec', '-T', 'postgres', 'psql', '-XwAt', '-U', 'postgres', '-d', 'postgres', '-c',
+    "SELECT current_setting('server_version_num'), current_setting('data_directory')")
+  assert.equal(storage, '180007|/var/lib/postgresql/18/docker')
+  assert.equal((await stat(join(dir, source, 'data/pgdata/18/docker'))).isDirectory(), true)
   assert.equal(exec('id', '-u'), '1000')
   exec('sh', '-ec', 'test -r /run/doc-auth/db-password && test ! -r /run/doc-auth/admin-password')
   browser = await chromium.launch({
@@ -138,6 +142,8 @@ try {
   await button('备份与恢复').click()
   const { id: manual } = await click('立即备份', 'POST', '/api/backups')
   assert.match(manual, /^[0-9TZa-f-]+$/)
+  const manifest = JSON.parse(exec('cat', '/backups/' + manual + '/manifest.json'))
+  assert.equal(manifest.postgresVersionNum, 180007)
   const first = await status()
   assert.equal(first.items.length, 1)
   const [item] = first.items
@@ -292,6 +298,6 @@ try {
   for (const site of [target, source]) downCompose(join(dir, site), prefix + '-' + site)
   // PostgreSQL owns PGDATA (0700). Restore host ownership only inside this new temporary directory.
   execFileSync('docker', ['run', '--rm', '--pull', 'never', '--network', 'none', '--entrypoint', 'chown',
-    '--mount', 'type=bind,source=' + dir + ',target=/drill', process.env.THINKFLOW_POSTGRES_IMAGE || 'localhost/thinkflow:postgres-17.6', '-Rh', '--reference=/drill', '/drill'])
+    '--mount', 'type=bind,source=' + dir + ',target=/drill', process.env.THINKFLOW_POSTGRES_IMAGE || 'localhost/thinkflow:postgres-18.7', '-Rh', '--reference=/drill', '/drill'])
   await rm(dir, { recursive: true, force: true })
 }

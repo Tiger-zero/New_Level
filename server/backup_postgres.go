@@ -140,7 +140,7 @@ func (a *App) createBackup(ctx context.Context, conn *pgx.Conn, id, instance str
 		return "", err
 	}
 	hash, err := writeManifest(dir, backupManifest{
-		Format: backupFormat, ID: id, InstanceID: instance, Automatic: auto,
+		Format: backupFormat, PostgresVersion: postgresVersion, ID: id, InstanceID: instance, Automatic: auto,
 		CreatedAt: time.Now().UTC(), DatabaseHash: databaseHash, Assets: assets,
 	})
 	if err != nil {

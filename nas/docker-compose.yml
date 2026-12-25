@@ -1,5 +1,5 @@
-# Thinkflow Go 版仅供新项目和空目录使用，请勿挂载旧版数据。
-# Docker 命名卷版。Go 版后续更新请保留项目名和卷，首次初始化码见 app 日志。
+# PostgreSQL 18.7 仅支持全新安装，请使用独立项目和空目录或空卷。
+# Docker 命名卷版。首次初始化码见 app 日志。
 # 执行 docker compose up -d 后访问 http://NAS地址:8923。
 services:
   app:
@@ -13,8 +13,8 @@ services:
     networks: [web, storage]
 
   postgres:
-    image: tiger2896/new_level:postgres-17.6
-    volumes: ["pgdata:/var/lib/postgresql/data", "db-auth:/run/doc-auth"]
+    image: tiger2896/new_level:postgres-18.7
+    volumes: ["pgdata:/var/lib/postgresql", "db-auth:/run/doc-auth"]
     restart: unless-stopped
     networks: [storage]
 

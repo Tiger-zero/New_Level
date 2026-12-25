@@ -11,6 +11,17 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+func TestPostgresVersion(t *testing.T) {
+	if err := requirePostgresVersion(180007); err != nil {
+		t.Fatal(err)
+	}
+	for _, version := range []int{0, 170006, 180006, 180008, 190000} {
+		if err := requirePostgresVersion(version); err == nil || !strings.Contains(err.Error(), "18.7") {
+			t.Errorf("version %d should be rejected with the required version: %v", version, err)
+		}
+	}
+}
+
 func testEmptyApp(t *testing.T) *App {
 	t.Helper()
 	base := os.Getenv("TEST_DATABASE_URL")

@@ -38,9 +38,27 @@ func TestBackupIntegrityAndExpiry(t *testing.T) {
 	check(os.WriteFile(loc, data, 0600))
 	dump := filepath.Join(dir, "database.dump")
 	check(os.WriteFile(dump, data, 0600))
-	m := backupManifest{Format: backupFormat, ID: id, CreatedAt: time.Now().UTC(), InstanceID: instance, Automatic: true, DatabaseHash: sha, Assets: []backupAsset{blob}}
+	m := backupManifest{Format: backupFormat, PostgresVersion: postgresVersion, ID: id, CreatedAt: time.Now().UTC(), InstanceID: instance, Automatic: true, DatabaseHash: sha, Assets: []backupAsset{blob}}
 	hash, err := writeManifest(dir, m)
 	check(err)
+	// Even a self-consistent checksum cannot make an incompatible dump safe.
+	manifestFile, sumFile := filepath.Join(dir, "manifest.json"), filepath.Join(dir, "manifest.sha256")
+	manifest, err := os.ReadFile(manifestFile)
+	check(err)
+	for _, invalid := range []string{
+		strings.Replace(string(manifest), `"format":4`, `"format":3`, 1),
+		strings.Replace(string(manifest), `"postgresVersionNum":180007,`, "", 1),
+		strings.Replace(string(manifest), `"postgresVersionNum":180007`, `"postgresVersionNum":170006`, 1),
+		strings.Replace(string(manifest), `"postgresVersionNum":180007`, `"postgresVersionNum":"invalid"`, 1),
+	} {
+		check(os.WriteFile(manifestFile, []byte(invalid), 0600))
+		check(os.WriteFile(sumFile, []byte(fmt.Sprintf("%x\n", sha256.Sum256([]byte(invalid)))), 0600))
+		if _, err = s.verify(ctx, id, ""); !errors.Is(err, errInvalidPackage) {
+			t.Fatal("accepted invalid backup format or database version", err)
+		}
+	}
+	check(os.WriteFile(manifestFile, manifest, 0600))
+	check(os.WriteFile(sumFile, []byte(hash+"\n"), 0600))
 	if _, err = s.inspect("../escape"); !errors.Is(err, errInvalidBackupID) {
 		t.Fatal("accepted invalid ID", err)
 	}

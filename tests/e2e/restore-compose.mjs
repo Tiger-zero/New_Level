@@ -20,7 +20,7 @@ function compose(project, args, input) {
 }
 function checkPostgres(project) {
   const version = compose(project, ['exec','-T','postgres','psql','-U','longdoc','-d','longdoc','-Atc','SHOW server_version_num'])
-  assert.equal(version, '170006', '恢复演练需使用 PostgreSQL 17.6')
+  assert.equal(version, '180007', '恢复演练需使用 PostgreSQL 18.7')
 }
 async function login(project) {
   const origin = 'http://' + compose(project, ['port','app','8080'])

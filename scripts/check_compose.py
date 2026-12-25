@@ -10,12 +10,12 @@ NAS = 'nas/docker-compose.yml'
 LOCAL = 'nas/local/docker-compose.yml'
 CACHE = 'deploy/compose.cache.yaml'
 IMAGES = {
-    NAS: {'app': 'tiger2896/new_level:latest', 'postgres': 'tiger2896/new_level:postgres-17.6'},
-    OFFLINE: {'app': 'localhost/thinkflow:local', 'postgres': 'localhost/thinkflow:postgres-17.6'},
+    NAS: {'app': 'tiger2896/new_level:latest', 'postgres': 'tiger2896/new_level:postgres-18.7'},
+    OFFLINE: {'app': 'localhost/thinkflow:local', 'postgres': 'localhost/thinkflow:postgres-18.7'},
 }
 MOUNTS = {
     'app': {('db-auth', '/run/doc-auth', True), ('assets', '/data/assets', False), ('backups', '/backups', False)},
-    'postgres': {('db-auth', '/run/doc-auth', False), ('pgdata', '/var/lib/postgresql/data', False)},
+    'postgres': {('db-auth', '/run/doc-auth', False), ('pgdata', '/var/lib/postgresql', False)},
 }
 
 

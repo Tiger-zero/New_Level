@@ -36,6 +36,16 @@ type DBTX interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
+// PostgreSQL's server_version_num for the pinned server and backup tools.
+const postgresVersion = 180007
+
+func requirePostgresVersion(version int) error {
+	if version != postgresVersion {
+		return fmt.Errorf("Thinkflow 仅支持 PostgreSQL %d.%d，当前数据库版本号为 %d。请使用配套镜像和全新数据目录。", postgresVersion/10000, postgresVersion%10000, version)
+	}
+	return nil
+}
+
 func newApp(ctx context.Context, dsn string) (*App, error) {
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
@@ -44,6 +54,15 @@ func newApp(ctx context.Context, dsn string) (*App, error) {
 	cfg.MaxConns = 10
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
+		return nil, err
+	}
+	// Check before any migrations, scheduled jobs or CLI backup/restore writes.
+	var version int
+	if err = pool.QueryRow(ctx, "SELECT current_setting('server_version_num')::int").Scan(&version); err == nil {
+		err = requirePostgresVersion(version)
+	}
+	if err != nil {
+		pool.Close()
 		return nil, err
 	}
 	return &App{db: pool, databaseURL: dsn, writes: make(chan struct{}, cfg.MaxConns-2), passwords: make(chan struct{}, 2), maxUpload: 50 << 20}, nil

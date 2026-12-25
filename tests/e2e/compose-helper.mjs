@@ -25,9 +25,9 @@ export async function writeTestCompose(dir, { build = false, bind = false } = {}
     replace(/^    build: \.\/deploy\/postgres$/m, '    build: ' + JSON.stringify(join(root, 'deploy/postgres')))
   } else {
     const app = env.THINKFLOW_IMAGE || 'localhost/thinkflow:local'
-    const postgres = env.THINKFLOW_POSTGRES_IMAGE || 'localhost/thinkflow:postgres-17.6'
+    const postgres = env.THINKFLOW_POSTGRES_IMAGE || 'localhost/thinkflow:postgres-18.7'
     replace(bind ? /tiger2896\/new_level:latest/g : /localhost\/thinkflow:local/, app)
-    replace(bind ? /tiger2896\/new_level:postgres-17\.6/ : /localhost\/thinkflow:postgres-17\.6/, postgres)
+    replace(bind ? /tiger2896\/new_level:postgres-18\.7/ : /localhost\/thinkflow:postgres-18\.7/, postgres)
   }
   await mkdir(dir, { recursive: true })
   await writeFile(join(dir, 'docker-compose.yml'), yaml, { flag: 'wx' })

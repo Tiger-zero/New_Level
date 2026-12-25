@@ -1,4 +1,4 @@
-# Thinkflow Go 版仅供新项目和空目录使用，请勿挂载旧版数据。
+# PostgreSQL 18.7 仅支持全新安装，请使用独立项目和空目录或空卷。
 # 新安装：放在 NAS 私有空目录，执行 docker compose up -d。数据和自动生成的密钥保存在 ./data/。
 # 访问 http://NAS地址:8923，首次初始化码见 app 日志。使用命名卷请选用命名卷版。
 services:
@@ -16,9 +16,9 @@ services:
     networks: [web, storage]
 
   postgres:
-    image: tiger2896/new_level:postgres-17.6
+    image: tiger2896/new_level:postgres-18.7
     volumes:
-      - ./data/pgdata:/var/lib/postgresql/data
+      - ./data/pgdata:/var/lib/postgresql
       - ./data/db-auth:/run/doc-auth
     depends_on: {prepare: {condition: service_completed_successfully}}
     restart: unless-stopped

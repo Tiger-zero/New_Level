@@ -2,7 +2,9 @@
 
 需要 Docker Engine、Docker Compose v2 和可用的 TCP 端口 **8923**。本文以 Linux x86-64 为例。新安装不需要环境文件。
 
-**Thinkflow Go 版只支持全新安装。** 使用新项目、空卷和独立目录，切勿挂载原有数据库、密钥、附件或备份。下文的更新和恢复步骤仅适用于 Go 版创建的站点。
+**本版固定使用 PostgreSQL 18.7，只支持全新安装。** 使用未用过的 Compose 项目名、空卷和独立空目录，切勿挂载旧版数据库、密钥、附件或备份。下文的更新和恢复步骤仅适用于本版创建的站点。
+
+旧站请保留原配置和数据。如需继续运行，在拉取镜像前将原配置中 `app` 及可能存在的 `prepare` 服务固定到原应用版本，避免跟随 `latest`。不要直接替换旧站的 Compose 文件或数据库标签。
 
 ## 1. 初始化
 
@@ -10,7 +12,7 @@
 
 新安装推荐[本地目录版](../nas/local/docker-compose.yml)。把这一个文件保存为 `/volume1/docker/thinkflow/docker-compose.yml`，也可以选择其他私有空目录。在该目录启动项目，或将 NAS 容器管理器的项目路径设为该目录。无需手工创建子目录或填写连接密钥。
 
-也可选择 [Docker 命名卷版](../nas/docker-compose.yml)。两种配置都从 Docker Hub 拉取 `tiger2896/new_level:latest` 和 `tiger2896/new_level:postgres-17.6`。每次启动都会检查最新应用镜像。
+也可选择 [Docker 命名卷版](../nas/docker-compose.yml)。两种配置都从 Docker Hub 拉取 `tiger2896/new_level:latest` 和 `tiger2896/new_level:postgres-18.7`。每次启动都会检查最新应用镜像。
 
 ```sh
 docker compose up -d
@@ -24,8 +26,8 @@ docker compose up -d
 
 ```sh
 docker build -t localhost/thinkflow:local .
-docker build -t localhost/thinkflow:postgres-17.6 ./deploy/postgres
-docker image save localhost/thinkflow:local localhost/thinkflow:postgres-17.6 | gzip > thinkflow-linux-amd64.tar.gz
+docker build -t localhost/thinkflow:postgres-18.7 ./deploy/postgres
+docker image save localhost/thinkflow:local localhost/thinkflow:postgres-18.7 | gzip > thinkflow-linux-amd64.tar.gz
 ```
 
 将镜像包及对应的单文件配置复制到 NAS 的独立目录。若有配套的 `SHA256SUMS`，先执行 `sha256sum -c SHA256SUMS`。再执行 `docker load -i thinkflow-linux-amd64.tar.gz` 并按上节启动。默认配置使用本地已有镜像，镜像包和配置的标签须一致。
@@ -38,10 +40,18 @@ docker image save localhost/thinkflow:local localhost/thinkflow:postgres-17.6 | 
 
 | 目录版自动创建的路径 | 命名卷版对应卷 | 内容 |
 | --- | --- | --- |
-| `./data/pgdata` | `pgdata` | PostgreSQL 17.6 数据库 |
+| `./data/pgdata` | `pgdata` | PostgreSQL 18.7 数据库 |
 | `./data/assets` | `assets` | 文档附件 |
 | `./data/backups` | `backups` | 整站备份 |
 | `./data/db-auth` | `db-auth` | 自动生成的数据库凭据和初始化标识 |
+
+[PostgreSQL 18 官方镜像](https://github.com/docker-library/docs/blob/master/postgres/README.md#pgdata)将卷挂载到 `/var/lib/postgresql`，实际数据目录为 `/var/lib/postgresql/18/docker`。使用目录版时，对应的 NAS 路径是 `./data/pgdata/18/docker`。请保留整个 `pgdata` 挂载和默认 `PGDATA`，无需创建版本子目录。
+
+如需核对运行版本和实际存储路径，可在项目目录执行以下命令。输出应为 `180007|/var/lib/postgresql/18/docker`。
+
+```sh
+docker compose exec -T postgres psql -XAt -U postgres -d postgres -c "SELECT current_setting('server_version_num'), current_setting('data_directory')"
+```
 
 若要把备份放到另一块硬盘，只需在**第一次启动前**把 `&backups ./data/backups:/backups` 中的 `./data/backups` 改成专用空目录的绝对路径，例如 `/volume2/thinkflow-backups`。保留 `&backups` 和右侧的容器路径，准备程序会复用同一映射。若 NAS 管理器不支持相对路径，将文件里的所有 `./data/` 统一替换成同一个专用绝对路径，例如 `/volume1/docker/thinkflow/data/`。
 
@@ -75,7 +85,7 @@ PostgreSQL 镜像在首次安装时生成两份随机密钥，并在 `db-auth` �
 
 新建页面并输入两段正文，等待界面提示已保存。执行 `docker compose up -d --force-recreate --no-deps app`，重新登录并打开原页，核对正文和标题。
 
-默认只运行Thinkflow 和 PostgreSQL，大纲直接从正文生成。需要缓存时，将 [compose.cache.yaml](../deploy/compose.cache.yaml) 复制到主配置所在目录，按下表命名，随后照常运行 `docker compose up -d`。Compose 会自动合并该文件。离线部署请提前导入 `redis:7-alpine`。
+默认只运行 Thinkflow 和 PostgreSQL，大纲直接从正文生成。需要缓存时，将 [compose.cache.yaml](../deploy/compose.cache.yaml) 复制到主配置所在目录，按下表命名，随后照常运行 `docker compose up -d`。Compose 会自动合并该文件。离线部署请提前导入 `redis:7-alpine`。
 
 | 当前主文件 | 可选缓存文件名 |
 | --- | --- |
@@ -136,7 +146,7 @@ mkdir -p ./backup-export
 docker compose cp app:/backups/实际备份目录名 ./backup-export/
 ```
 
-Go 版备份格式为 3，包含 database.dump、manifest.json、manifest.sha256 和按内容哈希存放的附件文件。请复制整个备份目录，使用创建备份时的版本恢复。浏览器尚未提交的草稿需在原浏览器保留或导出。
+整站备份使用格式 4，在清单中记录 PostgreSQL 版本号 `180007`，仅接受本版新站生成的备份。备份包含 database.dump、manifest.json、manifest.sha256 和按内容哈希存放的附件文件。请复制整个备份目录，使用创建备份时的版本恢复。浏览器尚未提交的草稿需在原浏览器保留或导出。
 
 ## 4. 恢复到另一台服务器或新的独立项目
 
@@ -146,7 +156,7 @@ Go 版备份格式为 3，包含 database.dump、manifest.json、manifest.sha256
 
 切回原站点地址后，如果浏览器提示核对草稿，请点“查看两个版本”。左侧保留本机草稿，右侧是恢复站的正文。可编辑右侧后选择“采用合并稿并保存”，或将草稿另存为新页。即使两个站点的页号和版本号相同，也不会自动提交旧草稿。
 
-在目标主机的独立空目录准备与来源匹配的应用镜像、PostgreSQL 主版本和默认单文件配置，放入含完整备份的 `backup-export` 目录。**检查目标项目名从未使用。目录版须使用全新空目录和默认相对路径，命名卷版须使用全新卷。仅更改项目名不会隔离本地绑定目录，切勿沿用指向原站的绝对路径。** 若原项目仍在同一主机运行，先将目标文件的映射从 `8923:8080` 改为 `127.0.0.1:18923:8080`，避免端口冲突。
+在目标主机的独立空目录准备与来源匹配的应用镜像、PostgreSQL 18.7 镜像和默认单文件配置，放入含完整备份的 `backup-export` 目录。**检查目标项目名从未使用。目录版须使用全新空目录和默认相对路径，命名卷版须使用全新卷。仅更改项目名不会隔离本地绑定目录，切勿沿用指向原站的绝对路径。** 若原项目仍在同一主机运行，先将目标文件的映射从 `8923:8080` 改为 `127.0.0.1:18923:8080`，避免端口冲突。
 
 先启动数据库，目录版会自动先准备附件和备份目录。不要提前启动应用，否则自动迁移会导致目标库非空。以下示例使用独立项目 `thinkflow-restore`。请把“实际备份目录名”换成第 3 节导出的完整目录名。
 
@@ -169,9 +179,9 @@ docker compose -p thinkflow-restore up -d --wait
 
 ## 5. 升级与排查
 
-### Thinkflow Go 版的日常更新
+### PostgreSQL 18.7 新站的日常更新
 
-先等待浏览器草稿同步，按第 3 节完成整站备份并导出。保留原项目名和四个本地目录或命名卷的映射。在原目录运行以下命令。在线配置的应用服务使用 `latest` 和 `pull_policy: always`，每次启动都检查应用更新，运行中的容器不会自行切换版本。离线安装需先导入配套镜像。
+先确认目标应用版本支持当前站点，等待浏览器草稿同步，按第 3 节完成整站备份并导出。保留原项目名和四个本地目录或命名卷的映射。在原目录运行以下命令。在线配置的应用服务使用 `latest` 和 `pull_policy: always`，每次启动都检查应用更新，运行中的容器不会自行切换版本。离线安装需先导入配套镜像。
 
 ```sh
 docker compose up -d --wait
@@ -179,9 +189,9 @@ docker compose ps
 curl -fsS http://127.0.0.1:8923/api/health
 ```
 
-数据库使用独立的 `postgres-17.6` 标签。若要在保持 17.6 版本的前提下更新数据库镜像中的启动脚本，先运行 `docker compose pull postgres`。临时无法访问 Docker Hub 时，可用 `docker compose up -d --pull never` 启动已有本地镜像。需要固定应用和数据库镜像时，使用对应发布工作流生成的 `thinkflow-compose` 文件包。
+数据库使用独立的 `postgres-18.7` 标签。若要在保持 18.7 版本的前提下更新数据库镜像中的启动脚本，先运行 `docker compose pull postgres`。临时无法访问 Docker Hub 时，可用 `docker compose up -d --pull never` 启动已有本地镜像。需要固定应用和数据库镜像时，使用对应发布工作流生成的 `thinkflow-compose` 文件包。
 
-若日志提示主版本不兼容，停止该项目并确认挂载路径。若提示缺少数据库凭据，请核对原 `db-auth` 目录或卷。不要修改 `PG_VERSION` 或手动重置凭据。已有工作区意外出现创建管理员页面时，请先检查是否连接了空库。
+若日志提示版本不匹配，停止该项目并确认镜像标签和挂载路径。若提示缺少数据库凭据，请核对原 `db-auth` 目录或卷。不要修改 `PG_VERSION` 或手动重置凭据。已有工作区意外出现创建管理员页面时，请先检查是否连接了空库。
 
 源码部署在检出新版本后执行 `docker compose up -d --build --wait`。应用启动时按顺序应用尚未登记的数据库迁移。用原账号登录，复查已有页面、历史版本和图片。若需回退，用旧镜像与升级前的备份恢复到新项目，核对后切换反代。
 

@@ -29,7 +29,15 @@ class ComposeTest(unittest.TestCase):
         self.reject(NAS, 'tiger2896/new_level:latest', 'example/other:latest', 'app image')
 
     def test_postgres_version(self):
-        self.reject(NAS, 'postgres-17.6', 'postgres-17.7', 'postgres image')
+        self.reject(NAS, 'postgres-18.7', 'postgres-18.8', 'postgres image')
+
+    def test_database_volume_root(self):
+        self.reject(NAS, 'pgdata:/var/lib/postgresql', 'pgdata:/var/lib/postgresql/data',
+                    'postgres mounts')
+
+    def test_local_database_volume_root(self):
+        self.reject(LOCAL, './data/pgdata:/var/lib/postgresql', './data/pgdata:/var/lib/postgresql/18/docker',
+                    'postgres mounts')
 
     def test_pull_policy(self):
         self.reject(NAS, 'pull_policy: always', 'pull_policy: missing', 'app pull_policy')

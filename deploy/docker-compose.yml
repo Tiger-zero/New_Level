@@ -1,6 +1,6 @@
-# Thinkflow Go 版仅供新项目和空目录使用，请勿挂载旧版数据。
+# PostgreSQL 18.7 仅支持全新安装，请使用独立项目和空目录或空卷。
 # Thinkflow · 执行 docker compose up -d，首次初始化码见 app 日志。
-# 访问 http://NAS地址:8923。首次安装 PostgreSQL 17.6 请使用新项目和空卷。
+# 访问 http://NAS地址:8923。
 services:
   app:
     image: localhost/thinkflow:local
@@ -17,10 +17,10 @@ services:
       - backups:/backups
     networks: [web, storage]
   postgres:
-    image: localhost/thinkflow:postgres-17.6
+    image: localhost/thinkflow:postgres-18.7
     restart: unless-stopped
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - pgdata:/var/lib/postgresql
       - db-auth:/run/doc-auth
     networks: [storage]
 networks:

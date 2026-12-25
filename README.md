@@ -2,7 +2,7 @@
 
 一份手册可以写在一个页面内。左侧页面树管理文档，连续画布支持跨段选区，右侧大纲随正文标题更新。章节移动保留标题、段落、图表及其定位链接，整章可一次撤销。
 
-**本次 Go 重构只支持全新安装。** 请使用新项目和空目录，即使原数据库也是 PostgreSQL 17.6，也不能直接沿用旧卷或恢复旧版整站备份。
+**本版固定使用 PostgreSQL 18.7，只支持全新安装。** 请使用独立的 Compose 项目和空目录或空卷。不要沿用旧版数据或整站备份。旧站应保留原配置并固定原应用版本，避免重新拉取 `latest`。
 
 ## 在 NAS 上开始使用
 
@@ -18,21 +18,21 @@ docker compose up -d
 
 在 NAS 管理器的 **app** 日志中查看“Thinkflow 首次初始化码”，或执行 `docker compose logs app`。打开 `http://NAS的局域网IP:8923`，输入初始化码、账号和至少 12 个字符的密码即可创建管理员。请在可信网络中使用，跨公网访问应先[配置 HTTPS](docs/deploy.md#网络与存储)。
 
-目录版将数据库、附件、备份和密钥放在文件旁的 `data/` 下。请限制目录访问权限，不要将它设为公共共享。启动时 `prepare` 准备目录后正常退出，只有Thinkflow 和 PostgreSQL 17.6 常驻。需要将备份单独存放时见[目录与权限](docs/deploy.md#nas-目录与权限)。
+目录版将数据库、附件、备份和密钥放在文件旁的 `data/` 下。请限制目录访问权限，不要将它设为公共共享。启动时 `prepare` 准备目录后正常退出，只有 Thinkflow 和 PostgreSQL 18.7 常驻。需要将备份单独存放时见[目录与权限](docs/deploy.md#nas-目录与权限)。
 
-也可选择 [Docker 命名卷版](nas/docker-compose.yml)。两种配置都使用 Docker Hub 的 [latest](https://hub.docker.com/r/tiger2896/new_level) 与 [postgres-17.6](https://hub.docker.com/r/tiger2896/new_level/tags?name=postgres-17.6) 镜像。Go 版后续更新请保持项目名和存储映射不变。
+也可选择 [Docker 命名卷版](nas/docker-compose.yml)。两种配置都使用 Docker Hub 的 [latest](https://hub.docker.com/r/tiger2896/new_level) 与 [postgres-18.7](https://hub.docker.com/r/tiger2896/new_level/tags?name=postgres-18.7) 镜像。容器内的数据库挂载点为 `/var/lib/postgresql`，请保留配置中的路径。
 
 其他版本可在对应的 GitHub Actions 发布记录中下载 `thinkflow-compose`。无网络的主机请改用[离线配置](deploy/docker-compose.yml)，并按[离线部署说明](docs/deploy.md#离线制作与导入)导入配套镜像。
 
 ### 从源码构建
 
-在仓库根目录直接执行以下命令。首次启动时 Compose 会自动构建应用和数据库镜像，之后按上方步骤访问和建号。
+在未部署过旧站的仓库目录执行以下命令。首次启动时 Compose 会自动构建应用和数据库镜像，之后按上方步骤访问和建号。
 
 ```sh
 docker compose up -d
 ```
 
-修改源码后执行 `docker compose up -d --build`。生产镜像使用 Debian Slim，内置 Go 可执行文件、前端静态资源和 PostgreSQL 17.6 客户端。服务使用非 root 账号运行，Node.js 仅用于前端构建和测试。需要在终端首次建号时可执行 `docker compose exec app thinkflow init admin`。
+修改源码后执行 `docker compose up -d --build`。生产镜像使用 Debian Slim，内置 Go 可执行文件、前端静态资源和 PostgreSQL 18.7 客户端。服务使用非 root 账号运行，Node.js 仅用于前端构建和测试。需要在终端首次建号时可执行 `docker compose exec app thinkflow init admin`。
 
 ### 历史版本与备份
 
@@ -52,7 +52,7 @@ docker compose up -d
 
 应用的首个版本标签为 `0.00`，后续依次为 `0.0.1`、`0.0.2` 等。Git 标签 `v0.00`、`v0.0.1` 等指向对应源码。新提交发布成功时，固定版本、`sha-<完整提交 SHA>` 和 `latest` 指向同一个 amd64/arm64 镜像清单。中断后可在该次运行中选择 **Re-run failed jobs**，工作流会核对已有镜像摘要并补齐标签。较旧提交重跑时保留新版 `latest`。版本与重试规则可用 `python3 tests/test_publish_image.py` 验证。
 
-数据库发布使用 `postgres-17.6` 和 `postgres-17.6-sha-<完整提交 SHA>` 两个标签。NAS 在线配置仅让应用跟随 `latest`。完成[备份](docs/deploy.md#5-升级与排查)后，在原项目目录执行 `docker compose up -d` 即可检查并拉取最新应用镜像。需要固定到某次提交时，可使用对应发布工作流生成的 `thinkflow-compose` 下载包。
+数据库发布使用 `postgres-18.7` 和 `postgres-18.7-sha-<完整提交 SHA>` 两个标签。NAS 在线配置仅让应用跟随 `latest`。在确认新版支持当前 18.7 站点、完成[备份](docs/deploy.md#3-创建第一次整站备份)后，在原项目目录执行 `docker compose up -d` 即可检查并拉取最新应用镜像。需要固定到某次提交时，可使用对应发布工作流生成的 `thinkflow-compose` 下载包。
 
 ## 编辑与数据
 
@@ -63,7 +63,7 @@ docker compose up -d
 - 连续选择多批文件时会依次上传。失败项可单独重试，后续文件继续处理。恢复回收站页面时优先使用原位置，遇到冲突时同级页面依次顺延。
 - 整站备份包含已提交的正文和附件，排除登录会话。应用重启后会核对未完成的备份，找不到完整备份时请在“备份与恢复”中检查失败原因并手动补做。详见[部署与恢复说明](docs/deploy.md)。
 - 编辑器使用 React、Tiptap 3 和 ProseMirror。列表和表格中的普通输入按段落记录草稿，结构变化按最终文档核对。大纲定位采用二分查找，保存提示独立订阅状态。
-- 开发需要 Go 1.26、Node.js 24 和 PostgreSQL 17.6。执行 `npm ci` 后，`npm run build` 编译前端，`npm run build:app` 生成嵌入静态资源的 `thinkflow`。备份与恢复需要同版的 `pg_dump`、`pg_restore`。
+- 开发需要 Go 1.26、Node.js 24 和 PostgreSQL 18.7。执行 `npm ci` 后，`npm run build` 编译前端，`npm run build:app` 生成嵌入静态资源的 `thinkflow`。备份与恢复需要同版的 `pg_dump`、`pg_restore`。
 - Linux 本地开发时设置独立数据库的 `DATABASE_URL` 和可读写的 `ASSET_DIR`、`BACKUP_DIR`。用 `npm start` 在 8923 端口运行 Go API，另开终端运行 `npm run dev`。离线刷新使用构建后的同源生产入口。
 - 三元索引支持较长的中文子串，短查询保留子串匹配。重建块定位和搜索索引可运行 `docker compose exec app thinkflow reindex`。
 
@@ -79,9 +79,9 @@ docker compose up -d
 
 | 里程碑 | 实际执行的检查 | 复现入口 |
 | --- | --- | --- |
-| 编辑与保存 | 上传期间切换窄屏、分批上传重试、历史恢复后读取失败、冲突另存期间继续输入、旧回执重试 | `node tests/e2e/save-safety.mjs` 和 `node tests/e2e/upload-queue.mjs`。在 x86-64 镜像发布前自动运行。用本地镜像复测可执行 `CHROMIUM_PATH=/usr/bin/chromium .github/scripts/smoke.sh localhost/thinkflow:local localhost/thinkflow:postgres-17.6`，脚本会创建并清理独立测试项目。 |
+| 编辑与保存 | 上传期间切换窄屏、分批上传重试、历史恢复后读取失败、冲突另存期间继续输入、旧回执重试 | `node tests/e2e/save-safety.mjs` 和 `node tests/e2e/upload-queue.mjs`。在 x86-64 镜像发布前自动运行。用本地镜像复测可执行 `CHROMIUM_PATH=/usr/bin/chromium .github/scripts/smoke.sh localhost/thinkflow:local localhost/thinkflow:postgres-18.7`，脚本会创建并清理独立测试项目。 |
 | 整站恢复与草稿 | 同一地址切换到恢复站、旧登录失效、同号版本冲突、旧草稿人工合并 | `node tests/e2e/restored-draft.mjs`，使用独立的源站与恢复站 |
-| 数据库初始化 | 中途退出、新站重启、凭据缺失、数据库与业务账号校验 | `node tests/e2e/postgres-init.mjs localhost/thinkflow:postgres-17.6`，仅使用临时卷 |
+| 数据库初始化 | 中途退出、新站重启、凭据缺失、数据库与业务账号校验 | `node tests/e2e/postgres-init.mjs localhost/thinkflow:postgres-18.7`，仅使用临时卷 |
 | NAS 部署 | 空目录单文件启动、网页建号、手动与定时清理、重建容器、恢复重要版本和离线重试保护 | 预先加载两个本地镜像后执行 `E2E_WAIT_RETENTION=1 node tests/e2e/nas-compose.mjs`，脚本自行管理独立项目和账号 |
 | 备份期间并发访问 | 真实备份、16 个排队的写请求、正文读取和健康检查 | `node tests/e2e/backup-concurrency.mjs`，脚本会启动并清理独立项目 |
 | 备份与恢复 | 临时 NAS 目录、手动与定时备份、多标签通知确认、进程中断后补做、损坏检测、空卷恢复、拒绝覆盖 | `node tests/e2e/backup-compose.mjs`，在本机 Docker 守护进程和可绑定的临时目录中运行 |

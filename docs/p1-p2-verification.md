@@ -33,7 +33,7 @@
 
 ## 复测
 
-项目根目录安装依赖并准备 Chromium。使用当前代码复现时，`TEST_DATABASE_URL` 应指向有建库权限的独立 PostgreSQL 17.6 测试实例，PATH 中提供同版本的 pg_dump 和 pg_restore。本轮 24 项全部通过且未跳过，另有 8 项发布脚本测试通过。
+项目根目录安装依赖并准备 Chromium。使用当前代码复现时，`TEST_DATABASE_URL` 应指向有建库权限的独立 PostgreSQL 18.7 测试实例，PATH 中提供同版本的 pg_dump 和 pg_restore。本轮 24 项全部通过且未跳过，另有 8 项发布脚本测试通过。
 
 本文记录重构前的实测结果。以下复现命令已按 Thinkflow Go 版更新，需要本机 Docker 守护进程、可绑定的临时目录、可用的 Docker Compose v2 和三个本地镜像。脚本为每次演练创建临时项目，结束时仅清理所建测试项目的容器和卷。
 
@@ -45,7 +45,7 @@ node tests/e2e/backup-ui.mjs
 export THINKFLOW_IMAGE=localhost/thinkflow:local
 # 也可用 docker load 导入已验证的离线包，跳过下面三个镜像准备命令
 docker build -t "$THINKFLOW_IMAGE" .
-docker build -t localhost/thinkflow:postgres-17.6 ./deploy/postgres
+docker build -t localhost/thinkflow:postgres-18.7 ./deploy/postgres
 docker pull redis:7-alpine
 .github/scripts/smoke.sh "$THINKFLOW_IMAGE"
 node tests/e2e/backup-compose.mjs

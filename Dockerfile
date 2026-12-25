@@ -22,11 +22,15 @@ RUN --mount=type=bind,target=/src \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -tags production -trimpath -ldflags="-s -w" -o /out/thinkflow .
 
 # Use the database image's matching client tools and libraries for both architectures.
-FROM postgres:17.6-bookworm@sha256:f3bd19c606e442c3d7bdfa8002e03fe260a1023351e0ea4598032022b68dd6e3 AS pgtools
+FROM postgres:18.7-bookworm@sha256:d010eedf02d9fddccef1645e12d6ea4154b2b412606e130bc2149740613fcbc0 AS pgtools
 RUN mkdir -p /tools/bin /tools/lib && \
-    cp /usr/lib/postgresql/17/bin/pg_dump /usr/lib/postgresql/17/bin/pg_restore /tools/bin/ && \
+    cp /usr/lib/postgresql/18/bin/pg_dump /usr/lib/postgresql/18/bin/pg_restore /tools/bin/ && \
     ldd /tools/bin/* | awk '$2=="=>" && $3 ~ /^\// && $1 !~ /^(libc|libm|libpthread|libdl|librt|libresolv)\.so/ {print $3}' \
       | sort -u | xargs -r cp -Lt /tools/lib/
+
+# The integration tests use the same binaries and libpq as the runtime.
+FROM scratch AS pgclient
+COPY --from=pgtools /tools/ /
 
 FROM debian:bookworm-slim
 COPY --from=backend /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt

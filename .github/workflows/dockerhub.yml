@@ -36,7 +36,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:17.6-bookworm
+        image: postgres:18.7-bookworm@sha256:d010eedf02d9fddccef1645e12d6ea4154b2b412606e130bc2149740613fcbc0
         env:
           POSTGRES_PASSWORD: integration-test
         ports:
@@ -59,12 +59,18 @@ jobs:
       - run: npm ci
       - name: Use matching PostgreSQL tools for backup and restore tests
         run: |
-          mkdir -p "$RUNNER_TEMP/pg-client"
+          # Reuse the production clients and their matching libpq, even on
+          # runners that have an older PostgreSQL client installation.
+          client="$RUNNER_TEMP/pg-client"
+          docker build --target pgclient --output "type=local,dest=$client" .
           for tool in pg_dump pg_restore; do
-            docker cp "${{ job.services.postgres.id }}:/usr/lib/postgresql/17/bin/$tool" "$RUNNER_TEMP/pg-client/$tool"
-            "$RUNNER_TEMP/pg-client/$tool" --version
+            # The backup subprocess gets a restricted environment.
+            printf '#!/bin/sh\nexport LD_LIBRARY_PATH="%s/lib"\nexec "%s/bin/%s" "$@"\n' \
+              "$client" "$client" "$tool" > "$client/$tool"
+            chmod +x "$client/$tool"
+            "$client/$tool" --version | grep -F '(PostgreSQL) 18.7 '
           done
-          echo "$RUNNER_TEMP/pg-client" >> "$GITHUB_PATH"
+          echo "$client" >> "$GITHUB_PATH"
       - run: npm test
       - name: Run Go API, database and backup tests
         run: |
@@ -176,9 +182,9 @@ jobs:
       - name: Pin the standalone Compose file to the published commit
         run: |
           image="$DOCKERHUB_IMAGE:sha-$GITHUB_SHA"
-          database="$DOCKERHUB_IMAGE:postgres-17.6-sha-$GITHUB_SHA"
+          database="$DOCKERHUB_IMAGE:postgres-18.7-sha-$GITHUB_SHA"
           file="$RUNNER_TEMP/docker-compose.yml"
-          sed -e "s#localhost/thinkflow:local#$image#" -e "s#localhost/thinkflow:postgres-17.6#$database#" \
+          sed -e "s#localhost/thinkflow:local#$image#" -e "s#localhost/thinkflow:postgres-18\.7#$database#" \
             deploy/docker-compose.yml > "$file"
           docker compose -p thinkflow --env-file /dev/null -f "$file" config --format json |
             jq -e --arg app "$image" --arg db "$database" '.services.app.image == $app and .services.postgres.image == $db'

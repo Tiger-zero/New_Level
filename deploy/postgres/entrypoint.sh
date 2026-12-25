@@ -7,6 +7,11 @@ if [[ ${1:-} != postgres || $# -gt 1 && ( $2 == --version || $2 == --help ) ]]; 
 fi
 
 auth=/run/doc-auth
+root=/var/lib/postgresql
+if [[ "$PGDATA" != "$root/18/docker" ]]; then
+    echo 'Thinkflow 需要 PostgreSQL 18.7 的默认数据目录 /var/lib/postgresql/18/docker。' >&2
+    exit 1
+fi
 version="$PGDATA/PG_VERSION"
 started="$auth/.thinkflow-init"
 finished="$PGDATA/.thinkflow-ready"
@@ -32,9 +37,10 @@ if [[ -f "$version" ]]; then
     exec docker-entrypoint.sh "$@"
 fi
 
-# Never bootstrap over partial data or credentials from another deployment.
+# Check the volume root, not just the new version-specific PGDATA. A prior
+# installation at the root must be rejected before generating any credentials.
 shopt -s nullglob dotglob
-existing=("$PGDATA"/* "$auth"/*)
+existing=("$root"/* "$auth"/*)
 (( ${#existing[@]} == 0 )) || incomplete
 mkdir -p "$auth"
 for name in .thinkflow-init db-password admin-password; do

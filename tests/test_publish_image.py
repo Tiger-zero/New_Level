@@ -10,7 +10,7 @@ from scripts import publish_image as pub
 
 OLD = '1' * 40
 NEW = '2' * 40
-DB = 'postgres-17.6'
+DB = 'postgres-18.7'
 DB_SHA = DB + '-sha-'
 
 
@@ -146,6 +146,29 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(self.registry.refs[DB], self.registry.refs[DB_SHA + NEW])
         self.assertNotIn(DB_SHA + OLD, self.registry.refs)
         self.assertEqual(self.git, {'0.00': OLD, '0.0.1': NEW})
+
+    def test_new_postgres_line_keeps_existing_tags_on_retry(self):
+        self.registry.build('0.0.5', OLD)
+        old_app = self.registry.refs['sha-' + OLD]
+        self.registry.refs.update({'0.0.5': old_app, 'latest': old_app})
+        self.git['0.0.5'] = OLD
+        # Historical companion tags (including an orphan) are outside
+        # the current release line. Do not read, renumber or replace them.
+        previous = {'postgres-17.6': 'old-db', 'postgres-17.6-sha-' + OLD: 'old-db',
+                    'postgres-17.6-sha-' + '3' * 40: 'other-db'}
+        self.registry.refs.update(previous)
+        self.head = NEW
+        self.registry.fail = 'latest'
+        with self.assertRaises(RuntimeError):
+            self.publish()
+        self.assertEqual(self.registry.refs['latest'], old_app)
+        self.assertEqual(self.registry.refs[DB], self.registry.refs[DB_SHA + NEW])
+        release = self.publish()
+        self.assertEqual(release.version, '0.0.6')
+        self.assertEqual(self.registry.refs['latest'], release.digest)
+        self.assertEqual(self.registry.builds, [('0.0.5', OLD), ('0.0.6', NEW), (DB, NEW)])
+        for tag, digest in previous.items():
+            self.assertEqual(self.registry.refs[tag], digest)
 
     def test_failed_promotion_never_rolls_back_companion(self):
         self.publish()

@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 
-const image = process.argv[2] || 'localhost/thinkflow:postgres-17.6'
+const image = process.argv[2] || 'localhost/thinkflow:postgres-18.7'
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', timeout: 90000 }).trim()
 const network = 'thinkflow-init-' + randomUUID()
 const [type, ...probe] = JSON.parse(docker('image', 'inspect', image, '-f', '{{json .Config.Healthcheck.Test}}'))
@@ -18,11 +18,20 @@ function isolated(script, ...options) {
 // Interrupt the real bootstrap after the first DDL statement. A later start
 // must stop before docker-entrypoint.sh can skip the incomplete initialization.
 isolated(`
-  mkdir "$PGDATA/partial"
+  test "$PGDATA" = /var/lib/postgresql/18/docker
+  # Reject a nonempty parent even if the new PGDATA itself is absent.
+  printf '17' > /var/lib/postgresql/PG_VERSION
+  if timeout 10 thinkflow-postgres postgres >/tmp/parent.log 2>&1; then exit 1; fi
+  grep -q '初始化中断' /tmp/parent.log
+  test ! -e /run/doc-auth/db-password
+  test ! -e "$PGDATA"
+  test "$(cat /var/lib/postgresql/PG_VERSION)" = 17
+  rm /var/lib/postgresql/PG_VERSION
+  mkdir -p "$PGDATA/partial"
   if timeout 10 thinkflow-postgres postgres >/tmp/partial.log 2>&1; then exit 1; fi
   grep -q '初始化中断' /tmp/partial.log
   test ! -e /run/doc-auth/db-password
-  rmdir "$PGDATA/partial"
+  rmdir "$PGDATA/partial" "$PGDATA" /var/lib/postgresql/18
   sed -i '/CREATE ROLE longdoc/a SELECT 1/0;' /docker-entrypoint-initdb.d/10-longdoc.sql
   if timeout 45 thinkflow-postgres postgres >/tmp/bootstrap.log 2>&1; then exit 1; fi
   grep -q 'division by zero' /tmp/bootstrap.log
@@ -53,13 +62,14 @@ try {
     '--health-interval', '1s', '--health-retries', '4', image)
   docker('start', id)
   await health('healthy')
-  assert.equal(sql('SHOW server_version_num'), '170006')
+  assert.equal(sql('SHOW server_version_num'), '180007')
+  assert.equal(sql('SHOW data_directory'), '/var/lib/postgresql/18/docker')
   sql('CREATE TABLE sentinel (n int); INSERT INTO sentinel VALUES (42)')
-  exec('cmp', '/run/doc-auth/.thinkflow-init', '/var/lib/postgresql/data/.thinkflow-ready')
+  exec('cmp', '/run/doc-auth/.thinkflow-init', '/var/lib/postgresql/18/docker/.thinkflow-ready')
   docker('restart', id)
   await health('healthy')
   assert.equal(sql('SELECT n FROM sentinel'), '42')
-  console.log('PASS PostgreSQL 17.6 全新安装与重启保留数据')
+  console.log('PASS PostgreSQL 18.7 全新安装与重启保留数据')
 
   docker('stop', id)
   // All mutations below are confined to this test's stopped disposable cluster.
