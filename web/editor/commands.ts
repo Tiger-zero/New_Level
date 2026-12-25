@@ -20,6 +20,8 @@ export const blockCommands = [
   ['image','图片','image','tp','image tupian photo'],
   ['file','附件','attach','fj','attachment file fujian'],
   ['table','普通表格','table','jdbg','简单表格 table simpletable biaoge'],
+  ['recent','最近图片','image','recent','素材 复用 zuijin'],
+  ['mermaid','Mermaid 图表','code','mermaid','流程图 时序图'],
   ['code','代码块','code','dmpd','代码片段 code daima'],
   ['toc','页面目录','outline','toc','yemianmulu ymml mulu'],
   ['date','当前日期','today','rq','today riqi 今天'],

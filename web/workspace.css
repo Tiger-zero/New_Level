@@ -703,6 +703,17 @@ main.ws-loading, .ws-login { min-height: 100dvh }
   @keyframes shade-in { from { opacity: 0 } }
 }
 
+.tf-diagram { margin: 1em 0; border: 1px solid var(--ws-line); border-radius: 8px; overflow: hidden }
+.tf-diagram > div:first-child {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 5px 14px; background: var(--ws-surface); color: var(--ws-muted); font-size: 13px;
+}
+.tf-diagram button { padding: 4px 8px; color: var(--ws-active) }
+.tf-diagram button:hover { background: var(--ws-tint) }
+.tf-diagram > [role=status] { padding: 12px; color: var(--ws-secondary); font-size: 14px }
+.tf-diagram iframe { display: block; width: 100%; height: clamp(180px, 40vh, 460px); border: 0 }
+.tf-diagram > pre:has(> code.language-mermaid) { margin: 0; border-radius: 0 }
+
 /* 日常计划 */
 .daily-settings { grid-template-columns: minmax(0, 1fr) }
 .daily-settings label { min-width: 0 }

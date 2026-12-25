@@ -1,0 +1,22 @@
+.tf-slides {
+  margin: 0; padding: 0; border: 0; max-width: none; max-height: none; width: 100vw; height: 100dvh;
+  background: var(--ws-paper); color: var(--ws-ink);
+}
+.tf-slides[open] { display: grid; grid-template-rows: auto minmax(0,1fr) auto }
+.tf-slides header, .tf-slides footer {
+  display: flex; align-items: center; justify-content: center; gap: 16px; padding: 14px 4vw; color: var(--ws-secondary);
+}
+.tf-slides header { justify-content: space-between; border-bottom: 1px solid var(--ws-line) }
+.tf-slides strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.tf-slides button { padding: 7px 10px; flex: none }
+.tf-slides button:hover:enabled { background: var(--ws-hover) }
+.tf-slides article { display: grid; overflow: auto; overscroll-behavior: contain; padding: 5vh 7vw }
+.tf-slides .ws-preview {
+  width: min(100%, 48em); margin: auto; padding: 0; border: none; background: transparent;
+  font-size: clamp(19px, 2vw, 34px); max-height: none; line-height: 1.7; overflow-wrap: anywhere;
+}
+.tf-slides .ws-preview img { max-height: 62vh; object-fit: contain }
+.tf-slides .ws-preview pre { white-space: pre-wrap }
+.tf-slides .ws-preview a:not([download]) { cursor: text }
+.tf-slides .ws-preview li[data-checked] { display: flex; gap: 10px; align-items: baseline }
+.tf-slides .ws-preview li[data-checked] p { margin: .3em 0 }

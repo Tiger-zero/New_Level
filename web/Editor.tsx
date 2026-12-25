@@ -19,6 +19,7 @@ import { storedFiles, storeFile, type PendingFile } from './editor/files'
 import { pasteMedia, samePicture, type PasteFile } from './editor/clipboard'
 import { ContentsNavigation, insertContents } from './editor/Contents'
 import Outline, { useHeadingNumbers } from './editor/Outline'
+import RecentImages from './editor/RecentImages'
 import Previews from './editor/Previews'
 import Backlinks from './Backlinks'
 import { Icon } from './editor/icons'
@@ -27,7 +28,7 @@ import './editor/editor.css'
 interface Props {
   title: string, onHelp: () => void,
   userId: string, pageId: string, pages: Page[], subpages: {id:string, title:string}[], onOpenPage: (id:string, block?:string) => void,
-  onReference: (id:string, block?:string) => void,
+  onReference: (id:string, block?:string) => void, onGraph: () => void,
   desktopOutline: boolean, outlineDrawerOpen: boolean, onCloseOutline: () => void,
   initialOutline?: {id:string, level:number, text:string}[],
   content: any, readOnly?: boolean, jump?: {id: string, seq: number},
@@ -89,6 +90,7 @@ function Editor(props: Props) {
   const [link, setLink] = useState<string | null>(null)
   const [notice, setNotice] = useState<ReactNode>('')
   const [files, setFiles] = useState<PendingFile[]>([])
+  const [gallery, setGallery] = useState(false)
   const [uploading, setUploading] = useState('')
   const uploads = useRef<{file:PendingFile, retry:boolean}[]>([])
   const busy = useRef(false)
@@ -275,6 +277,7 @@ function Editor(props: Props) {
   useLayoutEffect(() => {
     editor?.setEditable(!readOnly, false)
     if (!readOnly) return
+    setGallery(false)
     // Close desktop controls that can dispatch commands even on a non-editable view.
     setMenu(null)
     setBlockMenu(null)
@@ -554,6 +557,7 @@ function Editor(props: Props) {
       case 'ordered': success=chain.toggleOrderedList().run(); break
       case 'task': success=chain.toggleTaskList().run(); break
       case 'quote': success=chain.toggleBlockquote().run(); break
+      case 'mermaid': success=chain.setCodeBlock({language:'mermaid'}).run(); break
       case 'code': success=chain.toggleCodeBlock().run(); break
       case 'table': {
         const size = tableSize(m?.query ?? '') ?? {rows: 3, cols: 3}
@@ -563,6 +567,10 @@ function Editor(props: Props) {
       case 'date': case 'time': case 'week': case 'now':
         success = chain.insertContent({type: 'text', text: localStamp(key)}).run()
         break
+      case 'recent':
+        chain.run()
+        setGallery(true)
+        return
       case 'image': case 'file':
         chain.run(); editor.view.focus(); openFiles(key==='image' ? 'image':'attachment',editor.state.selection.from); return
     }
@@ -750,11 +758,18 @@ function Editor(props: Props) {
           <ContentsNavigation.Provider value={navigation}><EditorContent editor={editor}/></ContentsNavigation.Provider>
         </div>
       </div>
-      <Backlinks id={props.pageId} pages={props.pages} onOpen={props.onOpenPage} onReference={props.onReference}/>
+      <Backlinks id={props.pageId} pages={props.pages} onOpen={props.onOpenPage} onReference={props.onReference} onGraph={props.onGraph}/>
     </div>
     <Previews editor={editor} pages={pages} userId={props.userId} pageId={props.pageId} readOnly={readOnly} onOpenPage={props.onOpenPage} onReference={props.onReference} />
     <Outline items={outline} numbers={numbers} toggleNumbering={toggleNumbering} subpages={props.subpages} onOpenPage={props.onOpenPage} active={active} folded={folded} readOnly={readOnly} open={props.outlineDrawerOpen} moving={moving} setMoving={setMoving}
       onClose={props.onCloseOutline} onJump={jump} onMove={move} onFold={fold}/>
+    {gallery && editor && !readOnly && <RecentImages close={()=>setGallery(false)} insert={({id,name})=>{
+      if (!editor.isEditable) return
+      setGallery(false)
+      if (!editor.chain().focus().insertContent({
+        type:'image', attrs:{id:uuid(),assetId:id,src:'/api/assets/'+id,alt:name},
+      }).run()) setNotice('请在普通段落中插入图片。')
+    }}/>}
     <input ref={uploader} type="file" hidden multiple aria-label="选择上传文件" onChange={e=>{const files=Array.from(e.target.files||[]);e.target.value='';void queueFiles(files,uploadAt.current??editor?.state.selection.from??1,fileKind.current)}}/>
     {pickBlock && editor && <BlockPicker request={pickBlock} editor={editor} close={() => {
       setPickBlock(undefined)

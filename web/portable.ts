@@ -277,3 +277,94 @@ export async function importPackage(pkg:ImportPackage,upload:(file:File)=>Promis
   })
   return doc
 }
+
+// Tree exports are static reading copies, deliberately separate from the
+// single-document import format. Only the chosen IDs can become local links.
+type TreeItem = { id:string, title:string, parentId:string|null, depth:number }
+export function branch(root:string, pages:{id:string,title:string,parentId:string|null,deletedAt:string|null}[]) {
+  const children = new Map<string,typeof pages>()
+  for (const page of pages) {
+    if (page.deletedAt || !page.parentId) continue
+    if (!children.has(page.parentId)) children.set(page.parentId,[])
+    children.get(page.parentId)!.push(page)
+  }
+  const first = pages.find(p=>p.id===root && !p.deletedAt)
+  const items:TreeItem[] = [], seen = new Set()
+  const stack = first ? [{...first, depth:0}] : []
+  while (stack.length) {
+    const {id,title,parentId,depth} = stack.pop()!
+    if (seen.has(id)) continue
+    seen.add(id)
+    items.push({id,title,parentId,depth})
+    const sub = children.get(id) ?? []
+    for (let i=sub.length-1;i>=0;i--) stack.push({...sub[i], depth:depth+1})
+  }
+  return items
+}
+
+export async function treePackage(items:TreeItem[], read:(item:TreeItem)=>Promise<DocNode>, get:GetAsset, origin:string) {
+  if (!items.length || items.length>100) throw Error('每个资料包可选 1 到 100 页。')
+  const included = new Set(items.map(p=>p.id))
+  if (included.size!==items.length || items.some(p=>!isId(p.id))) throw Error('页面编号无效。')
+  const files:Record<string,Uint8Array> = {}
+  const paths = new Map<string,string>()
+  const index:string[] = []
+  let total=0, omitted=false
+  const add = (path:string, data:Uint8Array) => {
+    if ((total+=data.length)>MAX_PACKAGE) throw Error('资料包超过 128 MiB，请减少所选页面。')
+    files[path]=data
+  }
+  const assetLink = (h:string) => {
+    const id=/^\/api\/assets\/([a-f0-9-]+)$/i.exec(normalizeHref(h,origin))?.[1]
+    return isId(id) ? id.toLowerCase() : null
+  }
+  for (const item of items) {
+    const doc=await read(item)
+    const refs=new Set<string>()
+    each(doc,n=>{
+      if (n.type==='image' || n.type==='attachment') {
+        const id=assetId(n)
+        if (!id) throw Error('图片或附件尚未上传完成。')
+        refs.add(id.toLowerCase())
+      }
+      for (const m of n.marks || []) {
+        const id=m.type==='link' && assetLink(String(m.attrs?.href || ''))
+        if (id) refs.add(id)
+      }
+    })
+    for (const id of refs) {
+      if (paths.has(id)) continue
+      if (paths.size>=MAX_ASSETS) throw Error('附件数量超过 500，请减少所选页面。')
+      const {data,mime}=await get(id)
+      const path='assets/'+id+'.'+extFor(mime)
+      add(path,data)
+      paths.set(id,'../'+path)
+    }
+    const link=(raw:string) => {
+      const safe=safeLink(normalizeHref(raw,origin))
+      if (safe?.startsWith('#b-')) return safe
+      if (safe?.startsWith('/p/')) {
+        const [id,hash]=safe.slice(3).split('#')
+        if (included.has(id)) return id+'.html'+(hash?'#'+hash:'')
+        omitted=true
+        return null
+      }
+      const id=safe && assetLink(safe)
+      if (id) return paths.get(id) ?? null
+      // Never export an absolute link to a share token or another app route.
+      if (safe && new URL(safe,origin).origin!==origin) return safe
+      omitted=true
+      return null
+    }
+    const html=portableHtml(doc,item.title,n=>paths.get(assetId(n)?.toLowerCase() || '') || '',link)
+      .replace('<header>', '<header><a href="../index.html">返回目录</a>')
+    add('pages/'+item.id+'.html',strToU8(html))
+    index.push('<li style="margin-left:'+Math.min(20,item.depth)+'em"><a href="pages/'+item.id+'.html">'+esc(item.title)+'</a></li>')
+  }
+  const listing=portableHtml({type:'doc'},items[0].title+' · 目录',()=>'',()=>null)
+    .replace('<main></main>',()=>'<main><ol>'+index.join('')+'</ol></main>')
+  add('index.html',strToU8(listing))
+  const zip=zipSync(files,{level:0})
+  if (zip.length>MAX_PACKAGE) throw Error('资料包超过 128 MiB，请减少所选页面。')
+  return {zip, assets:paths.size, omitted}
+}

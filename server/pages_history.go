@@ -47,6 +47,14 @@ func insertVersion(ctx context.Context, tx pgx.Tx, owner, id string, version int
 	if len(doc.assets) > 0 {
 		_, err := tx.Exec(ctx, `INSERT INTO version_assets(page_id,version,asset_id)
             SELECT $1,$2,unnest($3::text[]::uuid[])`, id, version, doc.assets)
+		if err != nil {
+			return err
+		}
+		// Typing around an existing picture must not move it up the picker.
+		_, err = tx.Exec(ctx, `UPDATE assets SET used_at=now()
+            WHERE id=ANY($3::text[]::uuid[]) AND owner_id=$4 AND NOT EXISTS
+            (SELECT 1 FROM version_assets WHERE page_id=$1 AND version=$2 AND asset_id=assets.id)`,
+			id, version-1, doc.assets, owner)
 		return err
 	}
 	return nil

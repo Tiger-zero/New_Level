@@ -1,5 +1,6 @@
 import {useEffect, useState} from 'react'
 import {api, type Page} from './data'
+import {Icon} from './icons'
 
 type Entry = {pageId:string, blockId:string, title:string, text:string}
 type Response = {hits:Entry[], more:boolean}
@@ -8,9 +9,10 @@ type Props = {
   pages: Page[]
   onOpen: (id:string, block?:string) => void
   onReference: (id:string, block?:string) => void
+  onGraph: () => void
 }
 
-export default function Backlinks({id,pages,onOpen,onReference}:Props) {
+export default function Backlinks({id,pages,onOpen,onReference,onGraph}:Props) {
   const [data, setData] = useState<Response>()
   const [error, setError] = useState(false)
   const [retry, setRetry] = useState(0)
@@ -28,6 +30,7 @@ export default function Backlinks({id,pages,onOpen,onReference}:Props) {
     <header>
       <strong>反向引用</strong>
       <button onClick={() => {setRetry(n => n+1); setOffset(0)}}>刷新</button>
+      <button onClick={onGraph}><Icon name="branches" size={16}/>页面关系图</button>
     </header>
     {data?.hits.map(entry => <div key={entry.blockId}>
       <button onClick={() => onOpen(entry.pageId,entry.blockId)}>

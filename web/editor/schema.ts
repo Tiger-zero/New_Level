@@ -1,5 +1,6 @@
 import { Extension, Node, mergeAttributes } from '@tiptap/core'
 import { ContentsBlock } from './Contents'
+import { codeView } from './diagram'
 import { numberingPlugin } from './numbering'
 import StarterKit from '@tiptap/starter-kit'
 import Image from '@tiptap/extension-image'
@@ -120,6 +121,6 @@ export const manuscriptExtensions = [
   TaskList, TaskItem.configure({ nested: true }), ManuscriptID,
   Extension.create({
     name: 'manuscriptChapterState',
-    addProseMirrorPlugins() { return [foldPlugin(), numberingPlugin(), uploadPositions()] },
+    addProseMirrorPlugins() { return [foldPlugin(), numberingPlugin(), uploadPositions(), new Plugin({props:{nodeViews:{codeBlock:codeView}}})] },
   }),
 ]

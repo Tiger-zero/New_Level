@@ -43,11 +43,13 @@ const Editor = feature(
   <p className="ws-loading" role="status">正在加载编辑器…</p>,
 )
 const Tasks = feature('我的待办', () => import('./Tasks'))
+const Presentation = feature('演示模式', () => import('./Presentation'))
 const Exchange = feature('导入与导出', () => import('./Exchange'))
 const VersionHistory = feature('版本历史', () => import('./VersionHistory'))
 const VersionPreview = feature('版本预览', () => import('./VersionPreview'))
 const Retention = feature('历史版本保留', () => import('./Retention'))
 const Backups = feature('备份与恢复', () => import('./Backups'))
+const PageGraph = feature('页面关系图', () => import('./PageGraph'))
 const SharePanel = feature('分享与协作', () => import('./SharePanel'))
 
 type OpenOptions = {
@@ -123,6 +125,7 @@ function SaveAlerts({ writer, busy, downloadDraft, compare, saveCopy }: {
 }
 
 export default function Workspace({ user, signout }: { user: User; signout: () => void }) {
+  const [presentation, setPresentation] = useState<{doc:Doc,title:string}>()
   const [pages, setPages] = useState<Page[]>([]),
     [active, setActive] = useState<Writer>(),
     [restoring, setRestoring] = useState<Writer>(),
@@ -216,6 +219,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
       ...(type === 'share' ? commentSelection('.ws-document') : {}) })
     setError('')
   }, [])
+  const showGraph = useCallback(() => manage('graph'), [manage])
   const showReference = useCallback((id:string, block?:string) => {
     const writer = activeRef.current
     const local = writer?.page.id === id ? {...writer.page, doc:writer.room?.currentDoc() ?? writer.doc} : undefined
@@ -682,6 +686,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     delete: '移到回收站',
     trash: '回收站',
     search: '搜索工作区',
+    graph: '页面关系图',
     history: '版本历史',
     retention: '历史版本保留',
     backups: '备份与恢复',
@@ -807,8 +812,13 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
                   {current && (
                     <>
                       <button onMouseDown={e => e.preventDefault()} onClick={() => manage('share', current)}><Icon name="share" />分享与协作</button>
+                      <button onClick={showGraph}><Icon name="branches" />页面关系图</button>
                       <button onClick={() => manage('rename', current)}><Icon name="newPage" />重命名</button>
                       {mobileRead && <button onClick={() => manage('history')}><Icon name="history" />版本历史</button>}
+                      {active && <button onClick={() => {
+                        setMenu('')
+                        setPresentation({doc:active.room?.currentDoc() ?? active.doc, title:current.title})
+                      }}><Icon name="present" />演示模式</button>}
                       <button onClick={() => manage('exchange')}><Icon name="exchange" />导入与导出</button>
                     </>
                   )}
@@ -868,6 +878,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
               onOpenPage={open}
               content={active.initial}
               onReference={showReference}
+              onGraph={showGraph}
               desktopOutline={desktopOutline && !reference}
               outlineDrawerOpen={outlineDrawerOpen}
               onCloseOutline={closeOutline}
@@ -902,6 +913,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
           <p className="ws-loading">正在读取页面…</p>
         )}
       </div>
+      {presentation && <Presentation {...presentation} close={()=>setPresentation(undefined)} />}
       {reference && <ReferencePane key={reference.seq} target={reference} userId={user.id}
         mobile={mobileRead} close={closeReference} onOpen={open} onReference={showReference}/>}
       {modal && (
@@ -993,6 +1005,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
               )}
             </div>
           )}
+          {modal.type === 'graph' && current && <PageGraph id={current.id} onOpen={id => {close(); void open(id)}}/>}
           {modal.type === 'search' && (
             <Search currentId={current?.id} initialQuery={modal.query || ''} userId={user.id} pages={livePages} recent={recent} ancestors={ancestors}
               onReference={(id,block) => {close(); showReference(id,block)}}
@@ -1144,6 +1157,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
           )}
           {modal.type === 'exchange' && (
             <Exchange
+              pages={livePages}
               pageId={active?.page.id}
               doc={active?.room?.currentDoc() ?? active?.doc}
               title={active?.page.title || '我的文档'}

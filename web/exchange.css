@@ -8,3 +8,7 @@
 .exchange button:disabled { cursor: wait }
 .exchange-preview { padding: 14px; border-radius: 6px; background: var(--ws-surface) }
 .exchange .exchange-error { color: var(--ws-danger) }
+.tf-tree-export summary { cursor: pointer; font-weight: 600; padding: 6px 0 }
+.tf-tree-export > * + * { margin-top: 10px }
+.tf-tree-list { max-height: 24vh; overflow: auto }
+.ws-dialog .tf-tree-list label { display: flex; align-items: center; padding-block: 4px; cursor: pointer }

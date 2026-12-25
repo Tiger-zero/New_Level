@@ -28,6 +28,7 @@ func syncDir(dir string) error {
 
 func (a *App) registerAssets(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/assets", a.handle(a.uploadAsset))
+	mux.HandleFunc("GET /api/assets/images", a.handle(a.recentImages))
 	mux.HandleFunc("GET /api/assets/{id}", a.handle(a.getAsset))
 }
 
@@ -143,4 +144,26 @@ func (a *App) serveAsset(w http.ResponseWriter, r *http.Request, row pgx.Row) er
 	w.Header().Set("Cache-Control", "private, no-store")
 	http.ServeContent(w, r, name, info.ModTime(), f)
 	return nil
+}
+
+func (a *App) recentImages(w http.ResponseWriter, r *http.Request) error {
+	rows, err := a.db.Query(r.Context(), `SELECT id,name FROM assets
+		WHERE owner_id=$1 AND mime IN ('image/png','image/jpeg','image/gif','image/webp','image/avif')
+		ORDER BY used_at DESC NULLS LAST,id LIMIT 36`, ownerID(r))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	result := []M{}
+	for rows.Next() {
+		var id, name string
+		if err = rows.Scan(&id, &name); err != nil {
+			return err
+		}
+		result = append(result, M{"id": id, "name": name})
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	return respond(w, http.StatusOK, result)
 }

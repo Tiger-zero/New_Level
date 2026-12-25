@@ -2,6 +2,8 @@
 
 一份手册可以写在一个页面内。左侧页面树管理文档，连续画布支持跨段选区，右侧大纲随正文标题更新。章节移动保留标题、段落、图表及其定位链接，整章可一次撤销。
 
+[个人写作与协作指南](docs/shortcuts.md#四阶段功能索引)列出 20 项功能和入口，包括段落引用、跨页待办、表单权限、流程图和离线资料包。
+
 **本版固定使用 PostgreSQL 18.7。** 全新安装请使用独立的 Compose 项目和私有空目录。不要将其他 PostgreSQL 大版本的数据目录直接挂载到此镜像。已有 18.7 站点更新见[发布与更新](#发布与更新)。
 
 [技术栈与系统架构](docs/tech-stack.md)介绍前后端技术选型、文档保存流程和 NAS 数据目录。
@@ -76,7 +78,7 @@ docker build -t localhost/thinkflow:postgres-18.7 ./deploy/postgres
 
 ## 免登录分享与协作
 
-在右上角选择「… → 分享与协作」。新链接默认仅可阅读。**只有明确选择「允许读写」并创建或更换链接**，访客才能免登录编辑当前页、评论和提交表单。正文和表格逐字同步，可见参与者的彩色光标和选区，点击头像可以定位光标。表单答卷只有作者可查。链接可被转发，请仅发给可信的人。
+在右上角选择「… → 分享与协作」。新链接默认仅可阅读。**只有明确选择「允许读写」并创建或更换链接**，访客才能免登录编辑当前页、评论和提交表单。正文和表格逐字同步，可见参与者的彩色光标和选区，点击头像可以定位或跟随光标。只收集报名时，请在「允许读写」下勾选「仅允许提交表单」，再创建或更换链接。此时访客无法改动正文或评论。答卷只有作者可查和导出。链接可被转发，请仅发给可信的人。
 
 [实时协作与断线恢复](docs/realtime.md) · [功能对照和权限范围](docs/wolai-feature-map.md) · [使用指南](docs/shortcuts.md#免登录协作)
 
@@ -110,6 +112,7 @@ docker build -t localhost/thinkflow:postgres-18.7 ./deploy/postgres
 
 | 里程碑 | 实际执行的检查 | 复现入口 |
 | --- | --- | --- |
+| 个人写作和知识关联 | 段落引用、参考页、关系图、待办、表格、图片、图表、演示与资料包 | `node tests/e2e/knowledge.mjs`、`node tests/e2e/planner.mjs`、`node tests/e2e/reading-extras.mjs` |
 | 实时协作 | 光标和选区、并发编辑、本地撤销、重连、恢复历史、撤销权限 | `npm --prefix collaboration test`、`node tests/e2e/realtime.mjs` |
 | 编辑与保存 | 上传期间切换窄屏、分批上传重试、历史恢复后读取失败、冲突另存期间继续输入、旧回执重试 | `node tests/e2e/save-safety.mjs` 和 `node tests/e2e/upload-queue.mjs`。在 x86-64 镜像发布前自动运行。用本地镜像复测可执行 `CHROMIUM_PATH=/usr/bin/chromium .github/scripts/smoke.sh localhost/thinkflow:local localhost/thinkflow:postgres-18.7 localhost/thinkflow:collaboration`，脚本会创建并清理独立测试项目。 |
 | 个人写作 | 快捷命令和帮助、目录与标题编号、页面引用、模板复用、筛选及子页面跳转 | `node tests/e2e/contents.mjs` 和 `node tests/e2e/templates.mjs` |

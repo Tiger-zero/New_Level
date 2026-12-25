@@ -1,10 +1,10 @@
-import {useRef, useState} from 'react'
+import {useMemo, useRef, useState} from 'react'
 import {readMarkdown, textOf, type DocNode} from './markdown'
-import {checkDoc, importPackage, makePackage, MAX_PACKAGE, openPackage, pageMarkdown, type ImportPackage} from './portable'
-import {api} from './data'
+import {branch, treePackage, checkDoc, importPackage, makePackage, MAX_PACKAGE, openPackage, pageMarkdown, type ImportPackage} from './portable'
+import {api, type Page, type Snapshot} from './data'
 import './exchange.css'
 
-type Props = {doc?:DocNode,title:string,pageId?:string,onImport:(doc:any,title:string)=>Promise<void>}
+type Props = {pages?: Page[],doc?:DocNode,title:string,pageId?:string,onImport:(doc:any,title:string)=>Promise<void>}
 type Preview = {doc:DocNode,title:string,warnings:string[],pkg?:ImportPackage}
 
 function download(data:BlobPart, mime:string, filename:string) {
@@ -21,7 +21,9 @@ function nameFromHeader(header:string|null) {
   if(part) {try {return decodeURIComponent(part[1])} catch {return undefined}}
   return header?.match(/filename="([^"]+)"/i)?.[1]
 }
-export default function Exchange({doc,title,pageId,onImport}: Props) {
+export default function Exchange({pages=[],doc,title,pageId,onImport}: Props) {
+  const tree=useMemo(()=>branch(pageId || '',pages),[pageId,pages])
+  const [selected,setSelected]=useState(new Set<string>())
   const picker=useRef<HTMLInputElement>(null)
   const [busy,setBusy]=useState('')
   const [notice,setNotice]=useState('')
@@ -42,15 +44,32 @@ export default function Exchange({doc,title,pageId,onImport}: Props) {
       setNotice(['已生成 Markdown。',...warnings].join(' '))
     })
   }
+  async function fetchAsset(id:string) {
+    const response=await fetch('/api/assets/'+id,{cache:'no-store'})
+    if(!response.ok) throw Error('无法下载附件 '+id+'（'+response.status+'）。')
+    if(Number(response.headers.get('content-length'))>MAX_PACKAGE) throw Error('单个附件超过 128 MiB。')
+    return {data:new Uint8Array(await response.arrayBuffer()),mime:(response.headers.get('x-asset-type') || response.headers.get('content-type') || 'application/octet-stream').split(';')[0],name:nameFromHeader(response.headers.get('content-disposition'))}
+  }
+  function exportTree() {
+    if (!doc || !pageId) return
+    const items=tree.filter(item=>item.id===pageId || selected.has(item.id))
+    void run('正在生成离线资料包',async()=>{
+      const result=await treePackage(items, async item=>{
+        if (item.id===pageId) return doc
+        const snapshot=await api<Snapshot>('pages/'+item.id)
+        if (snapshot.parentId!==item.parentId || snapshot.deletedAt || snapshot.title!==item.title)
+          throw Error('页面结构已更改，请刷新后重新选择。')
+        return snapshot.doc
+      },fetchAsset,location.origin)
+      download(result.zip.slice().buffer,'application/zip',label+'-资料包.zip')
+      setNotice('已生成 '+items.length+' 页、'+result.assets+' 个附件。解压后打开 index.html。'+
+        (result.omitted?'未选页面的链接仅保留文字。':''))
+    })
+  }
   function zip() {
     if (!doc) return
     void run('正在打包正文与附件',async()=>{
-      const result=await makePackage(doc,title,pageId,async id=>{
-        const response=await fetch('/api/assets/'+id,{cache:'no-store'})
-        if(!response.ok) throw Error('无法下载附件 '+id+'（'+response.status+'）。')
-        if(Number(response.headers.get('content-length'))>MAX_PACKAGE) throw Error('单个附件超过 128 MiB。')
-        return {data:new Uint8Array(await response.arrayBuffer()),mime:(response.headers.get('x-asset-type') || response.headers.get('content-type') || 'application/octet-stream').split(';')[0],name:nameFromHeader(response.headers.get('content-disposition'))}
-      },location.origin)
+      const result=await makePackage(doc,title,pageId,fetchAsset,location.origin)
       download(result.zip.slice().buffer,'application/zip',label+'.zip')
       setNotice(['已生成图文包，含 '+result.manifest.assets.length+' 个附件。解压后打开 index.html 即可阅读。',...result.manifest.warnings].join(' '))
     })
@@ -92,6 +111,27 @@ export default function Exchange({doc,title,pageId,onImport}: Props) {
         <button type="button" disabled={!!busy || !doc} onClick={md}>下载 Markdown</button>
         <button type="button" disabled={!!busy || !doc} onClick={zip}>下载图文 ZIP</button>
       </div>
+      {tree.length>0 && <details className="tf-tree-export">
+        <summary>按页面树导出资料包</summary>
+        <p>当前页使用打开的正文，子页使用服务器上的内容。只导出所选页面及附件，不含讨论、答卷和历史。最多 100 页、128 MiB，仅供离线阅读。</p>
+        <div className="exchange-actions">
+          <button disabled={!!busy} onClick={()=>setSelected(new Set(tree.map(p=>p.id)))}>全选子页</button>
+          <button disabled={!!busy} onClick={()=>setSelected(new Set())}>只选当前页</button>
+        </div>
+        <div className="tf-tree-list">
+          {tree.map(item=><label key={item.id} style={{paddingLeft:Math.min(10,item.depth)*12}}>
+            <input type="checkbox" disabled={!!busy || !item.depth} checked={!item.depth || selected.has(item.id)}
+              onChange={e=>{
+                const next=new Set(selected)
+                if (e.target.checked) next.add(item.id)
+                else next.delete(item.id)
+                setSelected(next)
+              }} />
+            {item.title}
+          </label>)}
+        </div>
+        <button disabled={!!busy} onClick={exportTree}>下载资料包 ZIP（{tree.filter(item=>!item.depth || selected.has(item.id)).length} 页）</button>
+      </details>}
     </div>}
     <div className="exchange-section">
       <h3>导入为新文档</h3>

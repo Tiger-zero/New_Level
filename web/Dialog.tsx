@@ -12,6 +12,7 @@ export type Modal = {
     | 'delete'
     | 'trash'
     | 'search'
+    | 'graph'
     | 'history'
     | 'retention'
     | 'backups'

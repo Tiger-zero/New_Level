@@ -198,6 +198,41 @@ test('ZIP 离线资源、HTML 转义、哈希及重新导入时的块和附件�
   await assert.rejects(openPackage(zipSync(bad,{level:0})),/不支持的文件路径/)
 })
 
+test('资料包只读取勾选页面，同名页面独立、去重附件，未选链接只保留文字',async()=>{
+  const {branch, treePackage}=await server.ssrLoadModule('/web/portable.ts')
+  const root=id(), child=id(), other=id(), asset=id(), target=id(), origin='http://nas'
+  const page=(id,parentId,deletedAt=null)=>({id,parentId,deletedAt,title:'同名 <script>'})
+  const tree=branch(root,[page(root,null),page(child,root),page(other,root),page(id(),child,'yesterday'),page(id(),null)])
+  assert.deepEqual(tree.map(p=>[p.id,p.depth]),[[root,0],[child,1],[other,1]])
+  const link=href=>text('参考内容',[{type:'link',attrs:{href}}])
+  const seen=[]
+  let count=0
+  const result=await treePackage(tree.slice(0,2),async item=>{
+    seen.push(item.id)
+    return {type:'doc',content:[
+      block('image',[],{assetId:asset, src:'/api/assets/'+asset}),
+      block('paragraph',[link(origin+'/p/'+child+'#b-'+target), link('/p/'+other), link(origin+'/share#secret')]),
+    ]}
+  },async key=>{
+    assert.equal(key,asset)
+    count++
+    return {data:new Uint8Array([0,1]),mime:'image/png'}
+  },origin)
+  assert.equal(count,1)
+  assert.deepEqual(seen,[root,child])
+  const files=unzipSync(result.zip)
+  assert.equal(Object.keys(files).length,4)
+  assert.ok(files['pages/'+child+'.html'])
+  assert.ok(strFromU8(files['index.html']).includes('同名 &lt;script&gt;'))
+  const html=strFromU8(files['pages/'+root+'.html'])
+  assert.ok(html.includes(child+'.html#b-'+target))
+  assert.ok(html.includes('../assets/'+asset+'.png'))
+  assert.ok(html.includes('参考内容'))
+  assert.ok(!html.includes(other) && !html.includes('secret') && !html.includes(origin))
+  assert.equal(result.omitted,true)
+  await assert.rejects(treePackage(Array(101).fill(tree[0])),/100 页/)
+})
+
 test('merged cells keep their position in Markdown and retain spans and widths in portable HTML',async()=>{
   const cell=(s,attrs)=>block('tableCell',[block('paragraph',[text(s)])],attrs)
   const doc={type:'doc',content:[block('table',[

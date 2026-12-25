@@ -1,4 +1,5 @@
 const paths: Record<string, string> = {
+  present: 'M3 4h18v13H3zM12 17v4m-4 0h8M10 8l5 3-5 3z',
   share: 'M8 11l8-5M8 13l8 5M8 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM22 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM22 19a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z',
   tasks: 'M3 6l2 2 4-5M3 16l2 2 4-5M12 6h9m-9 10h9',
   today: 'M6 5h12q2 0 2 2v12q0 2-2 2H6q-2 0-2-2V7q0-2 2-2ZM8 3v4m8-4v4M4 10h16m-8 3v5m-2.5-2.5h5',
