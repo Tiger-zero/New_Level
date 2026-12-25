@@ -2,13 +2,9 @@ name: Compose validation
 
 on:
   workflow_dispatch:
+  # The Docker Hub plan runs these checks on main and pull requests.
   push:
-    paths:
-      - '**/*compose*.y*ml'
-      - 'scripts/check_compose.py'
-      - 'tests/test_compose.py'
-      - '.github/workflows/compose.yml'
-  pull_request:
+    branches-ignore: [main]
     paths:
       - '**/*compose*.y*ml'
       - 'scripts/check_compose.py'

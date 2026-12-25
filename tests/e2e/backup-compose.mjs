@@ -11,6 +11,8 @@ import { chromium } from 'playwright-core'
 import { diagram } from './manual.mjs'
 import { downCompose, psqlArgs, runCompose, setupCode, writeTestCompose } from './compose-helper.mjs'
 
+const backupTrigger = process.env.E2E_BACKUP_TRIGGER ?? 'timer'
+assert(['timer', 'cli'].includes(backupTrigger), 'E2E_BACKUP_TRIGGER 仅支持 timer 或 cli')
 const prefix = 'thinkflow-drill-' + randomUUID()
 const dir = await mkdtemp(join(resolve(process.env.E2E_NAS_TMPDIR || tmpdir()), prefix + '-'))
 const source = 'source', target = 'target'
@@ -205,20 +207,28 @@ try {
   } finally { exec('mv', live + '.missing', live) }
   console.log('PASS 同大小附件损坏被检出，源附件缺失时记录失败且不发布残缺备份')
 
-  // Midnight is already due in Shanghai. Wait for the real minute timer, without touching SQL.
+  // Midnight is already due in Shanghai. By default exercise the real minute timer.
   const policy = { enabled: true, time: '00:00', timeZone: 'Asia/Shanghai', keepDays: 2 }
   await page.getByRole('checkbox', { name: '自动备份' }).check()
   await page.getByLabel('每日时间').fill(policy.time)
   await page.getByLabel('保留天数').fill(String(policy.keepDays))
   assert.deepEqual(await click('保存计划', 'PUT', '/api/backups'), policy)
-  const deadline = Date.now() + 90000
+  // The CLI runs the same due check as the timer. An empty ID is possible if
+  // the timer won the claim, but exactly one automatic backup must still succeed.
+  const runDue = () => exec('timeout', '-k', '5s', '30s', 'thinkflow', 'backup-due')
+  const cliId = backupTrigger === 'cli' ? runDue() : null
+  const waitSeconds = backupTrigger === 'cli' ? 10 : 90
+  const deadline = Date.now() + waitSeconds * 1000
   let result = await status()
   while (!result.items.some(v => v.automatic && v.id === result.last?.id) && Date.now() < deadline) {
     await delay(1500)
     result = await status()
   }
   const scheduled = result.items.find(v => v.automatic && v.id === result.last?.id)
-  assert(scheduled, '90 秒内未生成定时备份')
+  assert(scheduled, `${backupTrigger} 触发后 ${waitSeconds} 秒内未生成定时备份`)
+  assert.equal(result.items.filter(v => v.automatic).length, 1)
+  if (cliId) assert.equal(scheduled.id, cliId)
+  if (backupTrigger === 'cli') assert.equal(runDue(), '', '同一到期计划不可重复执行')
   assert(result.items.some(v => v.id === manual))
   assert(result.last.ok && result.last.id === scheduled.id)
   assert.deepEqual(result.policy, policy)
@@ -228,7 +238,7 @@ try {
   await button('校验备份 ' + scheduled.id).waitFor()
   await page.getByText('上次备份成功', { exact: true }).waitFor()
   await screenshot(page, '06-schedule')
-  console.log('PASS 到期计划自动执行、成功状态更新、保留手动备份')
+  console.log(`PASS 到期计划自动执行（${backupTrigger}）、成功状态更新、保留手动备份`)
 
   up(target, 'postgres')
   assert.throws(() => restore(manual), /附件|校验/)

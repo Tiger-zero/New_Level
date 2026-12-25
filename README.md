@@ -66,9 +66,22 @@ docker build -t localhost/thinkflow:postgres-18.7 ./deploy/postgres
 
 在 GitHub 仓库的 **Settings → Secrets and variables → Actions** 中，添加仓库变量 `DOCKERHUB_IMAGE`（格式为 `命名空间/仓库名`），以及仓库 Secrets `DOCKERHUB_USERNAME` 和 `DOCKERHUB_TOKEN`。使用已创建的 Docker Hub 镜像仓库，令牌需有该仓库的读取、推送权限。
 
-向默认分支首次合入发布配置，以及之后推送应用代码、依赖或构建配置变更时，**Docker Hub** 工作流会构建并发布镜像。仅修改文档会跳过自动发布。Pull Request 会测试构建，Docker Hub 凭据仅供发布作业使用。也可在 **Actions → Docker Hub → Run workflow** 选择默认分支手动触发。
+向 `main` 推送应用代码、依赖、构建或发布配置变更时，**Docker Hub** 工作流会在测试通过后自动发布。Pull Request 只测试，只有发布作业能使用 Docker Hub 凭据。发布前会用根目录唯一的 `compose.yaml`、候选镜像和随机回环端口启动独立测试项目。可用 `python3 scripts/check_compose.py` 在本地复查模板。
 
-独立的只读工作流检查根目录的 `compose.yaml`。可在本地运行 `python3 scripts/check_compose.py` 复查。发布新镜像前，工作流会使用模板的临时副本、候选镜像和随机回环端口启动独立测试项目。
+[分级测试规则](scripts/ci_plan.py)会检查整次推送或合并的文件，混合改动取最高档。在 Actions 的运行摘要中可查看 `tier`、`backup` 和 `publish`。对比基准缺失时执行全量检查并暂停发布。
+
+| 变更 | 检查范围 |
+| --- | --- |
+| 仅文档 | 只判断改动范围 |
+| 仅 Compose 备注或模板校验代码 | 校验唯一模板、三个服务、权限、目录与凭据，运行模板回归测试 |
+| 仅单元测试或独立前端浏览器测试 | 运行基础测试，涉及浏览器时加前端构建与对应浏览器检查，跳过镜像 |
+| 普通界面 | 前后端和协作测试、前端构建、AMD64 与 ARM64 三服务启动、AMD64 两组浏览器回归及 NAS 初始化与重建 |
+| 编辑器、草稿、离线保存和版本恢复 | 在界面检查上增加草稿与整站恢复演练 |
+| 后端、数据库、协作服务、备份面板、部署、依赖和工作流 | 在编辑器检查上增加数据库初始化、NAS 权限、备份恢复与并发写入演练 |
+
+仅调整测试不会发布镜像。涉及容器的端到端测试脚本变更仍运行全量检查。普通全量检查通过 `thinkflow backup-due` 触发到期备份，涉及调度入口、备份服务、迁移或部署配置时等待真实定时器。每周日北京时间 04:17 计划执行完整 CI 检查，包括定时备份与历史自动清理，不发布。
+
+在 **Actions → Docker Hub → Run workflow** 中，默认的 `release` 只在默认分支全量测试后发布。选择 `full`、`editor` 或 `ui` 可以单独验证各档耗时，均不发布。**Compose validation** 仍可手动运行，也会在其他分支推送模板相关变更时运行。
 
 应用的首个版本标签为 `0.00`，后续依次为 `0.0.1`、`0.0.2` 等。Git 标签 `v0.00`、`v0.0.1` 等指向对应源码。新提交发布成功时，固定版本、`sha-<完整提交 SHA>` 和 `latest` 指向同一个 amd64/arm64 镜像清单。中断后可在该次运行中选择 **Re-run failed jobs**，工作流会核对已有镜像摘要并补齐标签。较旧提交重跑时保留新版 `latest`。版本与重试规则可用 `python3 tests/test_publish_image.py` 验证。
 

@@ -7,8 +7,20 @@ if [[ $# -lt 1 || $# -gt 3 ]]; then
 fi
 database=${2:-localhost/thinkflow:postgres-18.7}
 collaboration=${3:-localhost/thinkflow:collaboration}
-docker image inspect "$1" "$database" "$collaboration" --format 'Testing {{.Id}} ({{.Os}}/{{.Architecture}})'
+images=$(docker image inspect "$1" "$database" "$collaboration" --format 'Testing {{.Id}} ({{.Os}}/{{.Architecture}})')
+printf '%s\n' "$images"
 root=$(cd "$(dirname "$0")/../.." && pwd)
+# Only reuse the first step's probes within an AMD64 browser job. Standalone
+# runs, ARM64 and any change to a tagged image or the template get all checks.
+probes=full
+fingerprint=
+if [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ARCH:-} == X64 && -n ${GITHUB_ENV:-} && -n ${CHROMIUM_PATH:-} ]]; then
+  fingerprint=$({ printf '%s\n' "$images"; cat "$root/compose.yaml"; } | sha256sum | cut -d' ' -f1)
+  if [[ ${THINKFLOW_SUITE:-} == features && ${THINKFLOW_VERIFIED_IMAGES:-} == "$fingerprint" ]]; then
+    probes=reuse
+    echo 'Reusing image probes from the first suite, starting a fresh Compose project'
+  fi
+fi
 umask 077
 work=$(mktemp -d)
 unset PUID PGID
@@ -59,49 +71,53 @@ trap cleanup EXIT
    and .services.postgres.environment.POSTGRES_PASSWORD == env.POSTGRES_PASSWORD
    and any(.services.postgres.volumes[]; .target == "/var/lib/postgresql")' >/dev/null
 "${compose[@]}" up --no-build --pull never --wait --wait-timeout 240 -d app
-"${compose[@]}" exec -T collaboration node --input-type=module -e '
-  import assert from "node:assert/strict"
-  assert.notEqual(process.getuid(), 0)
-  assert(process.env.COLLAB_SECRET.length >= 32)
-  assert.equal(process.env.DB_PASSWORD, undefined)
-  assert.equal(process.env.POSTGRES_PASSWORD, undefined)
-  for (const url of ["http://app:8080/api/live/internal", "http://127.0.0.1:1234/invalidate"]) {
-    const response = await fetch(url, { method: "POST", signal: AbortSignal.timeout(5000) })
-    assert.equal(response.status, 403, url)
-  }
-'
-echo 'PASS internal collaboration endpoints reject unauthenticated requests'
-"${compose[@]}" exec -T postgres sh -ec 'test "$PGDATA" = /var/lib/postgresql/18/docker && test "$(cat "$PGDATA/PG_VERSION")" = 18'
-"${compose[@]}" exec -T postgres psql -U "$DB_USER" -d "$DB_NAME" -Atc \
-  "SELECT current_setting('server_version_num'), rolsuper FROM pg_roles WHERE rolname = current_user" | grep -Fx '180007|f'
-"${compose[@]}" exec -T app sh -ec 'grep -Eq "^Uid:[[:space:]]+1000[[:space:]]" /proc/1/status && ! command -v node && test -n "$DB_PASSWORD" && test -z "${POSTGRES_PASSWORD+x}" && test ! -e /run/doc-auth'
-for tool in pg_dump pg_restore; do
-  "${compose[@]}" exec -T app "$tool" --version | grep -F '(PostgreSQL) 18.7 '
-done
 base="http://$("${compose[@]}" port app 8080)"
 http=(curl --fail --silent --show-error --max-time 20)
 "${http[@]}" "$base/api/health" | jq -e '.status == "ok"' >/dev/null
 "${http[@]}" "$base/api/setup" | jq -e '.required == true' >/dev/null
-"${http[@]}" "$base/" -o "$work/index.html"
-grep -Fq '<title>Thinkflow' "$work/index.html"
-grep -Fq '<div id="root">' "$work/index.html"
-script=$(sed -n 's/.*src="\(\/assets\/[^"]*\.js\)".*/\1/p' "$work/index.html" | head -n1)
-[[ -n "$script" ]]
-"${http[@]}" "$base$script" -o "$work/client.js"
-[[ -s "$work/client.js" ]]
+if [[ $probes == full ]]; then
+  "${compose[@]}" exec -T collaboration node --input-type=module -e '
+    import assert from "node:assert/strict"
+    assert.notEqual(process.getuid(), 0)
+    assert(process.env.COLLAB_SECRET.length >= 32)
+    assert.equal(process.env.DB_PASSWORD, undefined)
+    assert.equal(process.env.POSTGRES_PASSWORD, undefined)
+    for (const url of ["http://app:8080/api/live/internal", "http://127.0.0.1:1234/invalidate"]) {
+      const response = await fetch(url, { method: "POST", signal: AbortSignal.timeout(5000) })
+      assert.equal(response.status, 403, url)
+    }
+  '
+  echo 'PASS internal collaboration endpoints reject unauthenticated requests'
+  "${compose[@]}" exec -T postgres sh -ec 'test "$PGDATA" = /var/lib/postgresql/18/docker && test "$(cat "$PGDATA/PG_VERSION")" = 18'
+  "${compose[@]}" exec -T postgres psql -U "$DB_USER" -d "$DB_NAME" -Atc \
+    "SELECT current_setting('server_version_num'), rolsuper FROM pg_roles WHERE rolname = current_user" | grep -Fx '180007|f'
+  "${compose[@]}" exec -T app sh -ec 'grep -Eq "^Uid:[[:space:]]+1000[[:space:]]" /proc/1/status && ! command -v node && test -n "$DB_PASSWORD" && test -z "${POSTGRES_PASSWORD+x}" && test ! -e /run/doc-auth'
+  for tool in pg_dump pg_restore; do
+    "${compose[@]}" exec -T app "$tool" --version | grep -F '(PostgreSQL) 18.7 '
+  done
+  "${http[@]}" "$base/" -o "$work/index.html"
+  grep -Fq '<title>Thinkflow' "$work/index.html"
+  grep -Fq '<div id="root">' "$work/index.html"
+  script=$(sed -n 's/.*src="\(\/assets\/[^"]*\.js\)".*/\1/p' "$work/index.html" | head -n1)
+  [[ -n "$script" ]]
+  "${http[@]}" "$base$script" -o "$work/client.js"
+  [[ -s "$work/client.js" ]]
+fi
 password=$(openssl rand -hex 24)
 printf '%s\n' "$password" | "${compose[@]}" exec -T app thinkflow init smoke
 "${http[@]}" "$base/api/setup" | jq -e '.required == false' >/dev/null
-printf '{"username":"smoke","password":"%s"}' "$password" |
-  "${http[@]}" -c "$work/cookie" -H 'Content-Type: application/json' --data-binary @- "$base/api/login" |
-  jq -e '.username == "smoke"' >/dev/null
-body='{"title":"镜像启动检查","doc":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"正文读写"}]}]}}'
-page=$("${http[@]}" -b "$work/cookie" -H 'Content-Type: application/json' --data "$body" "$base/api/pages" | jq -er '.id')
-"${http[@]}" -b "$work/cookie" "$base/api/pages/$page" |
-  jq -e '.version == 1 and .doc.content[0].content[0].text == "正文读写"' >/dev/null
-backup=$("${http[@]}" -b "$work/cookie" -X POST "$base/api/backups" | jq -er '.id')
-"${compose[@]}" exec -T app thinkflow verify "$backup"
-echo 'PASS PostgreSQL health, frontend JS, native password hashing, login, page creation and readback'
+if [[ $probes == full ]]; then
+  printf '{"username":"smoke","password":"%s"}' "$password" |
+    "${http[@]}" -c "$work/cookie" -H 'Content-Type: application/json' --data-binary @- "$base/api/login" |
+    jq -e '.username == "smoke"' >/dev/null
+  body='{"title":"镜像启动检查","doc":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"正文读写"}]}]}}'
+  page=$("${http[@]}" -b "$work/cookie" -H 'Content-Type: application/json' --data "$body" "$base/api/pages" | jq -er '.id')
+  "${http[@]}" -b "$work/cookie" "$base/api/pages/$page" |
+    jq -e '.version == 1 and .doc.content[0].content[0].text == "正文读写"' >/dev/null
+  backup=$("${http[@]}" -b "$work/cookie" -X POST "$base/api/backups" | jq -er '.id')
+  "${compose[@]}" exec -T app thinkflow verify "$backup"
+  echo 'PASS PostgreSQL health, frontend JS, native password hashing, login, page creation and readback'
+fi
 if [[ -n "${CHROMIUM_PATH:-}" ]]; then
   export E2E_ORIGIN="$base" E2E_USER=smoke E2E_PASSWORD="$password"
   # Run the new workflows in a separate disposable project so every suite
@@ -120,3 +136,6 @@ fi
   index($0, ENVIRON["DB_PASSWORD"]) || index($0, ENVIRON["POSTGRES_PASSWORD"]) || index($0, ENVIRON["COLLAB_SECRET"]) { leaked = 1 }
   END { if (leaked) { print "Secret found in container logs"; exit 1 } }
 '
+if [[ -n $fingerprint && -z ${THINKFLOW_SUITE:-} ]]; then
+  echo "THINKFLOW_VERIFIED_IMAGES=$fingerprint" >> "$GITHUB_ENV"
+fi

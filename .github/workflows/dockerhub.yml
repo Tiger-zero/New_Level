@@ -2,37 +2,51 @@ name: Docker Hub
 
 on:
   pull_request:
-  workflow_dispatch:
   push:
-    branches: ['**']
-    paths:
-      - 'Dockerfile'
-      - '.dockerignore'
-      - 'package*.json'
-      - 'tsconfig*.json'
-      - 'vite.config.*'
-      - 'index.html'
-      - 'web/**'
-      - 'collaboration/**'
-      - 'public/**'
-      - '*.go'
-      - 'go.mod'
-      - 'go.sum'
-      - 'server/**'
-      - 'migrations/**'
-      - 'deploy/**'
-      - 'compose*.yaml'
-      - '.github/workflows/dockerhub.yml'
-      - '.github/scripts/smoke.sh'
-      - 'scripts/publish_image.py'
-      - '!**/*.md'
+    branches: [main]
+  schedule:
+    - cron: '17 20 * * 6' # Sunday 04:17 in Shanghai
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'release 在默认分支全量测试后发布，其他选项只测试'
+        type: choice
+        default: release
+        options: [release, full, editor, ui]
 
 permissions:
   contents: read
 
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tier: ${{ steps.changes.outputs.tier }}
+      publish: ${{ steps.changes.outputs.publish }}
+      backup: ${{ steps.changes.outputs.backup }}
+      retention: ${{ steps.changes.outputs.retention }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: changes
+        name: Select checks for the entire diff
+        run: python3 -m scripts.ci_plan
+      - name: Verify test selection and release guards
+        if: steps.changes.outputs.tier != 'docs'
+        run: python3 -m unittest discover -s tests -p test_ci_plan.py
+      - name: Validate the standalone Compose template
+        if: steps.changes.outputs.tier != 'docs'
+        run: python3 scripts/check_compose.py
+      - name: Check changes to the deployment template and validator
+        if: steps.changes.outputs.compose_tests == 'true'
+        run: python3 -m unittest discover -s tests -p test_compose.py
+
   test:
-    if: github.event_name == 'pull_request' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    needs: plan
+    if: needs.plan.outputs.tier != 'docs' && needs.plan.outputs.tier != 'compose'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -52,13 +66,16 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
-          package-manager-cache: false
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            collaboration/package-lock.json
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version: '1.26.x'
           check-latest: true
-      - run: npm ci
-      - run: npm ci --prefix collaboration
+      - run: npm ci --no-audit --no-fund
+      - run: npm ci --prefix collaboration --no-audit --no-fund
       - run: npm test --prefix collaboration
       - name: Use matching PostgreSQL tools for backup and restore tests
         run: |
@@ -84,9 +101,8 @@ jobs:
           TEST_DATABASE_URL: postgres://postgres:integration-test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
       - name: Test release numbering and recovery
         run: python3 -m unittest discover -s tests -p test_publish_image.py
-      - name: Validate the standalone Compose template
-        run: python3 scripts/check_compose.py
-      - name: Check the backup panel and notification acknowledgements
+      - name: Check backups, editor input and writing in Chromium
+        if: needs.plan.outputs.tier != 'unit'
         run: |
           npm run build
           export CHROMIUM_PATH="$(command -v google-chrome)"
@@ -95,7 +111,8 @@ jobs:
           node tests/e2e/writing-tools.mjs
 
   image:
-    needs: test
+    needs: [plan, test]
+    if: contains(fromJSON('["ui","editor","full"]'), needs.plan.outputs.tier)
     strategy:
       fail-fast: false
       matrix:
@@ -115,18 +132,31 @@ jobs:
         if: matrix.platform == 'linux/amd64'
         with:
           node-version: '24'
-          package-manager-cache: false
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            collaboration/package-lock.json
       - name: Prepare browser regression tests for the production image
         if: matrix.platform == 'linux/amd64'
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           chrome=$(command -v google-chrome)
           echo "CHROMIUM_PATH=$chrome" >> "$GITHUB_ENV"
-      - name: Build and start the production image on its native architecture
+      - name: Build the production app on its native architecture
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          load: true
+          tags: new-level:smoke
+          cache-from: type=gha,scope=app-${{ runner.arch }}
+          cache-to: type=gha,scope=app-${{ runner.arch }},mode=max,ignore-error=true
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: 'false'
+      - name: Build the companion images and verify the three services
         env:
           PLATFORM: ${{ matrix.platform }}
         run: |
-          docker buildx build --platform "$PLATFORM" --load -t new-level:smoke .
           docker buildx build --platform "$PLATFORM" --load -t new-level:postgres-smoke deploy/postgres
           docker buildx build --platform "$PLATFORM" --load -t new-level:collaboration-smoke collaboration
           .github/scripts/smoke.sh new-level:smoke new-level:postgres-smoke new-level:collaboration-smoke
@@ -135,24 +165,23 @@ jobs:
         env:
           THINKFLOW_SUITE: features
         run: .github/scripts/smoke.sh new-level:smoke new-level:postgres-smoke new-level:collaboration-smoke
-      - name: Check database initialization, restored drafts and backups under load
+      - name: Run deployment checks (${{ needs.plan.outputs.tier }})
         if: matrix.platform == 'linux/amd64'
         env:
           THINKFLOW_IMAGE: new-level:smoke
           THINKFLOW_POSTGRES_IMAGE: new-level:postgres-smoke
           THINKFLOW_COLLABORATION_IMAGE: new-level:collaboration-smoke
-        run: |
-          node tests/e2e/postgres-init.mjs "$THINKFLOW_POSTGRES_IMAGE"
-          node tests/e2e/restored-draft.mjs
-          node tests/e2e/nas-permissions.mjs
-          node tests/e2e/backup-compose.mjs
-          node tests/e2e/backup-concurrency.mjs
-          node tests/e2e/nas-compose.mjs
-          node tests/e2e/restore-compose.mjs
+          TIER: ${{ needs.plan.outputs.tier }}
+          E2E_BACKUP_TRIGGER: ${{ needs.plan.outputs.backup }}
+          E2E_WAIT_RETENTION: ${{ needs.plan.outputs.retention }}
+        run: .github/scripts/deployment-tests.sh "$TIER"
 
   publish:
-    needs: image
-    if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    needs: [plan, image]
+    if: >-
+      needs.plan.outputs.publish == 'true' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'release'))
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
