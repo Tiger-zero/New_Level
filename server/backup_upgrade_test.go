@@ -58,7 +58,7 @@ func TestRestorePendingLiveV005(t *testing.T) {
 	var valid bool
 	err = target.db.QueryRow(ctx, `
 		SELECT p.head_version=2 AND v.guest AND v.doc=$2::jsonb
-		  AND b.linked_pages=ARRAY[$3::uuid]
+		  AND b.linked_pages=ARRAY[$3::uuid] AND NOT b.task_done
 		  AND NOT EXISTS(SELECT FROM live_documents)
 		  AND to_regnamespace('thinkflow_restore_in_progress') IS NULL
 		FROM pages p JOIN page_versions v ON (v.page_id,v.version)=(p.id,p.head_version)

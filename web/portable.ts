@@ -96,7 +96,16 @@ function portableHtml(doc:DocNode,title:string,resolve:(n:DocNode)=>string, link
       case 'orderedList': return tag('ol',' start="'+(Number(n.attrs?.start)||1)+'"')
       case 'listItem': return tag('li')
       case 'taskItem': return '<li'+id+'>'+ (n.attrs?.checked?'☑ ':'☐ ')+c+'</li>'
-      case 'table': return tag('table')
+      case 'table': {
+        const columns = (n.content?.[0]?.content || []).map(cell => {
+          const span = Math.min(1000,Math.max(1,Number(cell.attrs?.colspan) || 1))
+          return Array.from({length:span},(_,i) => {
+            const width = cell.attrs?.colwidth?.[i]
+            return Number.isInteger(width) && width > 0 && width <= 65535 ? '<col style="width:'+width+'px">' : '<col>'
+          }).join('')
+        }).join('')
+        return '<div style="overflow-x:auto"><table'+id+'><colgroup>'+columns+'</colgroup>'+c+'</table></div>'
+      }
       case 'tableRow': return tag('tr')
       case 'tableCell': case 'tableHeader': return tag(n.type==='tableCell'?'td':'th',' colspan="'+(Number(n.attrs?.colspan)||1)+'" rowspan="'+(Number(n.attrs?.rowspan)||1)+'"')
       case 'image': return '<figure'+id+'><img loading="lazy" src="'+esc(resolve(n))+'" alt="'+esc(n.attrs?.alt)+'"></figure>'

@@ -5,6 +5,8 @@ import { uuid, type Doc, type Page, type RoomState } from './data'
 import { liveExtensions, LiveBar, useLive } from './live'
 import { useBlockReferences } from './editor/useBlockReferences'
 import { inlineCommand, localStamp, menuOptions, tableSize, typedCommand, type MenuQuery } from './editor/commands'
+import { BlockPicker, type PickBlock } from './editor/BlockPicker'
+import { canConvert, splitDistinctCells } from './editor/blockActions'
 import { PageDetails, useEditProtection } from './editor/PageDetails'
 import { Icon as WorkspaceIcon } from './icons'
 import { blockEdit, type BlockEdit } from './editor/changes'
@@ -72,6 +74,7 @@ function Editor(props: Props) {
   })
   const [folded, setFolded] = useState<Set<string>>(readFolds)
   const [active, setActive] = useState('')
+  const [pickBlock,setPickBlock] = useState<PickBlock>()
   const [moving, setMoving] = useState<string | null>(null)
   const [gutter, setGutter] = useState<Gutter | null>(null)
   const [blockMenu, setBlockMenu] = useState<(Point & { id: string }) | null>(null)
@@ -213,6 +216,8 @@ function Editor(props: Props) {
       italic: ed?.isActive('italic'),
       link: ed?.isActive('link'),
       table: ed?.isActive('table'),
+      canMerge: ed?.isActive('table') && ed.can().mergeCells(),
+      canSplit: ed?.isActive('table') && ed.can().splitCell(),
       level: ed?.state.selection.$from.parent.type.name === 'heading'
         ? ed.state.selection.$from.parent.attrs.level : undefined,
     }),
@@ -276,6 +281,7 @@ function Editor(props: Props) {
     setFloating(null)
     setLink(null)
     setMoving(null)
+    setPickBlock(undefined)
     drag.current = ''
     setLine(null)
   }, [editor, readOnly])
@@ -513,6 +519,22 @@ function Editor(props: Props) {
       editor.view.focus()
       return
     }
+    if (key === 'snippet') {
+      const {doc,selection} = editor.state
+      let from = m?.kind === 'slash' ? m.start : selection.from
+      let to = selection.from
+      if (m?.kind === 'plus' && m.anchor) {
+        const at = blockOffset(doc,m.anchor)
+        if (at === null) return
+        from = to = at + doc.nodeAt(at)!.nodeSize
+      } else if (selection.$from.parent.type.spec.code || !selection.empty) {
+        setNotice('请先将光标放在要插入清单的正文位置。')
+        return
+      }
+      if (m?.kind === 'slash') dismissed.current = m.start
+      setPickBlock({kind:'snippet',doc,from,to})
+      return
+    }
     let chain=editor.chain()
     if (m?.kind==='slash') chain=chain.deleteRange({from:m.start,to:editor.state.selection.from})
     if (m?.kind==='plus' && m.anchor) {
@@ -638,7 +660,9 @@ function Editor(props: Props) {
     if (pos===null) return
     const node=editor.state.doc.nodeAt(pos)!
     setBlockMenu(null)
-    if (action==='link') {
+    if (action==='convert') {
+      setPickBlock({kind:'convert',doc:editor.state.doc,at:pos})
+    } else if (action==='link') {
       void copyBlockLink(blockMenu.id)
     } else if (action==='copy' || action==='delete') {
       const tr = closeHistory(editor.state.tr)
@@ -659,6 +683,8 @@ function Editor(props: Props) {
   const menuHeight = Math.min(270,innerHeight/2,Math.max(1,options.length)*(menu?.kind==='blockReference'?84:34)) + 84
   const menuTop = menu && inlineMenu && menu.y+menuHeight>innerHeight && menu.y>menuHeight+36
     ? menu.y-menuHeight-36 : menu?.y ?? 0
+  const blockAt = blockMenu && editor ? blockOffset(editor.state.doc,blockMenu.id) : null
+  const convertible = blockAt !== null && canConvert(editor?.state.doc.nodeAt(blockAt))
   const isHeadingMenu=blockMenu && outline.find(c=>c.id===blockMenu.id)
   return <div className={'editor-manuscript'+(props.desktopOutline?'':' outline-closed')+(outline.length || props.subpages.length?'':' outline-empty')+(readOnly?' is-reading':'')}>
     <div className="editor-work">
@@ -679,6 +705,8 @@ function Editor(props: Props) {
           <Button label="插入图片" icon="image" onClick={()=>choose('image')}/><Button label="插入表格" icon="table" pressed={format?.table} onClick={()=>choose('table')}/>
           <i/><Button label="撤销" icon="undo" onClick={()=>editor?.chain().focus().undo().run()}/><Button label="重做" icon="redo" onClick={()=>editor?.chain().focus().redo().run()}/>
           {editor && format?.table && <div className="editor-table-tools" role="group" aria-label="表格工具">
+            <button disabled={!format.canMerge} title="拖选相邻单元格后合并" onMouseDown={e=>e.preventDefault()} onClick={()=>editor.chain().focus().mergeCells().run()}>合并单元格</button>
+            <button disabled={!format.canSplit} title="将已合并的单元格拆分" onMouseDown={e=>e.preventDefault()} onClick={()=>splitDistinctCells(editor.view)}>拆分单元格</button>
             <button onMouseDown={e=>e.preventDefault()} onClick={()=>editor.chain().focus().addRowAfter().run()}>增加一行</button>
             <button onMouseDown={e=>e.preventDefault()} onClick={()=>editor.chain().focus().addColumnAfter().run()}>增加一列</button>
             <button onMouseDown={e=>e.preventDefault()} onClick={()=>editor.chain().focus().deleteRow().run()}>删除行</button>
@@ -728,7 +756,12 @@ function Editor(props: Props) {
     <Outline items={outline} numbers={numbers} toggleNumbering={toggleNumbering} subpages={props.subpages} onOpenPage={props.onOpenPage} active={active} folded={folded} readOnly={readOnly} open={props.outlineDrawerOpen} moving={moving} setMoving={setMoving}
       onClose={props.onCloseOutline} onJump={jump} onMove={move} onFold={fold}/>
     <input ref={uploader} type="file" hidden multiple aria-label="选择上传文件" onChange={e=>{const files=Array.from(e.target.files||[]);e.target.value='';void queueFiles(files,uploadAt.current??editor?.state.selection.from??1,fileKind.current)}}/>
-    {blockMenu && <div role="menu" className="editor-popup editor-block-menu" style={place(blockMenu.x,blockMenu.y,isHeadingMenu?196:134,182)} onKeyDown={e=>{if (e.key==='Escape')setBlockMenu(null)}}>
+    {pickBlock && editor && <BlockPicker request={pickBlock} editor={editor} close={() => {
+      setPickBlock(undefined)
+      requestAnimationFrame(() => { if (!editor.isDestroyed) editor.view.focus() })
+    }} />}
+    {blockMenu && <div role="menu" className="editor-popup editor-block-menu" style={place(blockMenu.x,blockMenu.y,isHeadingMenu?224:160,182)} onKeyDown={e=>{if (e.key==='Escape')setBlockMenu(null)}}>
+      <button role="menuitem" disabled={!convertible} title={convertible ? '保留文字与链接' : '仅支持转换正文段落和标题'} onClick={()=>blockAction('convert')}>转换为…</button>
       <button role="menuitem" onClick={()=>blockAction('copy')}>创建块副本</button><button role="menuitem" onClick={()=>blockAction('link')}>复制块链接</button>
       {isHeadingMenu && <><button role="menuitem" onClick={()=>blockAction('fold')}>{folded.has(isHeadingMenu.id)?'展开章节':'折叠章节'}</button><button role="menuitem" onClick={()=>blockAction('move')}>移动整章…</button></>}
       <button role="menuitem" className="ws-danger" onClick={()=>blockAction('delete')}>删除此块</button>

@@ -15,6 +15,8 @@ export type Modal = {
     | 'history'
     | 'retention'
     | 'backups'
+    | 'daily'
+    | 'tasks'
     | 'compare'
     | 'recover'
     | 'settings'

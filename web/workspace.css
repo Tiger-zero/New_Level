@@ -28,6 +28,37 @@
   background: var(--ws-paper);
   accent-color: var(--ws-strong);
 }
+:root[data-theme=dark] {
+  color-scheme: dark;
+  --ws-paper: #1c1e21;
+  --ws-sidebar: #16181a;
+  --ws-surface: #25282c;
+  --ws-hover: #34373c;
+  --ws-line: #383b40;
+  --ws-border: #4e5259;
+  --ws-ink: #f1f1f0;
+  --ws-text: #dedfe1;
+  --ws-secondary: #c5c6ca;
+  --ws-muted: #a3a7b0;
+  --ws-icon: #adb0b8;
+  --ws-accent: #fe8689;
+  --ws-button: #b23f46;
+  --ws-strong: #ff9699;
+  --ws-active: #ffa3a6;
+  --ws-tint: #502e34;
+  --ws-danger: #ff888f;
+  --ws-shadow: 0 7px 26px rgb(0 0 0 / 40%);
+  --ws-overlay: rgb(0 0 0 / 58%);
+}
+:root[data-theme=dark] ::selection { background: #77434d; color: white }
+:root[data-theme=dark] .ws-sidebar-top > button { color: var(--ws-secondary) }
+:root[data-theme=dark] :is(.ws-notice,.share-warning,.guest-update) { color: #ffda9e; background: #3a3023 }
+:root[data-theme=dark] .ws-status.warn { color: #ffda9e }
+:root[data-theme=dark] :is(.ws-primary:enabled:hover,.ws-dialog button.ws-destructive,.editor-drop-line span) { background: #bf4550 }
+:root[data-theme=dark] .live-caret { border-left-color: color-mix(in srgb, var(--cursor) 58%, white) }
+:root[data-theme=dark] .live-selection { outline: 1px solid var(--ws-border) }
+.guest-bar { flex-wrap: wrap }
+.guest-bar select { color: var(--ws-secondary); font-size: 13px; background: var(--ws-paper); border: 1px solid var(--ws-line); border-radius: 6px; padding: 4px }
 * { box-sizing: border-box }
 body { margin: 0 }
 button, input, select, textarea { font: inherit; color: inherit }
@@ -494,7 +525,7 @@ main.ws-loading, .ws-login { min-height: 100dvh }
   gap: 12px;
 }
 .ws-dialog header { margin-bottom: 18px }
-.ws-dialog .ws-list select[aria-label="正文字号"] { width: auto }
+.ws-dialog .ws-list select { width: auto }
 .ws-app[data-type-size=small] .editor-prose { font-size: 14px }
 .ws-app[data-type-size=large] .editor-prose { font-size: 18px }
 .ws-app[data-type-size=xl] .editor-prose { font-size: 20px }
@@ -671,3 +702,21 @@ main.ws-loading, .ws-login { min-height: 100dvh }
   .ws-scrim, .editor-outline-backdrop { animation: shade-in 160ms ease-out }
   @keyframes shade-in { from { opacity: 0 } }
 }
+
+/* 日常计划 */
+.daily-settings { grid-template-columns: minmax(0, 1fr) }
+.daily-settings label { min-width: 0 }
+.daily-preview { background: var(--ws-surface); padding: 12px; border-radius: 8px }
+.daily-preview .ws-preview { max-height: 26dvh; overflow: auto; margin-top: 8px }
+.daily-preview b, .task-center small { color: var(--ws-muted); font-size: 12px }
+.daily-settings [role=alert], .task-center [role=alert] { color: var(--ws-danger) }
+.task-center [role=group] { display: flex; flex-wrap: wrap; gap: 4px; margin: 12px 0 }
+.ws-dialog .task-center button:not(.ws-icon) { border: none; font-weight: 400; text-align: left; font-size: 13px; padding: 6px }
+.task-center [role=group] button:last-child { margin-left: auto }
+.task-center [aria-pressed=true] { background: var(--ws-tint); color: var(--ws-active) }
+.task-center .ws-list { max-height: 49dvh }
+.task-center .ws-list > div { gap: 2px; padding: 3px 0 }
+.task-center input[type=checkbox] { width: 17px; height: 17px; cursor: pointer; flex: none }
+.task-center .ws-list > div button { flex: 1; min-width: 0 }
+.task-center .ws-list span { display: block; font-size: 15px }
+.task-center :checked + button span { color: var(--ws-muted); text-decoration: line-through }

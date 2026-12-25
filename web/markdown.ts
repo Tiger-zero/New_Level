@@ -204,14 +204,31 @@ export function writeMarkdown(doc: DocNode, resolve: Resolver = appAsset, link: 
         const children = url ? [n.type==='image' ? {type:'image',url,alt:name,title:n.attrs?.title || null} : {type:'link',url,children:[txt(name)]}] : [txt(name)]
         return {type:'paragraph',children}
       }
-      case 'table':
+      case 'table': {
+        const occupied: number[] = []
         if (c.some((row,index)=>(row.content || []).some(cell=>cell.type !== (index ? 'tableCell' : 'tableHeader'))))
           warnings.add('GFM 表格将首行作为表头，其他行作为正文。')
-        return {type:'table',children:c.map(row=>({type:'tableRow',children:(row.content || []).map(cell=>{
-        const simple = cell.content?.length===1 && cell.content[0].type==='paragraph' && !(Number(cell.attrs?.colspan)>1 || Number(cell.attrs?.rowspan)>1)
-        if (!simple) warnings.add('复杂表格单元格在 Markdown 中已展平。')
-        return {type:'tableCell',children:simple ? (cell.content![0].content || []).flatMap(inline) : [txt((cell.content||[]).map(textOf).join(' '))]}
-      })}))}
+        return {type:'table',children:c.map((row,r) => {
+          const cells: Md[] = []
+          const blank = () => cells.push({type:'tableCell',children:[]})
+          for (const cell of row.content || []) {
+            while (occupied[cells.length] > r) blank()
+            const cols = Math.max(1,Number(cell.attrs?.colspan) || 1)
+            const rows = Math.max(1,Number(cell.attrs?.rowspan) || 1)
+            if (!Number.isInteger(cols) || (cells.length+cols)*c.length > 100000)
+              throw new Error('表格过大，无法导出 Markdown。')
+            if (cols > 1 || rows > 1) warnings.add('Markdown 已展平合并单元格，文字保留在左上角。')
+            if (cell.attrs?.colwidth) warnings.add('Markdown 不保留表格列宽。')
+            const simple = cell.content?.length === 1 && cell.content[0].type === 'paragraph'
+            if (!simple) warnings.add('复杂表格单元格在 Markdown 中已展平。')
+            for (let i=0; i<cols; i++) occupied[cells.length+i] = r + rows
+            cells.push({type:'tableCell',children:simple ? (cell.content![0].content || []).flatMap(inline) : [txt((cell.content||[]).map(textOf).join(' '))]})
+            for (let i=1;i<cols;i++) blank()
+          }
+          while (cells.length < occupied.length) blank()
+          return {type:'tableRow',children:cells}
+        })}
+      }
       case 'horizontalRule': return {type:'thematicBreak'}
       default:
         if (n.type!=='paragraph') warnings.add('Markdown 未保留块类型：'+n.type)

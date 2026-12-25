@@ -3,6 +3,9 @@ import { createRoot } from 'react-dom/client'
 import App from './App'
 import { feature } from './feature'
 import './workspace.css'
+import { startTheme } from './Theme'
+
+startTheme()
 
 // Take the fingerprint before Vite injects links for dynamically loaded features.
 const release = Array.from(document.querySelectorAll('script[src], link[rel="stylesheet"], link[rel="modulepreload"]'))

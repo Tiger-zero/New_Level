@@ -197,3 +197,19 @@ test('ZIP 离线资源、HTML 转义、哈希及重新导入时的块和附件�
   bad['..\/invalid']=strToU8('')
   await assert.rejects(openPackage(zipSync(bad,{level:0})),/不支持的文件路径/)
 })
+
+test('merged cells keep their position in Markdown and retain spans and widths in portable HTML',async()=>{
+  const cell=(s,attrs)=>block('tableCell',[block('paragraph',[text(s)])],attrs)
+  const doc={type:'doc',content:[block('table',[
+    block('tableRow',[cell('合并',{rowspan:2,colspan:2,colwidth:[120,230]}),cell('右侧')]),
+    block('tableRow',[cell('备注')]),
+  ])]}
+  const {markdown,warnings}=writeMarkdown(doc)
+  assert(warnings.some(w=>w.includes('展平合并')))
+  assert(warnings.some(w=>w.includes('列宽')))
+  assert.equal(textOf(readMarkdown(markdown).doc.content[0].content[1].content[2]),'备注')
+  const pkg=await makePackage(doc,'检查表',id(),async()=>assert.fail(),'https://example.org')
+  const html=strFromU8(unzipSync(pkg.zip)['index.html'])
+  assert(html.includes('colspan="2" rowspan="2"'))
+  assert(html.includes('<col style="width:230px">'))
+})

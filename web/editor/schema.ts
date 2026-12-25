@@ -3,7 +3,8 @@ import { ContentsBlock } from './Contents'
 import { numberingPlugin } from './numbering'
 import StarterKit from '@tiptap/starter-kit'
 import Image from '@tiptap/extension-image'
-import { TableKit } from '@tiptap/extension-table'
+import { Table, TableKit } from '@tiptap/extension-table'
+import { columnResizing } from '@tiptap/pm/tables'
 import { TaskList, TaskItem } from '@tiptap/extension-list'
 import UniqueID from '@tiptap/extension-unique-id'
 import { Plugin } from '@tiptap/pm/state'
@@ -97,12 +98,25 @@ const ManuscriptID = UniqueID.extend({
   },
 }).configure({ types: blockTypes })
 
+// A live editor starts read-only until first sync. Tiptap checks the initial
+// editable state only once, but the resize plugin itself checks view.editable
+// on each mouse event, so it is safe to attach it before the handshake.
+const ManuscriptTable = Table.extend({
+  addProseMirrorPlugins() {
+    const plugins = this.parent?.() || []
+    if (this.editor.isEditable) return plugins
+    const {cellMinWidth, handleWidth, lastColumnResizable} = this.options
+    return [columnResizing({handleWidth, cellMinWidth, defaultCellMinWidth: cellMinWidth,
+      lastColumnResizable, View: null}), ...plugins]
+  },
+}).configure({resizable:true, cellMinWidth:72, handleWidth:5})
+
 export const manuscriptExtensions = [
   // A page directory belongs to the document, never inside a list, quote or table.
   Node.create({ name: 'doc', topNode: true, content: '(block | tableOfContents)+' }),
   ContentsBlock,
   StarterKit.configure({ document: false, trailingNode: false, link: { openOnClick: false, isAllowedUri: validHref, HTMLAttributes: { rel: 'noopener noreferrer', target: null } } }),
-  ManuscriptImage, Attachment, TableKit.configure({ table: { resizable: false } }),
+  ManuscriptImage, Attachment, ManuscriptTable, TableKit.configure({ table: false }),
   TaskList, TaskItem.configure({ nested: true }), ManuscriptID,
   Extension.create({
     name: 'manuscriptChapterState',

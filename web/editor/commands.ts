@@ -15,6 +15,7 @@ export const blockCommands = [
   ['bullet','无序列表','list','lb','bullet list liebiao wxlb'],
   ['ordered','有序列表','ordered','szlb','数字列表 ordered list liebiao'],
   ['task','待办列表','task','dblb','task todo 任务清单 daiban'],
+  ['snippet','常用清单','task','snippet','片段 模板 巡检 摘录 会议 qingdan'],
   ['quote','引用','quote','yswz','引述文字 quote yinyong'],
   ['image','图片','image','tp','image tupian photo'],
   ['file','附件','attach','fj','attachment file fujian'],

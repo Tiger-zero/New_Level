@@ -9,10 +9,11 @@ import {
   useSyncExternalStore,
   type FormEvent,
 } from 'react'
+import { ThemePicker } from './Theme'
 import BackupNotice from './BackupNotice'
 import { Tool } from './Controls'
 import CommandHelp from './CommandHelp'
-import { dailyDoc, TemplatePicker, templateDoc } from './Templates'
+import { dailyDoc, DailySettings, TemplatePicker, templateDoc } from './Templates'
 import Dialog, { type Modal } from './Dialog'
 import { feature } from './feature'
 import { useQuietTools, useReadingDrawer } from './reading'
@@ -40,6 +41,7 @@ const Editor = feature(
   () => import('./Editor'),
   <p className="ws-loading" role="status">正在加载编辑器…</p>,
 )
+const Tasks = feature('我的待办', () => import('./Tasks'))
 const Exchange = feature('导入与导出', () => import('./Exchange'))
 const VersionHistory = feature('版本历史', () => import('./VersionHistory'))
 const VersionPreview = feature('版本预览', () => import('./VersionPreview'))
@@ -679,6 +681,8 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     history: '版本历史',
     retention: '历史版本保留',
     backups: '备份与恢复',
+    daily: '今日速记设置',
+    tasks: '我的待办',
     compare: '对照版本',
     recover: '找回其他草稿',
     settings: '工作区设置',
@@ -978,6 +982,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
           )}
           {modal.type === 'search' && (
             <Search currentId={current?.id} initialQuery={modal.query || ''} userId={user.id} pages={livePages} recent={recent} ancestors={ancestors}
+              onReference={(id,block) => {close(); showReference(id,block)}}
               onOpen={(id, block) => {
                 close()
                 void open(id, block)
@@ -1049,6 +1054,9 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
           )}
           {modal.type === 'retention' && <Retention />}
           {modal.type === 'backups' && <Backups />}
+          {modal.type === 'daily' && <DailySettings pages={livePages} ancestors={ancestors} close={close} />}
+          {modal.type === 'tasks' && <Tasks userId={user.id} active={active} editor={activeEditor}
+            writer={id => writers.current.get(id)} onOpen={(id,block) => { close(); void open(id,block) }} />}
           {modal.type === 'settings' && (
             <div className="ws-list">
               <div>
@@ -1067,6 +1075,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
                   }}
                 />
               </div>
+              <div><span>外观主题</span><ThemePicker /></div>
               <div>
                 <span>正文字号</span>
                 <select aria-label="正文字号" value={font} onChange={e => {
@@ -1087,6 +1096,9 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
                 <span>专注模式快捷键</span>
                 <kbd>F8</kbd>
               </div>
+              <button className="ws-retention-link" onClick={() => manage('daily')}>
+                <Icon name="today" />今日速记设置<Icon name="chev" size={15} />
+              </button>
               <button className="ws-retention-link" onClick={() => manage('retention')}>
                 <Icon name="history" />历史版本保留<Icon name="chev" size={15} />
               </button>

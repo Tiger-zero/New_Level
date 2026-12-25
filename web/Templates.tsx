@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { lazy, useEffect, useState } from 'react'
 import { api, copyDoc, type Doc, type Page, type Snapshot } from './data'
 
 // The create-page endpoint assigns fresh block IDs to built-in templates.
@@ -76,4 +76,72 @@ export async function templateDoc(form: FormData): Promise<Doc | undefined> {
   const template = templates.find(t => t.id === choice)
   if (!template) throw new Error('请选择可用的页面模板')
   return { type: 'doc', content: template.blocks() }
+}
+
+const Preview = lazy(() => import('./VersionPreview'))
+type Daily = { parentId: string | null; templateId: string | null }
+export function DailySettings({ pages, ancestors, close }: {
+  pages: Page[], ancestors: (page: Page) => Page[], close: () => void,
+}) {
+  const [value, setValue] = useState<Daily>()
+  const [source, setSource] = useState<Snapshot>()
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+  useEffect(() => {
+    let active = true
+    api<Daily>('daily-settings').then(settings => {
+      if (active) setValue(settings)
+    }, () => { if (active) setError('速记设置暂时无法读取，请重新打开。') })
+    return () => { active = false }
+  }, [])
+  const template = value?.templateId
+  useEffect(() => {
+    if (!template) return
+    let active = true
+    api<Snapshot>('pages/' + template).then(page => {
+      if (active) setSource(page)
+    }, () => { if (active) setError('无法读取模板，请重新选择。') })
+    return () => { active = false }
+  }, [template])
+  if (!value) return error ? <p role="alert">{error}</p> : <p role="status">正在读取设置…</p>
+  const options = pages.map(page => <option key={page.id} value={page.id}>
+    {[...ancestors(page), page].map(p => p.title).join(' / ')}
+  </option>)
+  const preview = !template ? dailyDoc() : source?.id === template ? source.doc : undefined
+  return <form className="daily-settings" onSubmit={async e => {
+    e.preventDefault()
+    setSaving(true)
+    try {
+      await api('daily-settings', 'PUT', value)
+      close()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '无法保存速记设置。')
+      setSaving(false)
+    }
+  }}>
+    <label>保存到
+      <select value={value.parentId || ''} onChange={e => setValue({...value, parentId: e.target.value || null})}>
+        <option value="">工作区根目录</option>{options}
+      </select>
+    </label>
+    <label>速记模板
+      <select value={template || ''} onChange={e => {
+        setError('')
+        setSource(undefined)
+        setValue({...value, templateId: e.target.value || null})
+      }}>
+        <option value="">每日计划（默认）</option>{options}
+      </select>
+    </label>
+    <small className="ws-template-note">每天首次打开时复制模板已保存的正文。修改设置不会覆盖已有速记。目录或模板移入回收站后，改用根目录或每日计划。</small>
+    {error && <p role="alert">{error}</p>}
+    {preview && <div className="daily-preview" aria-label="速记模板预览">
+      <b>模板预览</b>
+      <Preview key={template || 'default'} doc={preview} />
+    </div>}
+    <footer>
+      <button type="button" onClick={close}>取消</button>
+      <button className="ws-primary" disabled={saving || !preview}>保存设置</button>
+    </footer>
+  </form>
 }

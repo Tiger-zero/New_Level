@@ -534,3 +534,18 @@
     .editor-manuscript .editor-outline.is-open { transform: translateX(100%) }
   }
 }
+
+.editor-prose.resize-cursor, .editor-prose.resize-cursor :is(td, th, p) { cursor: col-resize }
+.editor-prose .column-resize-handle {
+  position: absolute;
+  inset: 0 -2px 0 auto;
+  width: 4px;
+  background: var(--ws-accent);
+  pointer-events: none;
+  z-index: 2;
+}
+.editor-prose .tableWrapper { max-width: 100%; overscroll-behavior-x: contain }
+.ws-dialog .block-picker { max-height: 55dvh; margin-bottom: 12px }
+.ws-dialog .block-picker button { flex: 1; display: block }
+.ws-dialog .block-picker small { display: block; margin-top: 3px; color: var(--ws-muted) }
+.ws-dialog .block-picker + small { color: var(--ws-muted) }

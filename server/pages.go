@@ -18,6 +18,9 @@ func (a *App) registerPages(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/pages", a.handle(a.listPages))
 	mux.HandleFunc("POST /api/pages", a.handle(a.createPage))
 	mux.HandleFunc("POST /api/pages/today", a.handle(a.todayPage))
+	mux.HandleFunc("GET /api/daily-settings", a.handle(a.dailySettings))
+	mux.HandleFunc("PUT /api/daily-settings", a.handle(a.dailySettings))
+	mux.HandleFunc("GET /api/tasks", a.handle(a.listTasks))
 	mux.HandleFunc("GET /api/pages/{id}", a.handle(a.getPage))
 	mux.HandleFunc("PATCH /api/pages/{id}", a.handle(a.updatePage))
 	mux.HandleFunc("DELETE /api/pages/{id}", a.handle(a.deletePage))
@@ -192,6 +195,10 @@ func (a *App) createPageFromDoc(w http.ResponseWriter, r *http.Request, page pag
 				return nil
 			}
 			if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			page.ParentID, doc, err = dailyDefaults(ctx, tx, owner, doc)
+			if err != nil {
 				return err
 			}
 		}
