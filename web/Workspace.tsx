@@ -18,6 +18,8 @@ import { feature } from './feature'
 import { useQuietTools, useReadingDrawer } from './reading'
 import Sidebar, { type SidebarHandle } from './Sidebar'
 import Search, { plain, selectedText } from './Search'
+import ReferencePane, { type Reference } from './ReferencePane'
+import './knowledge.css'
 import {
   api,
   copyDoc,
@@ -139,11 +141,13 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     [showBlocks, setShowBlocks] = useState(false),
     [wide, setWide] = useState(localStorage.getItem('thinkflow-wide') === 'true')
   const [recent, setRecent] = useState<string[]>(() => readIds('thinkflow/' + user.id + '/recent'))
+  const [reference, setReference] = useState<Reference>()
   const [jump, setJump] = useState<{ id: string; seq: number }>()
   const [mobileRead, setMobileRead] = useState(() => matchMedia('(max-width: 760px)').matches)
   const writers = useRef(new Map<string, Writer>()),
     activeRef = useRef<Writer | undefined>(undefined),
     request = useRef(0)
+  const activeEditor = useRef<import('@tiptap/core').Editor | null>(null)
   const sidebarRef = useRef<SidebarHandle>(null)
   const workspaceRef = useRef<HTMLDivElement>(null)
   useReadingDrawer(mobile ? '.ws-sidebar' : null)
@@ -156,7 +160,15 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     const paper = article.getBoundingClientRect(),
       viewport = frame.getBoundingClientRect()
     const point = document.elementFromPoint(paper.left + paper.width / 2, viewport.top + viewport.height / 3)
-    const block = point?.closest('.tiptap [data-id]')
+    let block = point?.closest('.tiptap [data-id]')
+    // A search dialog hides the document from elementFromPoint. Prefer the
+    // active writing position in that case, even after focus moved to search.
+    const editor = activeEditor.current
+    if (!block && editor && !editor.isDestroyed) {
+      const pos = editor.state.selection.$from
+      const caret = pos.depth && editor.view.nodeDOM(pos.before(1))
+      if (caret instanceof Element) block = caret
+    }
     if (block) scrollAnchor.current = { element: block, top: block.getBoundingClientRect().top }
   }, [])
   const closeOutline = useCallback(() => {
@@ -177,7 +189,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     scrollAnchor.current = null
     const frame = anchor?.element.closest('.ws-document')
     if (anchor && frame) frame.scrollTop += anchor.element.getBoundingClientRect().top - anchor.top
-  }, [leftClosed, desktopOutline, focus, wide])
+  }, [leftClosed, desktopOutline, focus, wide, reference])
 
   const actionable = async (fn: () => Promise<void>) => {
     if (busy) return
@@ -201,16 +213,43 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
       type === 'share' ? Array.from(selectedText()).slice(0, 160).join('') : undefined })
     setError('')
   }, [])
+  const showReference = useCallback((id:string, block?:string) => {
+    const writer = activeRef.current
+    const local = writer?.page.id === id ? {...writer.page, doc:writer.room?.currentDoc() ?? writer.doc} : undefined
+    rememberReadingPosition()
+    setOutlineDrawerOpen(false)
+    setReference({id,block,local,seq:performance.now()})
+  }, [rememberReadingPosition])
+  useEffect(() => {
+    const editor = activeEditor.current
+    // Search and link previews may temporarily take DOM focus. Hand it back
+    // to the existing ProseMirror selection, never to the read-only snapshot.
+    if (reference && editor?.isEditable && !editor.isDestroyed && !document.querySelector('dialog[open]')) {
+      editor.view.focus()
+    }
+  }, [reference])
+  const closeReference = useCallback(() => {
+    rememberReadingPosition()
+    setReference(undefined)
+  }, [rememberReadingPosition])
   const showHelp = useCallback(() => manage('help'), [manage])
   function toggleTree() {
     if (mobileRead) setMobileNav(v => !v)
-    else {
+    else if (reference && matchMedia('(max-width:1050px)').matches) {
+      closeReference()
+      setLeftClosed(false)
+      setFocus(false)
+    } else {
       rememberReadingPosition()
       setLeftClosed(!focus && !leftClosed)
       setFocus(false)
     }
   }
   function toggleOutline() {
+    if (reference) {
+      closeReference()
+      if (!mobileRead && !focus) return setDesktopOutline(true)
+    }
     if (mobileRead || focus) setOutlineDrawerOpen(v => !v)
     else {
       rememberReadingPosition()
@@ -731,7 +770,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
                 <Tool name="history" label="版本历史" click={() => manage('history')} />
               </>
             )}
-            {active && (focus || mobileRead || !desktopOutline) && (
+            {active && (focus || mobileRead || !desktopOutline || reference) && (
               <Tool name="outline" label="显示大纲" expanded={outlineDrawerOpen} click={toggleOutline} />
             )}
             <Tool
@@ -804,6 +843,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
           <main className="ws-document" aria-busy={loading}>
             <Editor
               key={active.page.id + '-' + active.initialKey}
+              activeEditor={activeEditor}
               userId={user.id} pageId={active.page.id}
               title={current.title}
               pages={livePages}
@@ -811,7 +851,8 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
               subpages={subpages}
               onOpenPage={open}
               content={active.initial}
-              desktopOutline={desktopOutline}
+              onReference={showReference}
+              desktopOutline={desktopOutline && !reference}
               outlineDrawerOpen={outlineDrawerOpen}
               onCloseOutline={closeOutline}
               initialOutline={active.initialOutline}
@@ -845,6 +886,8 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
           <p className="ws-loading">正在读取页面…</p>
         )}
       </div>
+      {reference && <ReferencePane key={reference.seq} target={reference} userId={user.id}
+        mobile={mobileRead} close={closeReference} onOpen={open} onReference={showReference}/>}
       {modal && (
         <Dialog key={modal.type} title={titleOf[modal.type]} close={close}>
           {error && (

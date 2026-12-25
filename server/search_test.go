@@ -128,7 +128,7 @@ func TestSearchPlan(t *testing.T) {
 	t.Logf("PostgreSQL %s locale=%s documents=150 blocks=30000", version, locale)
 	measure := func(profile, term string) {
 		t.Helper()
-		sql, pattern := searchQuery(term, false)
+		sql, pattern := searchQuery(term, false, false, "")
 		var report []struct {
 			Execution float64        `json:"Execution Time"`
 			Plan      searchPlanNode `json:"Plan"`

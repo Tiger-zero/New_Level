@@ -16,6 +16,7 @@ type Props = {
   pages: Map<string, Page>
   readOnly: boolean
   onOpenPage: (id: string, block?: string) => void
+  onReference: (id: string, block?: string) => void
 }
 type Reference = { id: string, block?: string }
 type Target = { anchor: HTMLElement, ref: Reference } | HTMLImageElement
@@ -140,6 +141,9 @@ function ReferenceCard({anchor, target, props, close}: {
     <p role="status">{summary?.text ?? '正在读取…'}</p>
     {summary?.title && <footer>
       {summary.offline && <span>离线副本</span>}
+      <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => { close(); props.onReference(target.id, target.block) }}>
+        在右侧打开
+      </button>
       <button type="button" onClick={() => { close(); onOpenPage(target.id, target.block) }}>
         {target.block ? '定位原文' : '打开页面'}<Icon name="right"/>
       </button>

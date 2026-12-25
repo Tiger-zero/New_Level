@@ -49,7 +49,11 @@ try{
   await tab.getByRole('button',{name:'插入链接',exact:true}).click()
   await tab.getByLabel('链接地址').fill(copied)
   await tab.getByRole('button',{name:'应用',exact:true}).click()
-  await editor.locator('a[href="'+copied+'"]').waitFor()
+  // Keep copied same-site links portable across a NAS hostname change,
+  // while still navigating to the exact page and paragraph from the clipboard.
+  const linked = editor.locator('a[href="/p/'+id+'#b-'+head+'"]')
+  await linked.waitFor()
+  assert.equal(await linked.evaluate(a=>a.href),copied)
   await editor.locator('p').first().click()
   await tab.keyboard.press('End')
   const chooser=tab.waitForEvent('filechooser')

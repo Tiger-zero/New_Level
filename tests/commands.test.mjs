@@ -54,3 +54,15 @@ test('page references match the end of a long paragraph and omit recycled pages'
     assert.deepEqual(menuOptions(command,pages), [{key:'a', label:'NAS 配置', hint:'笔记', sign:'page'}])
   }
 })
+
+test('中英文双圆括号搜索段落，插入摘录链接，跳过代码和已有链接', () => {
+  for (const trigger of ['((', '（（']) {
+    const menu = read('参见' + trigger + '备份')
+    assert.deepEqual(menu,{kind:'blockReference',start:3,query:'备份'})
+    assert.deepEqual(menuOptions(menu,new Map(),[{pageId:'p',blockId:'b',text:'每日\n备份',title:'NAS'}]),
+      [{key:'/p/p#b-b',label:'每日 备份',sign:'page',hint:'NAS'}])
+    assert.equal(read(trigger + '备份)', 'paragraph'),undefined)
+    assert.equal(read(trigger + '备份', 'codeBlock'),undefined)
+    assert.equal(read(trigger + '备份', 'paragraph','link'),undefined)
+  }
+})

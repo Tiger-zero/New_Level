@@ -3,7 +3,8 @@ import { EditorContent, useEditor, useEditorState, type Editor as TiptapEditor }
 import { Fragment, type Node as PMNode } from '@tiptap/pm/model'
 import { uuid, type Doc, type Page, type RoomState } from './data'
 import { liveExtensions, LiveBar, useLive } from './live'
-import { localStamp, menuOptions, tableSize, typedCommand, type MenuQuery } from './editor/commands'
+import { useBlockReferences } from './editor/useBlockReferences'
+import { inlineCommand, localStamp, menuOptions, tableSize, typedCommand, type MenuQuery } from './editor/commands'
 import { PageDetails, useEditProtection } from './editor/PageDetails'
 import { Icon as WorkspaceIcon } from './icons'
 import { blockEdit, type BlockEdit } from './editor/changes'
@@ -17,15 +18,18 @@ import { pasteMedia, samePicture, type PasteFile } from './editor/clipboard'
 import { ContentsNavigation, insertContents } from './editor/Contents'
 import Outline, { useHeadingNumbers } from './editor/Outline'
 import Previews from './editor/Previews'
+import Backlinks from './Backlinks'
 import { Icon } from './editor/icons'
 import './editor/editor.css'
 
 interface Props {
   title: string, onHelp: () => void,
   userId: string, pageId: string, pages: Page[], subpages: {id:string, title:string}[], onOpenPage: (id:string, block?:string) => void,
+  onReference: (id:string, block?:string) => void,
   desktopOutline: boolean, outlineDrawerOpen: boolean, onCloseOutline: () => void,
   initialOutline?: {id:string, level:number, text:string}[],
   content: any, readOnly?: boolean, jump?: {id: string, seq: number},
+  activeEditor: React.RefObject<TiptapEditor | null>
   onRoom?: (room: RoomState) => void
   onChange: (patch: BlockEdit, before: PMNode, after: PMNode) => void
   onUpload: (file: File) => Promise<{id: string, name: string, mime: string}>
@@ -73,7 +77,8 @@ function Editor(props: Props) {
   const [blockMenu, setBlockMenu] = useState<(Point & { id: string }) | null>(null)
   const [menu, reactSetMenu] = useState<Menu | null>(null)
   const pages = useMemo(() => new Map(props.pages.map(p => [p.id, p])), [props.pages])
-  const options = useMemo(() => menu ? menuOptions(menu, pages) : [], [menu, pages])
+  const blocks = useBlockReferences(menu)
+  const options = useMemo(() => menu ? menuOptions(menu, pages, blocks.hits) : [], [menu, pages, blocks.hits])
   const selectedOption = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<Menu | null>(null)
   const setMenu = (value: Menu | null) => { menuRef.current = value; reactSetMenu(value) }
@@ -173,8 +178,13 @@ function Editor(props: Props) {
     const {dirty, lost, ready, version} = live
     props.onRoom?.({dirty, lost, ready, version, currentDoc: () => editor.getJSON() as Doc})
   }, [editor,props.onRoom,live?.dirty,live?.lost,live?.ready,live?.version])
+  useLayoutEffect(() => {
+    props.activeEditor.current = editor
+    return () => { props.activeEditor.current = null }
+  }, [editor, props.activeEditor])
   const { numbers, toggleNumbering } = useHeadingNumbers(editor, outline)
-  const inlineMenu = menu?.kind === 'slash' || menu?.kind === 'reference'
+  const inlineMenu = inlineCommand(menu)
+  const referenceMenu = menu?.kind === 'reference' || menu?.kind === 'blockReference'
   const activeOption = menu && options[menu.selected] ? 'editor-command-' + menu.selected : undefined
   useLayoutEffect(() => {
     if (!editor || !inlineMenu) return
@@ -237,7 +247,7 @@ function Editor(props: Props) {
       const rect = view.coordsAtPos(from)
       const selected = old?.kind === typed.kind && old.query === typed.query ? old.selected : 0
       setMenu({...typed, x: rect.left - 4, y: rect.bottom + 5, selected})
-    } else if (old?.kind === 'slash' || old?.kind === 'reference') setMenu(null)
+    } else if (inlineCommand(old)) setMenu(null)
   }
   actions.current.update = refreshSelection
   useLayoutEffect(() => {
@@ -348,7 +358,7 @@ function Editor(props: Props) {
     const scroll = (event:Event) => {
       if (event.target instanceof Element && event.target.closest('.editor-outline,.editor-popup')) return
       if (!frame) frame=requestAnimationFrame(scan)
-      if (menuRef.current?.kind !== 'slash' && menuRef.current?.kind !== 'reference') setMenu(null)
+      if (!inlineCommand(menuRef.current)) setMenu(null)
       setFloating(null); setBlockMenu(null)
     }
     scan()
@@ -486,13 +496,14 @@ function Editor(props: Props) {
     if (!editor?.isEditable) return
     const m=menuRef.current
     setMenu(null); setFloating(null); setBlockMenu(null)
-    if (m?.kind === 'reference') {
-      const page = pages.get(key)
+    if (m?.kind === 'reference' || m?.kind === 'blockReference') {
+      const choice = m.kind === 'reference' ? pages.get(key)?.title : options.find(o => o.key === key)?.label
+      const href = m.kind === 'reference' ? '/p/' + key : key
       const { $from, empty } = editor.state.selection
       const typed = typedCommand($from)
-      if (!page || !empty || typed?.kind !== 'reference' || typed.start !== m.start || typed.query !== m.query) return
+      if (!choice || !validHref(href) || !empty || typed?.kind !== m.kind || typed.start !== m.start || typed.query !== m.query) return
       editor.chain().insertContentAt({from:m.start, to:$from.pos}, {
-        type: 'text', text: page.title, marks: [{type: 'link', attrs: {href: '/p/' + key}}],
+        type: 'text', text: choice, marks: [{type: 'link', attrs: {href}}],
       }).unsetMark('link').setMeta('preventAutolink', true).run()
       editor.view.focus()
       return
@@ -560,10 +571,10 @@ function Editor(props: Props) {
     }
     if (!m) return false
     if (event.key==='Escape') {
-      if (m.kind === 'reference' || m.kind === 'slash') dismissed.current = m.start
+      if (inlineCommand(m)) dismissed.current = m.start
       setMenu(null); return true
     }
-    const items = menu === m ? options : menuOptions(m, pages)
+    const items = menu === m ? options : menuOptions(m, pages, m.query === menu?.query ? blocks.hits : [])
     if (!items.length) return false
     if (event.key==='ArrowDown' || event.key==='ArrowUp') {
       setMenu({...m,selected:(m.selected+items.length+(event.key==='ArrowDown'?1:-1))%items.length})
@@ -645,7 +656,7 @@ function Editor(props: Props) {
     <Button label={float?'选区斜体':'斜体'} icon="italic" pressed={format?.italic} onClick={()=>editor?.chain().focus().toggleItalic().run()}/>
     <Button label={float?'选区链接':'插入链接'} icon="link" pressed={format?.link} onClick={openLink}/>
   </>
-  const menuHeight = Math.min(270,innerHeight/2,Math.max(1,options.length)*34) + 84
+  const menuHeight = Math.min(270,innerHeight/2,Math.max(1,options.length)*(menu?.kind==='blockReference'?84:34)) + 84
   const menuTop = menu && inlineMenu && menu.y+menuHeight>innerHeight && menu.y>menuHeight+36
     ? menu.y-menuHeight-36 : menu?.y ?? 0
   const isHeadingMenu=blockMenu && outline.find(c=>c.id===blockMenu.id)
@@ -701,16 +712,19 @@ function Editor(props: Props) {
           if (!a || !readOnly && !e.ctrlKey && !e.metaKey) return
           if (a.origin===location.origin && a.pathname===location.pathname && a.hash.startsWith('#b-')) {
             e.preventDefault(); jumpTo(a.hash.slice(3),true)
-          } else if (a.origin === location.origin && (!a.hash || a.hash.startsWith('#b-')) && !a.search && a.pathname.startsWith('/p/') && pages.has(a.pathname.slice(3))) {
+          } else if (a.origin === location.origin && (!a.hash || a.hash.startsWith('#b-')) && !a.search && a.pathname.startsWith('/p/') && validHref(a.pathname+a.hash)) {
             e.preventDefault()
-            props.onOpenPage(a.pathname.slice(3), a.hash.slice(3) || undefined)
+            const id = a.pathname.slice(3).toLowerCase()
+            if (!pages.has(id)) setNotice('页面不存在或无权查看。')
+            else props.onOpenPage(id, a.hash.slice(3) || undefined)
           }
         }}>
           <ContentsNavigation.Provider value={navigation}><EditorContent editor={editor}/></ContentsNavigation.Provider>
         </div>
       </div>
+      <Backlinks id={props.pageId} pages={props.pages} onOpen={props.onOpenPage} onReference={props.onReference}/>
     </div>
-    <Previews editor={editor} pages={pages} userId={props.userId} pageId={props.pageId} readOnly={readOnly} onOpenPage={props.onOpenPage} />
+    <Previews editor={editor} pages={pages} userId={props.userId} pageId={props.pageId} readOnly={readOnly} onOpenPage={props.onOpenPage} onReference={props.onReference} />
     <Outline items={outline} numbers={numbers} toggleNumbering={toggleNumbering} subpages={props.subpages} onOpenPage={props.onOpenPage} active={active} folded={folded} readOnly={readOnly} open={props.outlineDrawerOpen} moving={moving} setMoving={setMoving}
       onClose={props.onCloseOutline} onJump={jump} onMove={move} onFold={fold}/>
     <input ref={uploader} type="file" hidden multiple aria-label="选择上传文件" onChange={e=>{const files=Array.from(e.target.files||[]);e.target.value='';void queueFiles(files,uploadAt.current??editor?.state.selection.from??1,fileKind.current)}}/>
@@ -719,17 +733,18 @@ function Editor(props: Props) {
       {isHeadingMenu && <><button role="menuitem" onClick={()=>blockAction('fold')}>{folded.has(isHeadingMenu.id)?'展开章节':'折叠章节'}</button><button role="menuitem" onClick={()=>blockAction('move')}>移动整章…</button></>}
       <button role="menuitem" className="ws-danger" onClick={()=>blockAction('delete')}>删除此块</button>
     </div>}
-    {menu && <div className={'editor-popup editor-palette'+(menu.kind==='reference'?' editor-references':'')} style={place(menu.x,menuTop,menuHeight,menu.kind==='reference'?300:272)}>
-      {menu.kind==='reference' ? <div className="editor-palette-query">引用页面 · 输入页名筛选</div> :
+    {menu && <div className={'editor-popup editor-palette'+(referenceMenu?' editor-references':'')+(menu.kind==='blockReference'?' editor-block-references':'')} style={place(menu.x,menuTop,menuHeight,menu.kind==='blockReference'?374:referenceMenu?300:272)}>
+      {menu.kind==='blockReference' ? <div className="editor-palette-query">引用段落 · 插入所选摘录和链接</div> :
+      menu.kind==='reference' ? <div className="editor-palette-query">引用页面 · 输入页名筛选</div> :
       menu.kind==='slash' ? <div className="editor-palette-query">{menu.query?'匹配「'+menu.query+'」':'插入内容块'}</div> :
         <input autoFocus aria-label="搜索内容块" aria-controls="editor-commands" aria-activedescendant={activeOption} placeholder="搜索内容块…" value={menu.query} onChange={e=>setMenu({...menu,query:e.target.value,selected:0})}
           onKeyDown={e=>{if (editor && actions.current.key(e.nativeEvent,editor.view)) e.preventDefault()}}/>}
-      <div className="editor-options" id="editor-commands" role="listbox" aria-label={menu.kind==='reference'?'引用页面':'插入内容块'}>{options.map(({key,label,sign,hint},i)=>
+      <div className="editor-options" id="editor-commands" role="listbox" aria-label={menu.kind==='blockReference'?'引用段落':menu.kind==='reference'?'引用页面':'插入内容块'}>{options.map(({key,label,sign,hint},i)=>
         <button type="button" key={key} ref={i===menu.selected ? selectedOption : null} id={'editor-command-'+i} tabIndex={-1} role="option" title={label+' · '+hint} aria-selected={i===menu.selected} className={'editor-option'+(i===menu.selected?' selected':'')} onMouseDown={e=>e.preventDefault()} onClick={()=>choose(key)}>
           <b aria-hidden="true">{sign === 'T' || sign.startsWith('H') ? sign :
             sign === 'clock' || sign === 'today' ? <WorkspaceIcon name={sign}/> : <Icon name={sign} size={18}/>}</b><span>{label}</span><small aria-hidden="true">{hint}</small>
         </button>)}
-        {!options.length && <span>{menu.kind==='reference'?'没有匹配的页面':
+        {!options.length && <span>{menu.kind==='blockReference'?blocks.hint:menu.kind==='reference'?'没有匹配的页面':
           /^\d+[x*×]/i.test(menu.query) ? '先写列数再写行数，如 /5x2。行列均为 1 至 10。' : '没有匹配的内容块'}</span>}</div>
       <div className="editor-palette-hint">
         <span><kbd>↑</kbd><kbd>↓</kbd> 选择</span><span><kbd>↵</kbd> 确认</span><span><kbd>Esc</kbd> 关闭</span>
@@ -748,7 +763,11 @@ function Editor(props: Props) {
       const url=link.trim()
       if (url && !validHref(url)) {setNotice('请输入 http、https、邮件地址链接或内部章节链接。');return}
       const chain=editor.chain().focus().extendMarkRange('link')
-      if (url) { if (editor.state.selection.empty && !editor.isActive('link')) chain.insertContent({type:'text',text:url,marks:[{type:'link',attrs:{href:url}}]}).run(); else chain.setLink({href:url}).run() }
+      // A copied block URL from this instance remains portable when the
+      // NAS address changes and can be indexed like a typed reference.
+      const local = url.startsWith(location.origin + '/p/') ? url.slice(location.origin.length) : ''
+      const href = validHref(local) ? local : url
+      if (url) { if (editor.state.selection.empty && !editor.isActive('link')) chain.insertContent({type:'text',text:url,marks:[{type:'link',attrs:{href}}]}).run(); else chain.setLink({href}).run() }
       else chain.unsetLink().run()
       setLink(null)
     }}><h3>编辑链接</h3><label>链接地址<input autoFocus value={link} onChange={e=>setLink(e.target.value)} placeholder="https:// 或 /p/…#b-…"/></label>

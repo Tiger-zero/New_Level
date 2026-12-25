@@ -102,42 +102,49 @@ func (a *App) migrate(ctx context.Context) error {
 		if restoring {
 			return errors.New("整站恢复未完成，已阻止启动。请检查恢复日志并使用全新数据卷重新恢复。")
 		}
-		if _, err := tx.Exec(ctx, "CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())"); err != nil {
+		return applyMigrations(ctx, tx)
+	})
+}
+
+// The caller holds the exclusive maintenance lock. During restore this must
+// use the same session and transaction as the final live-document checkpoint.
+func applyMigrations(ctx context.Context, tx pgx.Tx) error {
+	if _, err := tx.Exec(ctx, "CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())"); err != nil {
+		return err
+	}
+	var incompatible bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM schema_migrations) AND NOT EXISTS (SELECT FROM schema_migrations WHERE name='001_thinkflow.sql')").Scan(&incompatible); err != nil {
+		return err
+	}
+	if incompatible {
+		return errors.New("检测到旧版数据库，Thinkflow 需要独立的新项目和空目录。原库未修改。")
+	}
+	names, err := fs.Glob(migrations.SQL, "*.sql")
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		var done bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM schema_migrations WHERE name=$1)", name).Scan(&done); err != nil {
 			return err
 		}
-		var incompatible bool
-		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM schema_migrations) AND NOT EXISTS (SELECT FROM schema_migrations WHERE name='001_thinkflow.sql')").Scan(&incompatible); err != nil {
-			return err
+		if done {
+			continue
 		}
-		if incompatible {
-			return errors.New("检测到旧版数据库，Thinkflow 需要独立的新项目和空目录。原库未修改。")
-		}
-		names, err := fs.Glob(migrations.SQL, "*.sql")
+		sql, err := migrations.SQL.ReadFile(name)
 		if err != nil {
 			return err
 		}
-		for _, name := range names {
-			var done bool
-			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM schema_migrations WHERE name=$1)", name).Scan(&done); err != nil {
-				return err
-			}
-			if done {
-				continue
-			}
-			sql, err := migrations.SQL.ReadFile(name)
-			if err != nil {
-				return err
-			}
-			if _, err = tx.Exec(ctx, string(sql)); err != nil {
-				return fmt.Errorf("迁移 %s 失败: %w", name, err)
-			}
-			if _, err = tx.Exec(ctx, "INSERT INTO schema_migrations(name) VALUES ($1)", name); err != nil {
-				return err
-			}
+		if _, err = tx.Exec(ctx, string(sql)); err != nil {
+			return fmt.Errorf("迁移 %s 失败: %w", name, err)
 		}
-		return nil
-	})
+		if _, err = tx.Exec(ctx, "INSERT INTO schema_migrations(name) VALUES ($1)", name); err != nil {
+			return err
+		}
+	}
+	return nil
 }
+
 func env(name, def string) string {
 	if s := os.Getenv(name); s != "" {
 		return s

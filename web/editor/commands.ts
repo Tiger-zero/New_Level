@@ -1,7 +1,7 @@
 import type { ResolvedPos } from '@tiptap/pm/model'
 import type { Page } from '../data'
 
-export type MenuKind = 'slash' | 'reference' | 'plus' | 'toolbar'
+export type MenuKind = 'slash' | 'reference' | 'blockReference' | 'plus' | 'toolbar'
 export type MenuQuery = { kind: MenuKind, query: string, start: number }
 
 export const blockCommands = [
@@ -60,13 +60,27 @@ export function typedCommand(pos: ResolvedPos): MenuQuery | undefined {
       return {kind: 'slash', start: pos.pos - text.length + start, query: text.slice(start+1)}
     }
   }
+  if (pos.marks().some(m => m.type.name === 'link')) return
+  const block = /(?:\(\(|（（)([^()（）\n]{0,64})$/.exec(text)
+  if (block) return {kind:'blockReference', start: pos.pos - block[0].length, query: block[1]}
   const match = /(?:\[\[|【【)([^\[\]【】\n]{0,64})$/.exec(text)
-  if (match && !pos.marks().some(m => m.type.name === 'link')) {
+  if (match) {
     return {kind: 'reference', start: pos.pos - match[0].length, query: match[1]}
   }
 }
 
-export function menuOptions(menu: MenuQuery, pages: Map<string,Page>) {
+export function inlineCommand(menu?: MenuQuery | null) {
+  return menu?.kind === 'slash' || menu?.kind === 'reference' || menu?.kind === 'blockReference'
+}
+
+export function menuOptions(menu: MenuQuery, pages: Map<string,Page>,
+  hits: {pageId: string, blockId: string, title: string, text: string}[] = []) {
+  if (menu.kind === 'blockReference') {
+    return hits.map(hit => ({
+      key: '/p/' + hit.pageId + '#b-' + hit.blockId,
+      label: hit.text.replace(/\s+/g, ' ').trim(), sign: 'page', hint: hit.title,
+    }))
+  }
   const q = menu.query.trim().toLowerCase()
   if (menu.kind !== 'reference') {
     const size = tableSize(q)

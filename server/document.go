@@ -28,9 +28,10 @@ type editorMark struct {
 	Attrs M      `json:"attrs,omitempty"`
 }
 type indexedBlock struct {
-	ID   string `json:"id"`
-	Type string `json:"type"`
-	Body string `json:"body"`
+	LinkedPages []string `json:"linkedPages,omitempty"`
+	ID          string   `json:"id"`
+	Type        string   `json:"type"`
+	Body        string   `json:"body"`
 }
 type document struct {
 	raw    json.RawMessage
@@ -140,10 +141,20 @@ func (v *docInspector) visit(n *editorNode, parent string, depth int) error {
 	pos := len(v.blocks)
 	v.blocks = append(v.blocks, indexedBlock{ID: id, Type: n.Type})
 	var body strings.Builder
+	var links []string
 	for i := range n.Content {
 		child := &n.Content[i]
 		if err := v.visit(child, n.Type, depth+1); err != nil {
 			return err
+		}
+		// Validated internal links carry a page UUID and optionally a block
+		// fragment. A label split across marks is still one source block.
+		for _, mark := range child.Marks {
+			href, _ := mark.Attrs["href"].(string)
+			if mark.Type == "link" && strings.HasPrefix(href, "/p/") {
+				page, _, _ := strings.Cut(href[3:], "#b-")
+				links = append(links, strings.ToLower(page))
+			}
 		}
 		switch child.Type {
 		case "text":
@@ -157,6 +168,8 @@ func (v *docInspector) visit(n *editorNode, parent string, depth int) error {
 			return err
 		}
 	}
+	slices.Sort(links)
+	v.blocks[pos].LinkedPages = slices.Compact(links)
 	v.blocks[pos].Body = body.String()
 	return nil
 }
@@ -289,15 +302,16 @@ func indexDocument(ctx context.Context, tx pgx.Tx, id, owner string, doc documen
 	// Update only changed blocks to avoid rewriting the trigram index for
 	// every paragraph on every save. Foreign block IDs must never be stolen.
 	_, err := tx.Exec(ctx, `WITH input AS (
-        SELECT (value->>'id')::uuid AS id,ord::int AS ordinal,value->>'type' AS type,value->>'body' AS body
+        SELECT (value->>'id')::uuid AS id,ord::int AS ordinal,value->>'type' AS type,value->>'body' AS body,
+               ARRAY(SELECT jsonb_array_elements_text(value->'linkedPages'))::uuid[] AS links
         FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY AS b(value,ord)
       ), changed AS (
-        UPDATE blocks b SET ordinal=i.ordinal,type=i.type,body=i.body FROM input i
+        UPDATE blocks b SET ordinal=i.ordinal,type=i.type,body=i.body,linked_pages=i.links FROM input i
         WHERE b.id=i.id AND b.page_id=$1
-          AND (b.ordinal,b.type,b.body) IS DISTINCT FROM (i.ordinal,i.type,i.body)
+          AND (b.ordinal,b.type,b.body,b.linked_pages) IS DISTINCT FROM (i.ordinal,i.type,i.body,i.links)
       )
-      INSERT INTO blocks(id,page_id,ordinal,type,body)
-      SELECT i.id,$1,i.ordinal,i.type,i.body FROM input i
+      INSERT INTO blocks(id,page_id,ordinal,type,body,linked_pages)
+      SELECT i.id,$1,i.ordinal,i.type,i.body,i.links FROM input i
       WHERE NOT EXISTS (SELECT 1 FROM blocks b WHERE b.page_id=$1 AND b.id=i.id)`, id, doc.blocks)
 	var dbErr *pgconn.PgError
 	if errors.As(err, &dbErr) && dbErr.Code == "23505" {

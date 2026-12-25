@@ -1,0 +1,115 @@
+/* Keep page and paragraph commands visually distinct while retaining the
+   editor's keyboard selection and existing floating menu styles. */
+.editor-palette.editor-block-references { width: min(374px, calc(100vw - 12px)) }
+.editor-block-references .editor-option {
+  display: grid;
+  grid-template-columns: 25px minmax(0,1fr);
+  gap: 2px 8px;
+  padding-block: 9px;
+}
+.editor-block-references .editor-option b { grid-row: span 2 }
+.editor-block-references .editor-option small { grid-area: 1 / 2; margin: 0; max-width: none }
+.editor-block-references .editor-option span { white-space: normal; overflow-wrap: anywhere }
+.editor-reference footer { flex-wrap: wrap }
+
+.ws-backlinks {
+  margin-top: 48px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ws-line);
+  font-size: 13px;
+  color: var(--ws-secondary);
+}
+.ws-backlinks :is(header,div,footer), .ws-reference header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ws-backlinks header > strong, .ws-reference header > span { margin-right: auto }
+.ws-backlinks header strong { font-size: 14px; color: var(--ws-ink) }
+.ws-backlinks button, .ws-reference header button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px;
+  flex: none;
+  color: var(--ws-secondary);
+}
+.ws-backlinks button:hover, .ws-reference header button:hover { background: var(--ws-surface); color: var(--ws-active) }
+.ws-backlinks > div { padding-block: 4px }
+.ws-backlinks > div button:first-child { flex: 1; min-width: 0; display: grid; text-align: left }
+.ws-backlinks :is(strong,span) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.ws-backlinks > div strong { font-weight: 500; color: var(--ws-active) }
+.ws-backlinks p { margin: 6px 0; color: var(--ws-muted) }
+
+.ws-reference {
+  width: clamp(280px, 32vw, 520px);
+  height: 100dvh;
+  border-left: 1px solid var(--ws-line);
+  background: var(--ws-paper);
+  color: var(--ws-ink);
+  padding: 0;
+}
+aside.ws-reference, dialog.ws-reference[open] { display: flex; flex: none; flex-direction: column }
+.ws-reference header { padding: 8px 16px; color: var(--ws-muted); border-bottom: 1px solid var(--ws-line); font-size: 13px }
+.ws-reference header .ws-icon { justify-content: center }
+.ws-reference > p { margin-inline: 18px; color: var(--ws-muted) }
+.ws-reference-body { padding: 22px; overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere }
+.ws-reference-body h2 { margin: 0 0 18px; font-size: 22px }
+.ws-reference .ws-preview {
+  margin: 0;
+  padding: 0;
+  background: none;
+  max-height: none;
+  line-height: 1.8;
+  overflow: visible;
+}
+.ws-reference .ws-preview pre { white-space: pre-wrap; background: var(--ws-surface); padding: 8px }
+.ws-reference .ws-reference-target { background: var(--ws-tint); border-radius: 2px }
+dialog.ws-reference {
+  margin: 0 0 0 auto;
+  width: min(92vw, 480px);
+  max-width: none;
+  max-height: none;
+  border: none;
+}
+dialog.ws-reference::backdrop { background: var(--ws-overlay) }
+@media (min-width: 761px) and (max-width: 1050px) {
+  .ws-app:has(aside.ws-reference) .ws-sidebar { display: none }
+  .ws-app:has(aside.ws-reference) .editor-work { --ws-gutter: 42px 16px }
+}
+
+.ws-dialog .ws-results { grid-template-columns: minmax(0,1fr) auto }
+.ws-dialog .ws-results .ws-hit-side {
+  align-self: center;
+  display: block;
+  font-size: 12px;
+  color: var(--ws-active);
+  padding: 7px;
+}
+.ws-dialog :is(.ws-search-dates,.ws-review) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--ws-secondary);
+}
+.ws-dialog :is(.ws-search-dates,.ws-review) label {
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.ws-dialog .ws-search-dates :is(select,input[type=date]), .ws-dialog .ws-review select {
+  min-width: 0;
+  width: auto;
+  height: 32px;
+  padding: 3px 6px;
+  font-size: 13px;
+}
+.ws-dialog .ws-search-dates input[type=date] { flex: 1; min-width: 125px }
+.ws-review { border-top: 1px solid var(--ws-line); padding-top: 12px }
+.ws-review small { width: 100%; color: var(--ws-muted); font-size: 12px }
+.ws-review label { flex: 1 }
+.ws-dialog .ws-review select { flex: 1; text-overflow: ellipsis }
+.ws-dialog .ws-review button { padding: 5px 9px }

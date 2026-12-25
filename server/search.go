@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -60,7 +61,7 @@ type searchHit struct {
 	Text    string  `json:"text"`
 }
 
-func searchQuery(term string, scoped bool) (string, string) {
+func searchQuery(term string, scoped, dated bool, kind string) (string, string) {
 	// The GIN trigram index cannot narrow one- and two-character searches.
 	// Use literal matching there, and escape SQL wildcard characters for LIKE.
 	trigram := utf8.RuneCountInString(term) >= 3
@@ -86,14 +87,32 @@ func searchQuery(term string, scoped bool) (string, string) {
         ) `
 		filter = " WHERE id IN (SELECT id FROM scope)"
 	}
+	titleFilter, blockFilter := "", ""
+	switch kind {
+	case "blocks":
+		titleFilter = " AND false"
+		blockFilter = " AND b.type IN ('paragraph','heading','codeBlock')"
+	case "titles":
+		blockFilter = " AND false"
+	}
+	order := "priority,title,id,ordinal"
+	if dated {
+		order = "priority,updated_at DESC,title,id,ordinal"
+		predicate := " AND p.updated_at >= $4 AND p.updated_at < $5"
+		if scoped {
+			predicate = " AND p.updated_at >= $5 AND p.updated_at < $6"
+		}
+		titleFilter += predicate
+		blockFilter += predicate
+	}
 	return prefix + `SELECT id,block_id,title,text FROM (
-        SELECT p.id,NULL::uuid AS block_id,p.title,p.title AS text,0 AS priority,0 AS ordinal
-        FROM pages p WHERE p.owner_id=$1 AND p.deleted_at IS NULL AND ` + predicate("p.title") + `
+        SELECT p.id,NULL::uuid AS block_id,p.title,p.title AS text,0 AS priority,0 AS ordinal,p.updated_at
+        FROM pages p WHERE p.owner_id=$1 AND p.deleted_at IS NULL AND ` + predicate("p.title") + titleFilter + `
         UNION ALL
-        SELECT p.id,b.id,p.title,substring(b.body FROM GREATEST(1,strpos(lower(b.body),lower($3::text))-24) FOR 125),1,b.ordinal
+        SELECT p.id,b.id,p.title,substring(b.body FROM GREATEST(1,strpos(lower(b.body),lower($3::text))-24) FOR 125),1,b.ordinal,p.updated_at
         FROM blocks b JOIN pages p ON b.page_id=p.id
-        WHERE p.owner_id=$1 AND p.deleted_at IS NULL AND ` + predicate("b.body") + `
-    ) hits` + filter + ` ORDER BY priority,title,id,ordinal LIMIT 100`, pattern
+        WHERE p.owner_id=$1 AND p.deleted_at IS NULL AND ` + predicate("b.body") + blockFilter + `
+    ) hits` + filter + " ORDER BY " + order + " LIMIT 100", pattern
 }
 
 func (a *App) searchPages(w http.ResponseWriter, r *http.Request) error {
@@ -103,16 +122,34 @@ func (a *App) searchPages(w http.ResponseWriter, r *http.Request) error {
 	if scoped && !validUUID(params.Get("root")) {
 		return fail(400, "无效的搜索起始页")
 	}
-	if q == "" {
+	dated := params.Has("from") || params.Has("until")
+	if q == "" && !dated {
 		return respond(w, 200, []searchHit{})
 	}
 	if utf8.RuneCountInString(q) > 500 || strings.ContainsRune(q, 0) {
 		return fail(400, "搜索词无效或过长")
 	}
-	sql, pattern := searchQuery(q, scoped)
+	kind := params.Get("kind")
+	if kind != "" && kind != "blocks" && kind != "titles" {
+		return fail(400, "无效的搜索类型")
+	}
+	if q == "" {
+		kind = "titles"
+	}
+	sql, pattern := searchQuery(q, scoped, dated, kind)
 	args := []any{ownerID(r), pattern, q}
 	if scoped {
 		args = append(args, params.Get("root"))
+	}
+	if dated {
+		// The browser resolves local midnights (including daylight-saving
+		// transitions). Use a half-open interval and filter before LIMIT.
+		from, errFrom := time.Parse(time.RFC3339, params.Get("from"))
+		until, errUntil := time.Parse(time.RFC3339, params.Get("until"))
+		if errFrom != nil || errUntil != nil || !from.Before(until) {
+			return fail(400, "更新时间范围无效")
+		}
+		args = append(args, from, until)
 	}
 	rows, err := a.db.Query(r.Context(), sql, args...)
 	if err != nil {
