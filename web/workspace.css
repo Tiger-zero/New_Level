@@ -496,6 +496,7 @@ main.ws-loading, .ws-login { min-height: 100dvh }
   margin-top: 5px;
 }
 .ws-dialog form p { margin: 0 }
+.ws-template-note { color: var(--ws-muted); font-size: 13px; line-height: 1.6; margin-top: -6px }
 .ws-list, .ws-results {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

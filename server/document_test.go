@@ -56,9 +56,37 @@ func TestMergedTableRow(t *testing.T) {
 	}
 }
 
+func TestTableOfContentsBlock(t *testing.T) {
+	raw := json.RawMessage(`{"type":"doc","content":[
+		{"type":"tableOfContents"},
+		{"type":"heading","attrs":{"level":2},"content":[{"type":"text","text":"章节"}]},
+		{"type":"tableOfContents"}
+	]}`)
+	doc, err := inspectDocument(raw, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := inspectDocument(doc.raw, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(saved.blocks) != 3 || saved.blocks[0].ID == saved.blocks[2].ID || saved.blocks[0].Body != "" || saved.blocks[2].Body != "" {
+		t.Fatalf("expected distinct directory blocks without indexed text: %+v", saved.blocks)
+	}
+	outline, err := pageOutline(saved.raw)
+	if err != nil || len(outline) != 1 || outline[0].ID != saved.blocks[1].ID || outline[0].Text != "章节" {
+		t.Fatalf("outline %+v: %v", outline, err)
+	}
+}
+
 func TestDocumentValidation(t *testing.T) {
 	id := uuid.NewString()
 	cases := []string{
+		`{"type":"blockquote","content":[{"type":"tableOfContents"}]}`,
+		`{"type":"tableOfContents","content":[{"type":"paragraph"}]}`,
+		`{"type":"tableOfContents","attrs":{"headings":["缓存标题"]}}`,
+		`{"type":"tableOfContents","marks":[{"type":"bold"}]}`,
+		`{"type":"tableOfContents","text":"缓存标题"}`,
 		`{"type":"table","content":[{"type":"paragraph"}]}`,
 		`{"type":"tableCell","content":[]}`,
 		`{"type":"paragraph","content":[{"type":"heading","attrs":{"level":2}}]}`,

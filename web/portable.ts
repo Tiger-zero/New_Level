@@ -1,7 +1,7 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { getSchema } from '@tiptap/core'
 import { manuscriptExtensions } from './editor/schema'
-import { assetId, isId, safeLink, writeMarkdown, type DocNode } from './markdown'
+import { assetId, isId, safeLink, textOf, writeMarkdown, type DocNode } from './markdown'
 import { uuid } from './uuid.js'
 
 export const MAX_PACKAGE = 128 * 1024 * 1024
@@ -47,7 +47,29 @@ export function pageMarkdown(doc:DocNode,pageId:string|undefined,origin:string) 
     return local.startsWith('#b-') ? safeLink(local) : safe
   },true)
 }
+function contentsHtml(doc:DocNode) {
+  const blocks = doc.content || []
+  const count = blocks.filter(n=>n.type==='tableOfContents').length
+  if (!count) return ''
+  // Only document-level headings start chapters. Indent by actual ancestry,
+  // so the first heading stays at the left even if it starts at level three.
+  const levels:number[] = []
+  const items:string[] = []
+  for (const n of blocks) {
+    if (n.type!=='heading' || !isId(n.attrs?.id)) continue
+    const level = Number(n.attrs.level)
+    while (levels.length && levels.at(-1)! >= level) levels.pop()
+    const label = esc(textOf(n) || '未命名章节')
+    items.push('<li style="margin-inline-start:'+levels.length+'em"><a href="#b-'+n.attrs.id+'">'+label+'</a></li>')
+    levels.push(level)
+  }
+  const contents = '<strong>页面目录</strong>' + (items.length ? '<ul>'+items.join('')+'</ul>' : '<p>暂无标题</p>')
+  // Bound repeated outlines before joining an oversized HTML document.
+  if (strToU8(contents).length * count > MAX_PACKAGE) throw Error('图文包解压后超过 128 MiB。')
+  return contents
+}
 function portableHtml(doc:DocNode,title:string,resolve:(n:DocNode)=>string, link:(h:string)=>string|null) {
+  const contents = contentsHtml(doc)
   function html(n:DocNode):string {
     const id = isId(n.attrs?.id) ? ' id="b-'+n.attrs.id+'"' : ''
     const c=(n.content||[]).map(html).join('')
@@ -64,6 +86,7 @@ function portableHtml(doc:DocNode,title:string,resolve:(n:DocNode)=>string, link
         return s
       }
       case 'heading': return tag('h'+Math.min(6,Math.max(1,Number(n.attrs?.level)||1)))
+      case 'tableOfContents': return '<nav'+id+' aria-label="页面目录">'+contents+'</nav>'
       case 'paragraph': return tag('p')
       case 'hardBreak': return '<br>'
       case 'horizontalRule': return '<hr'+id+'>'
@@ -143,7 +166,7 @@ export async function makePackage(doc:DocNode,title:string,pageId:string|undefin
   return {zip,manifest}
 }
 export function checkDoc(root: DocNode) {
-  const types = new Set('doc heading paragraph text hardBreak horizontalRule codeBlock blockquote bulletList orderedList taskList listItem taskItem table tableRow tableCell tableHeader image attachment'.split(' '))
+  const types = new Set('doc heading paragraph text hardBreak horizontalRule tableOfContents codeBlock blockquote bulletList orderedList taskList listItem taskItem table tableRow tableCell tableHeader image attachment'.split(' '))
   let count=0, blocks=0
   function check(n:DocNode,level:number) {
     if(!n || !types.has(n.type) || ++count>150000 || level>70) throw Error('正文节点格式或层级不受支持。')
@@ -152,6 +175,8 @@ export function checkDoc(root: DocNode) {
     if(n.text!==undefined && typeof n.text!=='string') throw Error('正文文字无效。')
     if(n.type==='text' && (!n.text || n.text.includes('\0'))) throw Error('正文文字无效。')
     if(n.attrs!=null && (typeof n.attrs!=='object' || Array.isArray(n.attrs))) throw Error('正文属性无效。')
+    if(n.type==='tableOfContents' && (level!==0 || !isId(n.attrs?.id) || Object.keys(n.attrs).length!==1 || n.content?.length || n.text))
+      throw Error('页面目录必须是仅含块 ID 的顶层块。')
     if(n.marks && (!Array.isArray(n.marks) || n.marks.some(m=>!m || !['bold','italic','code','link','underline','strike'].includes(m.type)))) throw Error('正文格式标记无效。')
     n.content?.forEach(c=>check(c,level+1))
   }

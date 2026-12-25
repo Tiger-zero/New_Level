@@ -1,7 +1,8 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { EditorContent, useEditor, useEditorState, type Editor as TiptapEditor } from '@tiptap/react'
 import { Fragment, type Node as PMNode } from '@tiptap/pm/model'
-import { uuid } from './data'
+import { uuid, type Page } from './data'
+import { menuOptions, typedCommand, type MenuQuery } from './editor/commands'
 import { blockEdit, type BlockEdit } from './editor/changes'
 import { closeHistory } from '@tiptap/pm/history'
 import { TextSelection } from '@tiptap/pm/state'
@@ -10,12 +11,14 @@ import { manuscriptExtensions, validHref } from './editor/schema'
 import { applyFold, blockOffset, chapters, duplicateFragment, editedTextPath, headingAtLine, moveRange, moveSection, pendingKey, type Chapter } from './editor/sections'
 import { storedFiles, storeFile, type PendingFile } from './editor/files'
 import { pasteMedia, samePicture, type PasteFile } from './editor/clipboard'
-import Outline from './editor/Outline'
+import { ContentsNavigation, insertContents } from './editor/Contents'
+import Outline, { useHeadingNumbers } from './editor/Outline'
 import { Icon } from './editor/icons'
 import './editor/editor.css'
 
 interface Props {
-  title: string,
+  title: string, onHelp: () => void,
+  pages: Page[], subpages: {id:string, title:string}[], onOpenPage: (id:string) => void,
   desktopOutline: boolean, mobileOutline: boolean, onCloseOutline: () => void,
   initialOutline?: {id:string, level:number, text:string}[],
   content: any, readOnly?: boolean, jump?: {id: string, seq: number},
@@ -23,18 +26,8 @@ interface Props {
   onUpload: (file: File) => Promise<{id: string, name: string, mime: string}>
 }
 interface Point { x: number, y: number }
-interface Menu extends Point { kind: 'slash' | 'plus' | 'toolbar', query: string, start: number, selected: number, anchor?: string }
+interface Menu extends Point, MenuQuery { selected: number, anchor?: string }
 interface Gutter { id: string, top: number }
-const choices = [
-  ['p','正文','T','段落 paragraph text'], ['h1','一级标题','H1','heading title 标题1 biaoti'],
-  ['h2','二级标题','H2','heading title 标题2 biaoti'], ['h3','三级标题','H3','heading title 标题3 biaoti'],
-  ['bullet','无序列表','list','bullet list liebiao'], ['ordered','有序列表','ordered','ordered list liebiao'],
-  ['task','待办列表','task','task todo 任务清单 daiban'], ['quote','引用','quote','quote yinyong'],
-  ['image','图片','image','image tupian photo'], ['file','附件','attach','attachment file fujian'],
-  ['table','普通表格','table','table biaoge'], ['code','代码块','code','code daima'],
-  ['h4','四级标题','H4','heading title 标题4'], ['h5','五级标题','H5','heading title 标题5'], ['h6','六级标题','H6','heading title 标题6'],
-]
-const filterChoices = (query: string) => choices.filter(c => c.join(' ').toLowerCase().includes(query.trim().toLowerCase()))
 const pageKey = () => location.pathname
 function readFolds(): Set<string> {
   try { return new Set(JSON.parse(localStorage.getItem('thinkflow-folds:'+pageKey()) || '[]')) } catch { return new Set() }
@@ -74,6 +67,9 @@ function Editor(props: Props) {
   const [gutter, setGutter] = useState<Gutter | null>(null)
   const [blockMenu, setBlockMenu] = useState<(Point & { id: string }) | null>(null)
   const [menu, reactSetMenu] = useState<Menu | null>(null)
+  const pages = useMemo(() => new Map(props.pages.map(p => [p.id, p])), [props.pages])
+  const options = useMemo(() => menu ? menuOptions(menu, pages) : [], [menu, pages])
+  const selectedOption = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<Menu | null>(null)
   const setMenu = (value: Menu | null) => { menuRef.current = value; reactSetMenu(value) }
   const [floating, setFloating] = useState<Point | null>(null)
@@ -88,7 +84,7 @@ function Editor(props: Props) {
   const dropPosition = useRef(0)
   const fileKind = useRef<'image' | 'attachment'>('attachment')
   const uploadAt = useRef<number | null>(null)
-  const dismissedSlash = useRef('')
+  const dismissed = useRef<number | null>(null)
   const alive = useRef(true)
   const composing = useRef(false)
   const gutterFrame = useRef(0)
@@ -132,6 +128,9 @@ function Editor(props: Props) {
     },
     onFocus({editor}) { actions.current.update(editor.view) },
     onTransaction({editor, transaction}) {
+      // A selection replacement can put a new trigger at the same offset.
+      if (dismissed.current !== null && transaction.docChanged && transaction.mapping.mapResult(dismissed.current).deleted)
+        dismissed.current = null
       if (transaction.selectionSet || transaction.docChanged) actions.current.update(editor.view)
     },
     onUpdate({editor, transaction}) {
@@ -159,6 +158,29 @@ function Editor(props: Props) {
       propsRef.current.onChange(patch, before, after)
     },
   })
+  const { numbers, toggleNumbering } = useHeadingNumbers(editor, outline)
+  const inlineMenu = menu?.kind === 'slash' || menu?.kind === 'reference'
+  const activeOption = menu && options[menu.selected] ? 'editor-command-' + menu.selected : undefined
+  useLayoutEffect(() => {
+    if (!editor || !inlineMenu) return
+    const dom = editor.view.dom
+    dom.setAttribute('aria-controls', 'editor-commands')
+    if (activeOption) dom.setAttribute('aria-activedescendant', activeOption)
+    return () => {
+      dom.removeAttribute('aria-controls')
+      dom.removeAttribute('aria-activedescendant')
+    }
+  }, [editor, inlineMenu, activeOption])
+  // Keep the highlighter visible after filtering as well as arrow navigation.
+  // Scrolling the option into view must not scroll the document underneath.
+  useLayoutEffect(() => {
+    const row = selectedOption.current
+    if (!row?.parentElement) return
+    const list = row.parentElement
+    if (row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop
+    else if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight)
+      list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight
+  }, [menu, options])
   const format = useEditorState({
     editor,
     selector: ({editor: ed}) => ({
@@ -166,6 +188,8 @@ function Editor(props: Props) {
       italic: ed?.isActive('italic'),
       link: ed?.isActive('link'),
       table: ed?.isActive('table'),
+      level: ed?.state.selection.$from.parent.type.name === 'heading'
+        ? ed.state.selection.$from.parent.attrs.level : undefined,
     }),
   })
   function showGutter(view: EditorView, pos: number) {
@@ -190,14 +214,14 @@ function Editor(props: Props) {
       const at = view.coordsAtPos(from), end = view.coordsAtPos(to)
       setFloating({x: (at.left+end.left)/2-65,y:at.top-41})
     }
-    const typed = $from.parent.type.name === 'paragraph' && empty && $from.parentOffset <= 33
-      ? $from.parent.textBetween(0,$from.parentOffset,'','\n') : ''
-    const signature = $from.start()+':'+typed
-    if (/^\/[^/\s]{0,32}$/.test(typed) && dismissedSlash.current !== signature) {
-      const rect = view.coordsAtPos(from), q = typed.slice(1), old = menuRef.current
-      setMenu({kind:'slash',x:rect.left-4,y:rect.bottom+5,query:q,start:from-typed.length,selected:old?.kind==='slash' && old.query===q ? old.selected : 0})
-    } else if (menuRef.current?.kind === 'slash') setMenu(null)
-    if (!typed.startsWith('/')) dismissedSlash.current = ''
+    const typed = empty ? typedCommand($from) : undefined
+    const old = menuRef.current
+    if (!typed || typed.start !== dismissed.current) dismissed.current = null
+    if (typed && dismissed.current === null) {
+      const rect = view.coordsAtPos(from)
+      const selected = old?.kind === typed.kind && old.query === typed.query ? old.selected : 0
+      setMenu({...typed, x: rect.left - 4, y: rect.bottom + 5, selected})
+    } else if (old?.kind === 'slash' || old?.kind === 'reference') setMenu(null)
   }
   actions.current.update = refreshSelection
   useLayoutEffect(() => {
@@ -290,13 +314,13 @@ function Editor(props: Props) {
     const scroll = (event:Event) => {
       if (event.target instanceof Element && event.target.closest('.editor-outline,.editor-popup')) return
       if (!frame) frame=requestAnimationFrame(scan)
-      if (menuRef.current?.kind!=='slash') setMenu(null)
+      if (menuRef.current?.kind !== 'slash' && menuRef.current?.kind !== 'reference') setMenu(null)
       setFloating(null); setBlockMenu(null)
     }
     scan()
     document.addEventListener('scroll',scroll,true); window.addEventListener('resize',scroll)
     return () => { document.removeEventListener('scroll',scroll,true); window.removeEventListener('resize',scroll); cancelAnimationFrame(frame) }
-  },[editor,outline,folded])
+  },[editor,outline,folded,numbers])
   useEffect(() => {
     const click=(e:PointerEvent) => {
       if (e.target instanceof Element && !e.target.closest('.editor-popup,.editor-gutter,.editor-toolbar,.editor-float,.editor-modal,.editor-prose')) {
@@ -307,6 +331,7 @@ function Editor(props: Props) {
     return ()=>document.removeEventListener('pointerdown',click)
   },[])
   const jump = useCallback((id:string) => jumpFn.current(id,true), [])
+  const navigation = useMemo(() => ({items: outline, jump, numbers}), [outline, jump, numbers])
   const fold = useCallback((id:string) => {
     const ids = new Set(folded)
     if (!ids.delete(id)) { jumpFn.current(id,false,false); ids.add(id) }
@@ -427,6 +452,22 @@ function Editor(props: Props) {
     if (!editor) return
     const m=menuRef.current
     setMenu(null); setFloating(null); setBlockMenu(null)
+    if (m?.kind === 'reference') {
+      const page = pages.get(key)
+      const { $from, empty } = editor.state.selection
+      const typed = typedCommand($from)
+      if (!page || !empty || typed?.kind !== 'reference' || typed.start !== m.start || typed.query !== m.query) return
+      editor.chain().insertContentAt({from:m.start, to:$from.pos}, {
+        type: 'text', text: page.title, marks: [{type: 'link', attrs: {href: '/p/' + key}}],
+      }).unsetMark('link').setMeta('preventAutolink', true).run()
+      editor.view.focus()
+      return
+    }
+    if (key === 'toc' && m?.kind !== 'plus' && editor.state.selection.$from.depth > 1) {
+      setNotice('请在列表、引用或表格外的正文中插入页面目录。')
+      editor.view.focus()
+      return
+    }
     let chain=editor.chain()
     if (m?.kind==='slash') chain=chain.deleteRange({from:m.start,to:editor.state.selection.from})
     if (m?.kind==='plus' && m.anchor) {
@@ -439,6 +480,8 @@ function Editor(props: Props) {
     let success=true
     if (/^h[1-6]$/.test(key)) success=chain.setHeading({level:+key[1] as 1|2|3|4|5|6}).run()
     else switch(key) {
+      case 'rule': success=chain.setHorizontalRule().run(); break
+      case 'toc': success=chain.command(({tr}) => insertContents(tr)).run(); break
       case 'p': success=chain.setParagraph().run(); break
       case 'bullet': success=chain.toggleBulletList().run(); break
       case 'ordered': success=chain.toggleOrderedList().run(); break
@@ -457,20 +500,23 @@ function Editor(props: Props) {
   actions.current.key = (event, view) => {
     if (readOnly || composing.current || view.composing || event.isComposing || event.keyCode===229) return false
     const m=menuRef.current
+    if (!m && editor && (event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey &&
+        /^Digit[0-6]$/.test(event.code) && ['paragraph','heading'].includes(view.state.selection.$from.parent.type.name)) {
+      const level = Number(event.code.slice(-1))
+      return level ? editor.commands.setHeading({level:level as 1|2|3|4|5|6}) : editor.commands.setParagraph()
+    }
     if (!m) return false
     if (event.key==='Escape') {
-      const {$from}=view.state.selection
-      dismissedSlash.current=$from.start()+':'+$from.parent.textBetween(0,$from.parentOffset)
+      if (m.kind === 'reference' || m.kind === 'slash') dismissed.current = m.start
       setMenu(null); return true
     }
-    const items=filterChoices(m.query)
+    const items = menu === m ? options : menuOptions(m, pages)
     if (!items.length) return false
     if (event.key==='ArrowDown' || event.key==='ArrowUp') {
       setMenu({...m,selected:(m.selected+items.length+(event.key==='ArrowDown'?1:-1))%items.length})
-      requestAnimationFrame(()=>document.querySelector('.editor-option.selected')?.scrollIntoView({block:'nearest'}))
       return true
     }
-    if (event.key==='Enter') { choose(items[m.selected%items.length][0]); return true }
+    if (event.key==='Enter') { choose(items[m.selected%items.length].key); return true }
     return false
   }
   function hit(target:EventTarget|null) {
@@ -546,15 +592,23 @@ function Editor(props: Props) {
     <Button label={float?'选区斜体':'斜体'} icon="italic" pressed={format?.italic} onClick={()=>editor?.chain().focus().toggleItalic().run()}/>
     <Button label={float?'选区链接':'插入链接'} icon="link" pressed={format?.link} onClick={openLink}/>
   </>
+  const menuHeight = Math.min(270,innerHeight/2,Math.max(1,options.length)*34) + 84
+  const menuTop = menu && inlineMenu && menu.y+menuHeight>innerHeight && menu.y>menuHeight+36
+    ? menu.y-menuHeight-36 : menu?.y ?? 0
   const isHeadingMenu=blockMenu && outline.find(c=>c.id===blockMenu.id)
-  return <div className={'editor-manuscript'+(props.desktopOutline?'':' outline-closed')+(outline.length?'':' outline-empty')+(readOnly?' is-reading':'')}>
+  return <div className={'editor-manuscript'+(props.desktopOutline?'':' outline-closed')+(outline.length || props.subpages.length?'':' outline-empty')+(readOnly?' is-reading':'')}>
     <div className="editor-work">
       <div className="ws-doc-heading">
         <h1 title={props.title}>{props.title}</h1>
       </div>
       {!readOnly && <div className="editor-controls">
         <div className="editor-toolbar" role="toolbar" aria-label="正文工具栏">
-          <button className="editor-insert" aria-expanded={menu?.kind==='toolbar'} onMouseDown={e=>e.preventDefault()} onClick={e=>toolbarMenu(e.currentTarget)}><Icon name="plus"/>插入<Icon name="chevron" size={14}/></button>
+          <button className="editor-insert" aria-expanded={menu?.kind==='toolbar'}
+            title={format?.level ? '当前标题级别 H'+format.level+'，点击选择内容块' : '插入内容块'}
+            onMouseDown={e=>e.preventDefault()} onClick={e=>toolbarMenu(e.currentTarget)}>
+            {format?.level ? <b aria-hidden="true">H{format.level}</b> : <Icon name="plus"/>}
+            插入<Icon name="chevron" size={14}/>
+          </button>
           <i/>{formatTools()}<i/>
           <Button label="插入图片" icon="image" onClick={()=>choose('image')}/><Button label="插入表格" icon="table" pressed={format?.table} onClick={()=>choose('table')}/>
           <i/><Button label="撤销" icon="undo" onClick={()=>editor?.chain().focus().undo().run()}/><Button label="重做" icon="redo" onClick={()=>editor?.chain().focus().redo().run()}/>
@@ -588,11 +642,16 @@ function Editor(props: Props) {
           if (!a || !readOnly && !e.ctrlKey && !e.metaKey) return
           if (a.origin===location.origin && a.pathname===location.pathname && a.hash.startsWith('#b-')) {
             e.preventDefault(); jumpTo(a.hash.slice(3),true)
+          } else if (a.origin === location.origin && !a.hash && !a.search && a.pathname.startsWith('/p/') && pages.has(a.pathname.slice(3))) {
+            e.preventDefault()
+            props.onOpenPage(a.pathname.slice(3))
           }
-        }}><EditorContent editor={editor}/></div>
+        }}>
+          <ContentsNavigation.Provider value={navigation}><EditorContent editor={editor}/></ContentsNavigation.Provider>
+        </div>
       </div>
     </div>
-    <Outline items={outline} active={active} folded={folded} readOnly={readOnly} open={props.mobileOutline} moving={moving} setMoving={setMoving}
+    <Outline items={outline} numbers={numbers} toggleNumbering={toggleNumbering} subpages={props.subpages} onOpenPage={props.onOpenPage} active={active} folded={folded} readOnly={readOnly} open={props.mobileOutline} moving={moving} setMoving={setMoving}
       onClose={props.onCloseOutline} onJump={jump} onMove={move} onFold={fold}/>
     <input ref={uploader} type="file" hidden multiple aria-label="选择上传文件" onChange={e=>{const files=Array.from(e.target.files||[]);e.target.value='';void queueFiles(files,uploadAt.current??editor?.state.selection.from??1,fileKind.current)}}/>
     {blockMenu && <div role="menu" className="editor-popup editor-block-menu" style={place(blockMenu.x,blockMenu.y,isHeadingMenu?196:134,182)} onKeyDown={e=>{if (e.key==='Escape')setBlockMenu(null)}}>
@@ -600,15 +659,24 @@ function Editor(props: Props) {
       {isHeadingMenu && <><button role="menuitem" onClick={()=>blockAction('fold')}>{folded.has(isHeadingMenu.id)?'展开章节':'折叠章节'}</button><button role="menuitem" onClick={()=>blockAction('move')}>移动整章…</button></>}
       <button role="menuitem" className="ws-danger" onClick={()=>blockAction('delete')}>删除此块</button>
     </div>}
-    {menu && <div className="editor-popup editor-palette" style={place(menu.x,menu.y,Math.min(326,filterChoices(menu.query).length*33+47),230)}>
-      {menu.kind==='slash' ? <div className="editor-palette-query">{menu.query?'匹配「'+menu.query+'」':'插入内容块'}</div> :
-        <input autoFocus aria-label="搜索内容块" placeholder="搜索内容块…" value={menu.query} onChange={e=>setMenu({...menu,query:e.target.value,selected:0})}
+    {menu && <div className={'editor-popup editor-palette'+(menu.kind==='reference'?' editor-references':'')} style={place(menu.x,menuTop,menuHeight,menu.kind==='reference'?300:272)}>
+      {menu.kind==='reference' ? <div className="editor-palette-query">引用页面 · 输入页名筛选</div> :
+      menu.kind==='slash' ? <div className="editor-palette-query">{menu.query?'匹配「'+menu.query+'」':'插入内容块'}</div> :
+        <input autoFocus aria-label="搜索内容块" aria-controls="editor-commands" aria-activedescendant={activeOption} placeholder="搜索内容块…" value={menu.query} onChange={e=>setMenu({...menu,query:e.target.value,selected:0})}
           onKeyDown={e=>{if (editor && actions.current.key(e.nativeEvent,editor.view)) e.preventDefault()}}/>}
-      <div className="editor-options" role="listbox" aria-label="插入内容块">{filterChoices(menu.query).map(([key,label,sign],i)=>
-        <button type="button" key={key} role="option" aria-selected={i===menu.selected} className={'editor-option'+(i===menu.selected?' selected':'')} onMouseDown={e=>e.preventDefault()} onClick={()=>choose(key)}>
-          <b aria-hidden="true">{sign === 'T' || sign.startsWith('H') ? sign : <Icon name={sign} size={18}/>}</b>{label}
+      <div className="editor-options" id="editor-commands" role="listbox" aria-label={menu.kind==='reference'?'引用页面':'插入内容块'}>{options.map(({key,label,sign,hint},i)=>
+        <button type="button" key={key} ref={i===menu.selected ? selectedOption : null} id={'editor-command-'+i} tabIndex={-1} role="option" title={label+' · '+hint} aria-selected={i===menu.selected} className={'editor-option'+(i===menu.selected?' selected':'')} onMouseDown={e=>e.preventDefault()} onClick={()=>choose(key)}>
+          <b aria-hidden="true">{sign === 'T' || sign.startsWith('H') ? sign : <Icon name={sign} size={18}/>}</b><span>{label}</span><small aria-hidden="true">{hint}</small>
         </button>)}
-        {!filterChoices(menu.query).length && <span>没有匹配的内容块</span>}</div>
+        {!options.length && <span>{menu.kind==='reference'?'没有匹配的页面':'没有匹配的内容块'}</span>}</div>
+      <div className="editor-palette-hint">
+        <span><kbd>↑</kbd><kbd>↓</kbd> 选择</span><span><kbd>↵</kbd> 确认</span><span><kbd>Esc</kbd> 关闭</span>
+        <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => {
+          if (inlineMenu) dismissed.current = menu.start
+          setMenu(null)
+          props.onHelp()
+        }}>帮助</button>
+      </div>
     </div>}
     {floating && !menu && link===null && !readOnly && <div className="editor-float" role="toolbar" aria-label="选区格式" style={place(floating.x,floating.y,36,119)}>{formatTools(true)}</div>}
     {link!==null && editor && <div className="editor-shade"><form className="editor-move-modal" role="dialog" aria-label="编辑链接" onSubmit={e=>{

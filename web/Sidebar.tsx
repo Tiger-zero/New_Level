@@ -1,8 +1,19 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
 import { api, type Page, type User } from './data'
 import { Brand, Tool } from './Controls'
 import { Icon, PageIcon } from './icons'
 import type { Modal } from './Dialog'
+import './page-navigation.css'
+
+export function highlight(text: string, search: string) {
+  const query = search.trim()
+  const start = text.toLowerCase().indexOf(query.toLowerCase())
+  if (start < 0 || !query) return text
+  const end = start + query.length
+  return <>{text.slice(0, start)}<mark>{text.slice(start, end)}</mark>{text.slice(end)}</>
+}
+
+export type SidebarHandle = { revealCurrent: () => void }
 
 function PageMenu({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -28,6 +39,7 @@ function PageMenu({ children }: { children: ReactNode }) {
 }
 
 type Props = {
+  ref: Ref<SidebarHandle>
   user: User
   livePages: Page[]
   current?: Page
@@ -46,15 +58,20 @@ type Props = {
 }
 
 export default function Sidebar({
-  user, livePages, current, recent, mobile, hidden, menu, busy, setMenu,
+  ref, user, livePages, current, recent, mobile, hidden, menu, busy, setMenu,
   closeMobile, open, manage, ancestors, actionable, pagesList,
 }: Props) {
-  const [showPages, setShowPages] = useState(true)
-  const [collapsed, setCollapsed] = useState<string[]>(() => {
+  const [treeOpen, setTreeOpen] = useState(true)
+  const [savedCollapsed, setSavedCollapsed] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem('thinkflow/' + user.id + '/collapsed') || '[]') }
     catch { return [] }
   })
-  const selectedRow = useRef<HTMLDivElement>(null)
+  const [filter, setFilter] = useState({ text: '', open: true, collapsed: [] as string[] })
+  const query = filter.text.trim().toLowerCase()
+  const showPages = query ? filter.open : treeOpen
+  const collapsed = query ? filter.collapsed : savedCollapsed
+  const filterInput = useRef<HTMLInputElement>(null)
+  const selectedLink = useRef<HTMLButtonElement>(null)
   const dragged = useRef<string | undefined>(undefined)
   const [drop, setDrop] = useState<{ id: string; zone: 'before' | 'inside' | 'after' }>()
 
@@ -69,18 +86,60 @@ export default function Sidebar({
     }
     return groups
   }, [livePages])
-  const branches = [...childrenByParent.keys()].filter(id => id !== null)
+  // Keep the path to each match. Filtered branches have their own temporary
+  // expansion state, so searching does not change the saved page tree.
+  const { groups, matches } = useMemo(() => {
+    if (!query) return { groups: childrenByParent, matches: [] }
+    const matches = livePages.filter(p => p.title.toLowerCase().includes(query))
+    const visible = new Set<string>()
+    for (const page of matches) {
+      visible.add(page.id)
+      for (const parent of ancestors(page)) visible.add(parent.id)
+    }
+    const groups = new Map<string | null, Page[]>()
+    for (const [id, siblings] of childrenByParent) {
+      const items = siblings.filter(p => visible.has(p.id))
+      if (items.length) groups.set(id, items)
+    }
+    return { groups, matches }
+  }, [query, childrenByParent, livePages, ancestors])
+  const branches = [...groups.keys()].filter(id => id !== null)
   const selectedPage = current && (ancestors(current).find(p => collapsed.includes(p.id)) ?? current)
   useLayoutEffect(() => {
-    selectedRow.current?.scrollIntoView({ block: 'nearest' })
-  }, [selectedPage?.id, mobile, hidden, showPages])
+    selectedLink.current?.scrollIntoView({ block: 'nearest' })
+  }, [selectedPage?.id, mobile, hidden, showPages, !!query])
   const recentPages = recent.map((id) => livePages.find((p) => p.id === id)).filter((p): p is Page => !!p)
   const allFolded = branches.length > 0 && branches.every((id) => collapsed.includes(id))
 
-  function saveCollapsed(ids: string[]) {
-    setCollapsed(ids)
+  function updateFilter(text: string) {
+    setFilter({ text, open: true, collapsed: [] })
+    setMenu('')
+  }
+  function setShowPages(open: boolean) {
+    if (query) setFilter(prev => ({ ...prev, open }))
+    else setTreeOpen(open)
+  }
+  function persistCollapsed(ids: string[]) {
+    setSavedCollapsed(ids)
     localStorage.setItem('thinkflow/' + user.id + '/collapsed', JSON.stringify(ids))
   }
+  function saveCollapsed(ids: string[]) {
+    if (query) setFilter(prev => ({ ...prev, collapsed: ids }))
+    else persistCollapsed(ids)
+  }
+  useImperativeHandle(ref, () => ({
+    revealCurrent() {
+      if (!current) return
+      updateFilter('')
+      setTreeOpen(true)
+      const path = new Set(ancestors(current).map(p => p.id))
+      if (savedCollapsed.some(id => path.has(id))) persistCollapsed(savedCollapsed.filter(id => !path.has(id)))
+      requestAnimationFrame(() => {
+        selectedLink.current?.scrollIntoView({ block: 'nearest' })
+        selectedLink.current?.focus({ preventScroll: true })
+      })
+    },
+  }))
   async function moveTree(source: Page, target: Page, zone: 'before' | 'after' | 'inside') {
     if (source.id === target.id || ancestors(target).some((p) => p.id === source.id)) return
     const parentId = zone === 'inside' ? target.id : target.parentId
@@ -94,14 +153,13 @@ export default function Sidebar({
     await pagesList()
   }
   function tree(parent: string | null, depth = 0): ReactNode {
-    const siblings = childrenByParent.get(parent) || []
+    const siblings = groups.get(parent) || []
     return siblings.map((p, order) => {
-      const children = childrenByParent.has(p.id)
+      const children = groups.has(p.id)
       const isCollapsed = collapsed.includes(p.id)
       return (
         <div key={p.id} role="none">
           <div
-            ref={selectedPage?.id === p.id ? selectedRow : undefined}
             data-ws-menu
             draggable
             onDragStart={(e) => {
@@ -150,13 +208,15 @@ export default function Sidebar({
               {children && <Icon name={isCollapsed ? 'chev' : 'down'} size={16} />}
             </button>
             <button
+              ref={selectedPage?.id === p.id ? selectedLink : undefined}
               className="ws-page-link"
               title={p.title}
+              aria-label={p.title}
               aria-current={current?.id === p.id ? 'page' : undefined}
               onClick={() => void open(p.id)}
             >
-              <PageIcon id={p.id} title={p.title} parent={children} />
-              <span>{p.title}</span>
+              <PageIcon id={p.id} title={p.title} parent={childrenByParent.has(p.id)} />
+              <span>{query ? highlight(p.title, query) : p.title}</span>
             </button>
             <span className={'ws-actions ' + (menu === p.id ? 'shown' : '')}>
               <Tool
@@ -203,7 +263,17 @@ export default function Sidebar({
   }
 
   return (
-    <aside className="ws-sidebar" aria-label="页面树">
+    <aside className="ws-sidebar" aria-label="页面树" onKeyDown={e => {
+      if (e.key !== 'Escape' || menu) return
+      if (e.nativeEvent.isComposing) {
+        e.stopPropagation()
+      } else if (filter.text) {
+        e.preventDefault()
+        e.stopPropagation()
+        updateFilter('')
+        filterInput.current?.focus()
+      }
+    }}>
       <div className="ws-brandbar" data-ws-menu>
         <button className="ws-account" aria-label="工作区菜单" aria-expanded={menu === 'workspace'}
           onClick={() => setMenu(menu === 'workspace' ? '' : 'workspace')}>
@@ -248,15 +318,36 @@ export default function Sidebar({
           </div>
         )}
       </div>
+      <div className="ws-page-filter">
+        <Icon name="search" size={16} />
+        <input ref={filterInput} type="search" aria-label="筛选页面标题" placeholder="快速筛选页面"
+          autoComplete="off" value={filter.text} onChange={e => updateFilter(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing && matches.length === 1) {
+              e.preventDefault()
+              open(matches[0].id)
+            }
+          }} />
+        {filter.text && <Tool name="close" label="清空筛选" click={() => {
+          updateFilter('')
+          filterInput.current?.focus()
+        }} />}
+      </div>
       <div className="ws-sidebar-scroll">
         <h2 className="ws-tree-title">
           <button aria-expanded={showPages} onClick={() => setShowPages(!showPages)}>
             我的页面<Icon name={showPages ? 'down' : 'chev'} size={15} />
           </button>
+          {query && matches.length > 0 && <span role="status">{matches.length} 个匹配</span>}
         </h2>
+        {query && matches.length === 0 && <p role="status" className="ws-filter-empty">没有匹配的页面</p>}
         {showPages && <nav aria-label="工作区页面">{tree(null)}</nav>}
       </div>
       <div className="ws-sidebar-foot">
+        <button onClick={() => manage('help')} title="快捷输入帮助">
+          <Icon name="help" size={19} />
+          帮助
+        </button>
         <button onClick={() => manage('trash')}>
           <Icon name="trash" size={20} />
           回收站

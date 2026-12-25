@@ -163,9 +163,11 @@ func TestBackupExportRecoveryAndSchedule(t *testing.T) {
 			t.Skip("install PostgreSQL client tools for backup tests")
 		}
 	}
-	backupSQL(t, a, `INSERT INTO users(username,password_hash) VALUES('owner','test');
-        INSERT INTO auth_sessions(token_hash,user_id,expires_at) SELECT 'test',id,now()+interval '1 day' FROM users;
-        UPDATE backup_settings SET enabled=true,scheduled_time='00:00'`)
+	c := newPagesClient(t, a)
+	tocID := uuid.NewString()
+	doc := M{"type": "doc", "content": []M{{"type": "tableOfContents", "attrs": M{"id": tocID}}}}
+	page := parsePageResult[pageSnapshot](t, c.call(t, "POST", "pages", M{"title": "手册", "doc": doc}, 201))
+	backupSQL(t, a, `UPDATE backup_settings SET enabled=true,scheduled_time='00:00'`)
 	// Two attachment records reference one content-addressed file.
 	payload := []byte("备份附件")
 	sha := fmt.Sprintf("%x", sha256.Sum256(payload))
@@ -226,6 +228,13 @@ func TestBackupExportRecoveryAndSchedule(t *testing.T) {
 	}
 	if body, err := os.ReadFile(assetPath(target.assetDir, sha)); err != nil || string(body) != string(payload) {
 		t.Fatal("restored attachment does not match", err)
+	}
+	if count, err := target.reindex(ctx); err != nil || count != 1 {
+		t.Fatal("cannot reindex restored document", count, err)
+	}
+	var blockType string
+	if err = target.db.QueryRow(ctx, "SELECT type FROM blocks WHERE id=$1 AND page_id=$2", tocID, page.ID).Scan(&blockType); err != nil || blockType != "tableOfContents" {
+		t.Fatal("restored table of contents does not match", blockType, err)
 	}
 	if err = target.backupCommand(ctx, []string{"restore", id}); err == nil || !strings.Contains(err.Error(), "数据库非空") {
 		t.Fatalf("allowed overwrite: %v", err)

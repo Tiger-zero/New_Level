@@ -10,13 +10,15 @@ import {
 } from 'react'
 import BackupNotice from './BackupNotice'
 import { Tool } from './Controls'
+import CommandHelp from './CommandHelp'
+import { TemplatePicker, templateDoc } from './Templates'
 import Dialog, { type Modal } from './Dialog'
 import { feature } from './feature'
-import Sidebar from './Sidebar'
+import Sidebar, { type SidebarHandle } from './Sidebar'
+import Search, { plain, selectedText } from './Search'
 import {
   api,
   copyDoc,
-  list,
   read,
   store,
   Writer,
@@ -40,25 +42,12 @@ const VersionPreview = feature('版本预览', () => import('./VersionPreview'))
 const Retention = feature('历史版本保留', () => import('./Retention'))
 const Backups = feature('备份与恢复', () => import('./Backups'))
 
-type Hit = { pageId: string; title: string; blockId: string | null; text: string }
 type OpenOptions = {
   selectedDraft?: string
   afterRestore?: boolean
   canSwitch?: () => boolean
 }
-function highlight(text: string, search: string) {
-  const query = search.trim()
-  const start = text.toLowerCase().indexOf(query.toLowerCase())
-  if (start < 0 || !query) return text
-  const end = start + query.length
-  return <>{text.slice(0, start)}<mark>{text.slice(start, end)}</mark>{text.slice(end)}</>
-}
 const pageUrl = (id: string, block?: string) => '/p/' + id + (block ? '#b-' + block : '')
-function plain(doc: any): string {
-  return [doc?.text || '', ...(doc?.content || []).map(plain)]
-    .filter(Boolean)
-    .join(doc?.type === 'paragraph' || doc?.type === 'heading' ? '' : '\n')
-}
 function readIds(key: string) {
   try {
     return JSON.parse(localStorage.getItem(key) || '[]') as string[]
@@ -128,9 +117,6 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     [error, setError] = useState(''),
     [modal, setModal] = useState<Modal>(),
     [menu, setMenu] = useState('')
-  const [search, setSearch] = useState(''),
-    [hits, setHits] = useState<Hit[]>([]),
-    [queryBusy, setQueryBusy] = useState(false)
   const [drafts, setDrafts] = useState<Draft[]>([]),
     [busy, setBusy] = useState(false),
     [online, setOnline] = useState(navigator.onLine)
@@ -147,7 +133,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
   const writers = useRef(new Map<string, Writer>()),
     activeRef = useRef<Writer | undefined>(undefined),
     request = useRef(0)
-  const searchRef = useRef<HTMLInputElement>(null)
+  const sidebarRef = useRef<SidebarHandle>(null)
   const scrollAnchor = useRef<{ element: Element; top: number } | null>(null)
   const rememberReadingPosition = useCallback(() => {
     const frame = document.querySelector('.ws-document')
@@ -194,6 +180,12 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     setMenu('')
     setModal(undefined)
   }
+  const manage = useCallback((type: Modal['type'], page?: Page, parentId?: string) => {
+    setMenu('')
+    setModal({ type, page, parentId, query: type === 'search' ? selectedText() : undefined })
+    setError('')
+  }, [])
+  const showHelp = useCallback(() => manage('help'), [manage])
   async function pagesList() {
     const key = user.id + '/pages'
     try {
@@ -208,7 +200,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
       return all
     }
   }
-  async function open(
+  const open = useCallback(async function open(
     id: string, block?: string, mode: 'push' | 'replace' | 'pop' = 'push',
     { selectedDraft, afterRestore, canSwitch }: OpenOptions = {},
   ) {
@@ -289,7 +281,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     } finally {
       if (counter === request.current) setLoading(false)
     }
-  }
+  }, [user, manage])
   useEffect(() => {
     let live = true
     void pagesList()
@@ -319,7 +311,11 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     const key = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
-        setModal({ type: 'search' })
+        if (!e.isComposing && !document.querySelector('dialog[open]')) manage('search')
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === '/' && !e.isComposing && !document.querySelector('dialog[open]')) {
+        e.preventDefault()
+        manage('help')
       }
       if (e.key === 'F8') {
         e.preventDefault()
@@ -357,53 +353,6 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     }
   }, [])
   useEffect(() => {
-    if (modal?.type !== 'search') return
-    searchRef.current?.focus()
-    const q = search.trim()
-    if (!q) {
-      setHits([])
-      setQueryBusy(false)
-      return
-    }
-    let valid = true
-    setQueryBusy(true)
-    const timer = setTimeout(async () => {
-      try {
-        let results: Hit[]
-        try {
-          results = await api<Hit[]>('search?q=' + encodeURIComponent(q))
-        } catch (e) {
-          if (!(e instanceof TypeError)) throw e
-          const cached = await list<Snapshot>(user.id + '/page/')
-          results = []
-          for (const page of cached.filter((p) =>
-            pages.some((item) => item.id === p.id && !item.deletedAt),
-          )) {
-            if (page.title.includes(q))
-              results.push({ pageId: page.id, title: page.title, blockId: null, text: page.title })
-            for (const node of page.doc.content || [])
-              if (plain(node).includes(q))
-                results.push({
-                  pageId: page.id,
-                  title: page.title,
-                  blockId: node.attrs?.id,
-                  text: plain(node).slice(0, 160),
-                })
-          }
-        }
-        if (valid) setHits(results)
-      } catch (e) {
-        if (valid) setError(String(e))
-      } finally {
-        if (valid) setQueryBusy(false)
-      }
-    }, 160)
-    return () => {
-      valid = false
-      clearTimeout(timer)
-    }
-  }, [search, modal?.type])
-  useEffect(() => {
     if (!menu) return
     const handler = (e: PointerEvent) => {
       if (!(e.target as Element).closest('[data-ws-menu]')) setMenu('')
@@ -411,11 +360,6 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     addEventListener('pointerdown', handler)
     return () => removeEventListener('pointerdown', handler)
   }, [menu])
-  const manage = (type: Modal['type'], page?: Page, parentId?: string) => {
-    setMenu('')
-    setModal({ type, page, parentId })
-    setError('')
-  }
   async function createPage(title: string, doc?: Doc, parentId?: string) {
     const page = await api<{ id: string }>('pages', 'POST', { title, parentId: parentId || null, ...(doc ? { doc } : {}) })
     await pagesList()
@@ -434,7 +378,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     await actionable(async () => {
       if (modal?.type === 'new') {
         if (!title) throw new Error('请输入页面名称')
-        await create(title, undefined, modal.parentId)
+        await create(title, await templateDoc(form), modal.parentId)
         return
       }
       if (!p) return
@@ -468,18 +412,32 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
   }
   const livePages = useMemo(() => pages.filter((p) => !p.deletedAt), [pages])
   const current = livePages.find((p) => p.id === active?.page.id) || active?.page
-  const ancestors = (p: Page) => {
+  const subpages = useMemo(() => livePages
+    .filter(p => p.parentId === current?.id)
+    .map(({ id, title }) => ({ id, title })), [livePages, current?.id])
+  const pagesById = useMemo(() => new Map(pages.map(p => [p.id, p])), [pages])
+  const ancestors = useCallback((p: Page) => {
     const ids = new Set([p.id]),
       chain: Page[] = []
     let id = p.parentId
     while (id && !ids.has(id)) {
-      const parent = pages.find((x) => x.id === id)
+      const parent = pagesById.get(id)
       if (!parent) break
       ids.add(id)
       chain.unshift(parent)
       id = parent.parentId
     }
     return chain
+  }, [pagesById])
+  function locateCurrentPage() {
+    setMenu('')
+    if (mobileRead) setMobileNav(true)
+    else if (focus || leftClosed) {
+      rememberReadingPosition()
+      setFocus(false)
+      setLeftClosed(false)
+    }
+    sidebarRef.current?.revealCurrent()
   }
   async function saveConflictCopy(w: Writer) {
     const seq = w.seq, navigation = request.current
@@ -534,6 +492,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     setTimeout(() => URL.revokeObjectURL(url), 3000)
   }
   const titleOf: Record<Modal['type'], string> = {
+    help: '快捷输入帮助',
     new: '新建页面',
     rename: '重命名页面',
     move: '移动页面',
@@ -564,6 +523,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     >
       {mobile && <button className="ws-scrim" aria-label="关闭页面树" onClick={() => setMobileNav(false)} />}
       <Sidebar
+        ref={sidebarRef}
         user={user} livePages={livePages} current={current} recent={recent}
         mobile={mobile} hidden={focus || leftClosed} menu={menu} busy={busy}
         setMenu={setMenu} closeMobile={() => setMobileNav(false)}
@@ -613,8 +573,12 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
                   </>
                 )}
                 {!parent && <PageIcon id={current.id} title={current.title} parent={livePages.some(p => p.parentId === current.id)} />}
-                <strong title={[...parents, current].map((p) => p.title).join(' / ')} aria-current="page">
-                  {current.title}
+                <strong aria-current="page">
+                  <button className="ws-locate" aria-label="在页面树中定位当前页"
+                    title={[...parents, current].map((p) => p.title).join(' / ') + ' · 在页面树中定位'}
+                    onClick={locateCurrentPage}>
+                    {current.title}
+                  </button>
                 </strong>
               </>
             )}
@@ -697,6 +661,10 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
             <Editor
               key={active.page.id + '-' + active.initialKey}
               title={current.title}
+              pages={livePages}
+              onHelp={showHelp}
+              subpages={subpages}
+              onOpenPage={open}
               content={active.initial}
               desktopOutline={desktopOutline}
               mobileOutline={mobileOutline}
@@ -753,6 +721,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
                   />
                 </label>
               )}
+              {modal.type === 'new' && <TemplatePicker pages={livePages} ancestors={ancestors} />}
               {modal.type === 'move' && (
                 <label>
                   上级页面
@@ -787,6 +756,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
               </footer>
             </form>
           )}
+          {modal.type === 'help' && <CommandHelp />}
           {modal.type === 'trash' && (
             <div className="ws-list">
               {pages.some((p) => p.deletedAt) ? (
@@ -814,40 +784,11 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
             </div>
           )}
           {modal.type === 'search' && (
-            <>
-              <input
-                ref={searchRef}
-                aria-label="搜索页名或正文"
-                type="search"
-                placeholder="输入页名或正文片段…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-              <div className="ws-results">
-                {queryBusy ? (
-                  <p>正在搜索…</p>
-                ) : hits.length ? (
-                  hits.map((h, i) => (
-                    <button
-                      key={i}
-                      title={h.title}
-                      onClick={() => {
-                        close()
-                        void open(h.pageId, h.blockId || undefined)
-                      }}
-                    >
-                      <Icon name="file" />
-                      <strong>{highlight(h.title, search)}</strong>
-                      {h.text !== h.title && <span>{highlight(h.text, search)}</span>}
-                    </button>
-                  ))
-                ) : search.trim() ? (
-                  <p>未找到相关页面</p>
-                ) : (
-                  <p>可搜索单个汉字、词语或短句。</p>
-                )}
-              </div>
-            </>
+            <Search initialQuery={modal.query || ''} userId={user.id} pages={livePages} recent={recent}
+              onOpen={(id, block) => {
+                close()
+                void open(id, block)
+              }} />
           )}
           {modal.type === 'history' && active && (
             <VersionHistory key={active.page.id + '/' + active.version} pageId={active.page.id} version={active.version}

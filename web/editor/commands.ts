@@ -1,0 +1,62 @@
+import type { ResolvedPos } from '@tiptap/pm/model'
+import type { Page } from '../data'
+
+export type MenuKind = 'slash' | 'reference' | 'plus' | 'toolbar'
+export type MenuQuery = { kind: MenuKind, query: string, start: number }
+
+export const blockCommands = [
+  ['p','正文','T','wb','文本 段落 paragraph text'],
+  ['h1','一级标题','H1','h1','heading title 标题1 biaoti bt bt1'],
+  ['h2','二级标题','H2','h2','heading title 标题2 biaoti bt2'],
+  ['h3','三级标题','H3','h3','heading title 标题3 biaoti bt3'],
+  ['h4','四级标题','H4','h4','heading title 标题4 bt4'],
+  ['h5','五级标题','H5','h5','heading title 标题5 bt5'],
+  ['h6','六级标题','H6','h6','heading title 标题6 bt6'],
+  ['bullet','无序列表','list','lb','bullet list liebiao'],
+  ['ordered','有序列表','ordered','szlb','数字列表 ordered list liebiao'],
+  ['task','待办列表','task','dblb','task todo 任务清单 daiban'],
+  ['quote','引用','quote','yswz','引述文字 quote yinyong'],
+  ['image','图片','image','tp','image tupian photo'],
+  ['file','附件','attach','fj','attachment file fujian'],
+  ['table','普通表格','table','jdbg','简单表格 table biaoge'],
+  ['code','代码块','code','dmpd','代码片段 code daima'],
+  ['toc','页面目录','outline','toc','yemianmulu ymml mulu'],
+  ['rule','分割线','rule','fgx','divider horizontal rule fengexian'],
+]
+
+// Bound the scan to the current command, even at the end of a long chapter.
+export function typedCommand(pos: ResolvedPos): MenuQuery | undefined {
+  const parent = pos.parent
+  if (!parent.isTextblock || parent.type.spec.code || pos.marks().some(m => m.type.name === 'code')) return
+  const text = parent.textBetween(Math.max(0,pos.parentOffset-66),pos.parentOffset,'','\n')
+  if (parent.type.name === 'paragraph') {
+    // Chinese enumeration commas in a sentence and slashes inside a URL stay literal.
+    const start = pos.parentOffset <= 33 && /^[/、]/.test(text) ? 0 : text.search(/(?<=\s)\/[^/、\s]{0,32}$/)
+    if (start >= 0 && /^[/、][^/、\s]{0,32}$/.test(text.slice(start))) {
+      return {kind: 'slash', start: pos.pos - text.length + start, query: text.slice(start+1)}
+    }
+  }
+  const match = /(?:\[\[|【【)([^\[\]【】\n]{0,64})$/.exec(text)
+  if (match && !pos.marks().some(m => m.type.name === 'link')) {
+    return {kind: 'reference', start: pos.pos - match[0].length, query: match[1]}
+  }
+}
+
+export function menuOptions(menu: MenuQuery, pages: Map<string,Page>) {
+  const q = menu.query.trim().toLowerCase()
+  if (menu.kind !== 'reference') {
+    const rank = ([key, , , alias]: string[]) =>
+      key === q || alias === q ? 0 : key.startsWith(q) || alias.startsWith(q) ? 1 : 2
+    return blockCommands.filter(c => c.join(' ').toLowerCase().includes(q))
+      .sort((a,b) => rank(a) - rank(b))
+      .map(([key,label,sign,alias]) => ({key, label, sign, hint: '/' + alias}))
+  }
+  const results = []
+  for (const page of pages.values()) {
+    if (page.deletedAt || !page.title.toLowerCase().includes(q)) continue
+    const parent = page.parentId && pages.get(page.parentId)
+    results.push({key: page.id, label: page.title, sign: 'page', hint: parent ? parent.title : '根目录'})
+    if (results.length === 30) break
+  }
+  return results
+}

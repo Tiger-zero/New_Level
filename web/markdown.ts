@@ -29,11 +29,13 @@ const txt = (value: string): Md => ({type:'text', value})
 const paragraph = (content: DocNode[] = []): DocNode => ({type:'paragraph', attrs:{id:uuid()}, ...(content.length ? {content} : {})})
 export function textOf(n: DocNode): string {
   if (n.type === 'hardBreak') return '\n'
+  if (n.type === 'tableOfContents') return '[toc]'
   return n.text ?? (n.content || []).map(textOf).join('')
 }
 export function readMarkdown(input: string) {
   const warnings = new Set<string>()
-  const ast = fromMarkdown(input.replace(/^\uFEFF/, ''), {extensions:[gfm()], mdastExtensions:[gfmFromMarkdown()]}) as Md
+  const source = input.replace(/^\uFEFF/, '')
+  const ast = fromMarkdown(source, {extensions:[gfm()], mdastExtensions:[gfmFromMarkdown()]}) as Md
   const defs = new Map<string, Md>()
   function gatherDefs(n: Md) {
     if (n.type === 'definition' && !defs.has(n.identifier)) defs.set(n.identifier, n)
@@ -137,7 +139,11 @@ export function readMarkdown(input: string) {
       previousAnchor = match[1].toLowerCase()
       continue
     }
-    const nodes = blocks(item)
+    // Check the source as well as the parsed token. An escaped \[toc] or
+    // character reference also decodes to the text "[toc]" but stays literal.
+    const token = item.type === 'paragraph' && item.children?.length === 1 ? item.children[0] : null
+    const toc = token?.type === 'text' && /^\[toc\]$/i.test(source.slice(token.position.start.offset, token.position.end.offset))
+    const nodes = toc ? [block('tableOfContents', [])] : blocks(item)
     if (previousAnchor && nodes[0]?.attrs?.id) anchors.set(previousAnchor,nodes[0].attrs.id)
     previousAnchor = undefined
     content.push(...nodes)
@@ -185,6 +191,8 @@ export function writeMarkdown(doc: DocNode, resolve: Resolver = appAsset, link: 
   function one(n: DocNode): Md {
     const c = n.content || []
     switch(n.type) {
+      // Emit a raw marker. Normal paragraph text is escaped by the serializer.
+      case 'tableOfContents': return {type:'html',value:'[toc]'}
       case 'heading': return {type:'heading',depth:n.attrs?.level || 1,children:c.flatMap(inline)}
       case 'codeBlock': return {type:'code',lang:n.attrs?.language || null,value:textOf(n)}
       case 'blockquote': return {type:'blockquote',children:c.map(one)}

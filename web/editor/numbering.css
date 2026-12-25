@@ -1,0 +1,11 @@
+.editor-manuscript [data-chapter-number]::before {
+  content: attr(data-chapter-number);
+  margin-inline-end: .5em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ws-muted);
+  user-select: none;
+}
+
+.editor-outline-row.active [data-chapter-number]::before {
+  color: inherit;
+}

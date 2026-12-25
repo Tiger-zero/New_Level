@@ -1,4 +1,6 @@
 import { Extension, Node, mergeAttributes } from '@tiptap/core'
+import { ContentsBlock } from './Contents'
+import { numberingPlugin } from './numbering'
 import StarterKit from '@tiptap/starter-kit'
 import Image from '@tiptap/extension-image'
 import { TableKit } from '@tiptap/extension-table'
@@ -52,7 +54,7 @@ const Attachment = Node.create({
   },
 })
 
-const blockTypes = ['paragraph','heading','blockquote','codeBlock','bulletList','orderedList','listItem','taskList','taskItem','table','tableRow','tableCell','tableHeader','image','attachment','horizontalRule']
+const blockTypes = ['paragraph','heading','blockquote','codeBlock','bulletList','orderedList','listItem','taskList','taskItem','table','tableRow','tableCell','tableHeader','image','attachment','horizontalRule','tableOfContents']
 
 // UniqueID maintains IDs across typing, splitting and merging. Clipboard copies
 // additionally remap links inside the copied fragment. A cut from this view may
@@ -96,11 +98,14 @@ const ManuscriptID = UniqueID.extend({
 }).configure({ types: blockTypes })
 
 export const manuscriptExtensions = [
-  StarterKit.configure({ trailingNode: false, link: { openOnClick: false, isAllowedUri: validHref, HTMLAttributes: { rel: 'noopener noreferrer', target: null } } }),
+  // A page directory belongs to the document, never inside a list, quote or table.
+  Node.create({ name: 'doc', topNode: true, content: '(block | tableOfContents)+' }),
+  ContentsBlock,
+  StarterKit.configure({ document: false, trailingNode: false, link: { openOnClick: false, isAllowedUri: validHref, HTMLAttributes: { rel: 'noopener noreferrer', target: null } } }),
   ManuscriptImage, Attachment, TableKit.configure({ table: { resizable: false } }),
   TaskList, TaskItem.configure({ nested: true }), ManuscriptID,
   Extension.create({
     name: 'manuscriptChapterState',
-    addProseMirrorPlugins() { return [foldPlugin(), uploadPositions()] },
+    addProseMirrorPlugins() { return [foldPlugin(), numberingPlugin(), uploadPositions()] },
   }),
 ]

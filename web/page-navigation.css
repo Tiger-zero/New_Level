@@ -1,0 +1,75 @@
+.ws-page-filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 7px 10px 0;
+  padding: 0 3px 0 8px;
+  background: var(--ws-paper);
+  border: 1px solid var(--ws-line);
+  border-radius: 6px;
+  color: var(--ws-muted);
+}
+.ws-page-filter:focus-within {
+  border-color: var(--ws-accent);
+  box-shadow: 0 0 0 2px var(--ws-tint);
+}
+.ws-page-filter input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ws-text);
+  padding: 0;
+  font-size: 13px;
+}
+.ws-page-filter input::-webkit-search-cancel-button { display: none }
+.ws-page-filter .ws-icon { width: 24px; height: 24px }
+.ws-page-filter .ws-icon svg { width: 15px; height: 15px }
+.ws-page-link mark { background: var(--ws-tint); color: var(--ws-active); font-weight: 600 }
+.ws-tree-title { display: flex; align-items: center; justify-content: space-between }
+.ws-tree-title [role=status] { padding-right: 8px }
+.ws-filter-empty { text-align: center; color: var(--ws-muted); font-size: 13px; margin-top: 24px }
+.ws-locate {
+  display: block;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  padding: 4px;
+  outline-offset: -2px;
+}
+.ws-locate:hover { background: var(--ws-hover) }
+@media (max-width: 760px) {
+  .ws-page-filter input { height: 38px; font-size: 16px }
+  .ws-page-filter .ws-icon { width: 34px; height: 34px }
+  .ws-locate { min-height: 40px }
+}
+
+.ws-search-options {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+  color: var(--ws-muted);
+  font-size: 12px;
+}
+.ws-search-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  color: var(--ws-secondary);
+  padding-block: 4px;
+}
+.ws-search-options input { margin: 0 }
+.ws-dialog .ws-search-caption { font-size: 13px; color: var(--ws-muted); margin: 14px 0 0 }
+.ws-search-empty { color: var(--ws-muted); text-align: center; margin: 20px 0; font-size: 13px }
+.ws-dialog .ws-results > button[aria-selected=true] {
+  background: var(--ws-surface);
+  box-shadow: inset 3px 0 var(--ws-strong);
+}
+@media (max-width: 480px) {
+  .ws-search-options > span { display: none }
+  .ws-search-options label { min-height: 32px }
+}

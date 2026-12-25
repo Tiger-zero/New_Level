@@ -1,0 +1,56 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { Schema } from '@tiptap/pm/model'
+import { blockCommands, menuOptions, typedCommand } from '../web/editor/commands.ts'
+
+const schema = new Schema({
+  nodes: {
+    doc: {content:'block+'},
+    paragraph: {group:'block', content:'text*'},
+    codeBlock: {group:'block', content:'text*', code:true},
+    text: {},
+  },
+  marks: {code: {}, link: {}},
+})
+function read(text, block = 'paragraph', mark) {
+  const content = schema.text(text, mark && [schema.mark(mark)])
+  const doc = schema.node('doc', null, schema.node(block, null, content))
+  return typedCommand(doc.resolve(doc.content.size - 1))
+}
+
+test('all documented commands rank first, including heading levels and Chinese aliases', () => {
+  const first = input => menuOptions(read(input), new Map())[0].key
+  for (const [key, , , alias] of blockCommands) {
+    assert.equal(first('/'+alias), key)
+    assert.equal(first('、'+alias), key)
+  }
+  for (const input of ['/H1','/h','/bt','/标题']) assert.equal(first(input), 'h1')
+  for (const input of ['/目录', '/ymml', '/yemianmulu']) assert.equal(first(input), 'toc')
+  assert.equal(first('/待办'), 'task')
+  assert.deepEqual(menuOptions(read('/'), new Map()).slice(0, 7).map(o => o.key),
+    ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'])
+})
+
+test('typing punctuation, URLs and code does not bring up commands', () => {
+  for (const s of ['苹果、梨', 'https://example.com/h1', '/tmp/test', '一半/一半', '[[已关闭]]']) {
+    assert.equal(read(s), undefined)
+  }
+  assert.equal(read('/h1', 'codeBlock'), undefined)
+  assert.equal(read('/h1', 'paragraph', 'code'), undefined)
+  assert.equal(read('【【引用', 'paragraph', 'link'), undefined)
+  assert.deepEqual(read('文字 /h3'), {kind: 'slash', start: 4, query: 'h3'})
+})
+
+test('page references match the end of a long paragraph and omit recycled pages', () => {
+  const prefix = '长文'.repeat(200)
+  const pages = new Map([
+    ['parent', {id: 'parent', title: '笔记'}],
+    ['a', {id: 'a', parentId:'parent', title: 'NAS 配置'}],
+    ['trash', {id: 'trash', title:'Nas 配置', deletedAt:'2026-01-01'}],
+  ])
+  for (const trigger of ['[[','【【']) {
+    const command = read(prefix+trigger+'nas')
+    assert.deepEqual(command, {kind:'reference', start:prefix.length + 1, query:'nas'})
+    assert.deepEqual(menuOptions(command,pages), [{key:'a', label:'NAS 配置', hint:'笔记', sign:'page'}])
+  }
+})

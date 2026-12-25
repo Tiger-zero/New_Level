@@ -4,6 +4,7 @@ import type { Page } from './data'
 
 export type Modal = {
   type:
+    | 'help'
     | 'new'
     | 'rename'
     | 'move'
@@ -20,6 +21,7 @@ export type Modal = {
     | 'exchange'
   page?: Page
   parentId?: string
+  query?: string
 }
 
 export default function Dialog({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {

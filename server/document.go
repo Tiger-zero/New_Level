@@ -46,7 +46,8 @@ type docInspector struct {
 
 var documentBlocks = []string{"paragraph", "heading", "blockquote", "bulletList", "orderedList", "taskList", "codeBlock", "image", "attachment", "table", "horizontalRule"}
 var allowedChildren = map[string][]string{
-	"doc": documentBlocks, "blockquote": documentBlocks, "listItem": documentBlocks, "taskItem": documentBlocks,
+	"doc":        slices.Concat(documentBlocks, []string{"tableOfContents"}),
+	"blockquote": documentBlocks, "listItem": documentBlocks, "taskItem": documentBlocks,
 	"tableCell": documentBlocks, "tableHeader": documentBlocks,
 	"paragraph": {"text", "hardBreak"}, "heading": {"text", "hardBreak"}, "codeBlock": {"text"},
 	"bulletList": {"listItem"}, "orderedList": {"listItem"}, "taskList": {"taskItem"},
@@ -113,6 +114,12 @@ func (v *docInspector) visit(n *editorNode, parent string, depth int) error {
 	}
 	v.blockIDs[id] = true
 	switch n.Type {
+	case "tableOfContents":
+		// The editor derives entries from the page outline. Never store
+		// heading snapshots or links that could go stale after editing.
+		if len(n.Attrs) != 1 {
+			return fail(400, "页面目录仅允许块 ID 属性")
+		}
 	case "listItem", "taskItem":
 		if len(n.Content) == 0 || n.Content[0].Type != "paragraph" {
 			return fail(400, "列表项缺少段落")

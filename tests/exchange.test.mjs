@@ -119,6 +119,52 @@ test('Markdown 重新导入时仅重写同源本页块链接，跨页和跨站�
   for(const node of formatted.doc.content[1].content)
     assert.equal(node.marks[0].attrs.href,'#b-'+formatted.doc.content[0].attrs.id)
 })
+test('Markdown 仅将独立的顶层 [toc] 段落识别为目录，转义文字、代码及引用可往返',()=>{
+  const md=['\uFEFF[TOC]  ','## 标题','\\[toc]','&#91;toc]','`[toc]`','```\n[toc]\n```','> [toc]','- [toc]','正文 [toc]'].join('\r\n\r\n')
+  const {doc,warnings}=readMarkdown(md)
+  assert.deepEqual(warnings,[])
+  const exported=writeMarkdown(doc)
+  assert.match(exported.markdown,/^\[toc\]\n/)
+  assert.deepEqual(exported.warnings,[])
+  for(const d of [doc, readMarkdown(exported.markdown).doc]) {
+    assert.deepEqual(d.content.map(n=>n.type),['tableOfContents','heading','paragraph','paragraph','paragraph','codeBlock','blockquote','bulletList','paragraph'])
+    assert.deepEqual(d.content.slice(2).map(textOf),[...Array(6).fill('[toc]'),'正文 [toc]'])
+    assert.equal(d.content[4].content[0].marks[0].type,'code')
+    assert.deepEqual(Object.keys(d.content[0].attrs),['id'])
+    checkDoc(d)
+    inspectDoc(d)
+  }
+  const linked=readMarkdown('[toc]\n\n[toc]: https://example.org').doc
+  assert.equal(linked.content[0].content[0].marks[0].type,'link')
+})
+test('图文 ZIP 保留动态目录，离线 HTML 用顶层标题生成安全的页内链接',async()=>{
+  const origin='https://nas.example'
+  const first=block('heading',[text('<标签> & 标题')],{level:2})
+  const second=block('heading',[],{level:4})
+  const nested=block('heading',[text('引用内')],{level:1})
+  const toc=block('tableOfContents')
+  const doc={type:'doc',content:[toc,first,block('blockquote',[nested]),second,block('tableOfContents')]}
+  const {zip}=await makePackage(doc,'目录',id(),assert.fail,origin)
+  const pkg=await openPackage(zip)
+  const html=strFromU8(pkg.files['index.html'])
+  const navs=[...html.matchAll(/<nav [^>]+>(.*?)<\/nav>/gs)]
+  assert.equal(navs.length,2)
+  assert.equal(navs[0][1],navs[1][1])
+  assert.ok(navs[0][1].includes('href="#b-'+first.attrs.id+'">&lt;标签&gt; &amp; 标题</a>'))
+  assert.ok(navs[0][1].includes('href="#b-'+second.attrs.id+'">未命名章节</a>'))
+  assert.ok(!navs[0][1].includes(nested.attrs.id))
+  assert.equal(html.split('id="b-'+first.attrs.id+'"').length,2)
+  assert.equal(strFromU8(pkg.files['document.md']).match(/^\[toc\]$/gm).length,2)
+  const imported=await importPackage(pkg,assert.fail,origin)
+  assert.equal(imported.content[0].type,'tableOfContents')
+  assert.notEqual(imported.content[0].attrs.id,toc.attrs.id)
+  inspectDoc(imported)
+  for(const invalid of [block('blockquote',[toc]),block('tableOfContents',[text('目录')]),block('tableOfContents',[],{entries:[]})]) {
+    const invalidDoc={type:'doc',content:[invalid]}
+    assert.throws(()=>checkDoc(invalidDoc))
+    assert.throws(()=>inspectDoc(invalidDoc))
+  }
+})
 test('ZIP 离线资源、HTML 转义、哈希及重新导入时的块和附件映射',async()=>{
   const pid=id(),aid=id(),other=id()
   const head=block('heading',[text('电控盒安装')],{level:2})

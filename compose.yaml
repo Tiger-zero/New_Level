@@ -34,4 +34,8 @@ services:
       POSTGRES_PASSWORD: ""  # 必填，数据库管理员密码，必须与 DB_PASSWORD 不同
     restart: unless-stopped
     volumes:
+      # NAS 全新安装时，建议让 Docker 自动创建左侧的 pgdata 目录。
+      # 手动建目录可能继承 NAS 的访问限制，导致 PostgreSQL 初始化失败并显示 unhealthy。
+      # 若启动失败，用 docker compose logs postgres 检查是否有 Permission denied。
+      # 仅全新安装可换用尚不存在的左侧路径重试。已有数据库请保留原路径和数据，切勿删除目录。
       - ./data/pgdata:/var/lib/postgresql

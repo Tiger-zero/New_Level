@@ -70,6 +70,11 @@ docker build -t localhost/thinkflow:postgres-18.7 ./deploy/postgres
 
 ## 编辑与数据
 
+在正文段首输入 `/`，按一次 `↓` 选中「一级标题」，按回车开始写。也可以直接输入 `/h1` 后回车。点击侧栏底部「帮助」或按 `Ctrl + /` 打开快捷输入帮助，Mac 使用 `⌘ + /`。完整命令表和图示见[快捷输入与个人写作指南](docs/shortcuts.md)。
+
+- 新建页面可选每日计划、读书笔记、操作手册或复用已有页面的已保存正文。输入 `[[` 查找并引用其他页面，按 `Ctrl + K` 搜索标题或正文。
+- 用 `/toc` 或 `[toc]` 插入实时页面目录。右侧大纲可开启标题自动编号、长标题换行和直接子页面显示。
+
 - 页名位于正文上方。段首输入 `/` 选择块，或通过块边缘的按钮插入。普通表格可以在移动设备横向阅读。
 - 大纲中的“移动整章”移动当前标题至下一条同级或更高级标题前的全部块。块操作菜单可单独操作一个块。
 - 服务端使用 Go 标准库 net/http、pgx、PostgreSQL 与不可变 JSONB 快照。保存和恢复历史时同时核对站点实例、基线版本和幂等键。浏览器用 IndexedDB 保留草稿。整站恢复后需要重新登录，来自其他实例或缺少实例标识的草稿需对照合并或另存。
@@ -94,6 +99,7 @@ docker build -t localhost/thinkflow:postgres-18.7 ./deploy/postgres
 | 里程碑 | 实际执行的检查 | 复现入口 |
 | --- | --- | --- |
 | 编辑与保存 | 上传期间切换窄屏、分批上传重试、历史恢复后读取失败、冲突另存期间继续输入、旧回执重试 | `node tests/e2e/save-safety.mjs` 和 `node tests/e2e/upload-queue.mjs`。在 x86-64 镜像发布前自动运行。用本地镜像复测可执行 `CHROMIUM_PATH=/usr/bin/chromium .github/scripts/smoke.sh localhost/thinkflow:local localhost/thinkflow:postgres-18.7`，脚本会创建并清理独立测试项目。 |
+| 个人写作 | 快捷命令和帮助、目录与标题编号、页面引用、模板复用、筛选及子页面跳转 | `node tests/e2e/contents.mjs` 和 `node tests/e2e/templates.mjs` |
 | 整站恢复与草稿 | 同一地址切换到恢复站、旧登录失效、同号版本冲突、旧草稿人工合并 | `node tests/e2e/restored-draft.mjs`，使用独立的源站与恢复站 |
 | 数据库初始化 | 缺失配置、特殊字符密码、中途退出、新站重启、普通账号与管理员认证 | `node tests/e2e/postgres-init.mjs localhost/thinkflow:postgres-18.7`，仅使用临时卷 |
 | NAS 部署 | 空目录单文件启动、网页建号、手动与定时清理、重建容器、恢复重要版本和离线重试保护 | 预先加载两个本地镜像后执行 `E2E_WAIT_RETENTION=1 node tests/e2e/nas-compose.mjs`，脚本自行管理独立项目和账号 |

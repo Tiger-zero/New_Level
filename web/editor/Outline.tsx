@@ -1,8 +1,14 @@
-import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { Editor } from '@tiptap/core'
 import { outlineRows, type Chapter } from './sections'
+import { applyNumbers, chapterNumbers, type HeadingNumbers } from './numbering'
 import { Icon } from './icons'
+import { Icon as WorkspaceIcon } from '../icons'
+import './numbering.css'
 
 export interface OutlineProps {
+  numbers: HeadingNumbers, toggleNumbering: () => void,
+  subpages: {id: string, title: string}[], onOpenPage: (id: string) => void,
   items: Chapter[], active: string, folded: Set<string>, readOnly: boolean, open: boolean,
   onClose: () => void, onJump: (id: string) => void, onFold: (id: string) => void,
   onMove: (source: string, target: string, after: boolean) => void,
@@ -51,15 +57,16 @@ function revealChapter(list: HTMLElement) {
 
 type RowProps = Pick<OutlineProps, 'readOnly' | 'onJump' | 'onMove' | 'onFold' | 'setMoving'> & {
   chapter: Chapter, depth: number, active: boolean, folded: boolean,
-  previous?: string, next?: string,
+  previous?: string, next?: string, number?: string,
 }
 
 // A scroll changes the active flag on only two rows.
-const OutlineRow = memo(function OutlineRow({chapter: {id, title}, depth, active, folded, previous, next,
+const OutlineRow = memo(function OutlineRow({chapter: {id, title}, depth, active, folded, previous, next, number,
   readOnly, onJump, onMove, onFold, setMoving}: RowProps) {
   const toggle = folded ? '展开章节' : '折叠章节'
   return <div className={'editor-outline-row' + (active ? ' active' : '')} data-outline-id={id} style={{paddingLeft: Math.min(4,depth)*9}}>
-    <button type="button" className="editor-outline-link" aria-current={active ? 'location' : undefined} onClick={() => onJump(id)} title={title}>{title}</button>
+    <button type="button" className="editor-outline-link" data-chapter-number={number}
+      aria-current={active ? 'location' : undefined} onClick={() => onJump(id)} title={title}>{title}</button>
     <span className="editor-outline-actions">
       <button type="button" aria-label={toggle} title={toggle} aria-expanded={!folded} onClick={() => onFold(id)}><Icon size={16} name={folded ? 'right' : 'fold'}/></button>
       {!readOnly && <>
@@ -71,11 +78,36 @@ const OutlineRow = memo(function OutlineRow({chapter: {id, title}, depth, active
   </div>
 })
 
+function usePreference(key: string, fallback: boolean) {
+  const [value, setValue] = useState(() => {
+    try { return (localStorage.getItem(key) ?? String(fallback)) === 'true' }
+    catch { return fallback }
+  })
+  const toggle = useCallback(() => {
+    setValue(!value)
+    try { localStorage.setItem(key, String(!value)) } catch { /* Use the session value. */ }
+  }, [key, value])
+  return [value, toggle] as const
+}
+
+export function useHeadingNumbers(editor: Editor | null, items: Chapter[]) {
+  const [enabled, toggleNumbering] = usePreference('thinkflow-outline-numbering', false)
+  const numbers = useMemo(() => enabled ? chapterNumbers(items) : null, [enabled, items])
+  useLayoutEffect(() => {
+    if (editor && !editor.isDestroyed) applyNumbers(editor.view, numbers)
+  }, [editor, numbers])
+  return { numbers, toggleNumbering }
+}
+
 function Outline(p: OutlineProps) {
+  const [settings, setSettings] = useState(false)
+  const [wrap, toggleWrap] = usePreference('thinkflow-outline-wrap', false)
+  const [includePages, togglePages] = usePreference('thinkflow-outline-subpages', true)
+  const withPages = includePages && !!p.subpages.length
   const nav = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
     if (nav.current) revealChapter(nav.current)
-  }, [p.active, p.open, p.folded, p.items])
+  }, [p.active, p.open, p.folded, p.items, p.numbers, wrap])
   useLayoutEffect(() => {
     const list = nav.current!
     // The desktop panel can also be hidden by focus mode or a breakpoint.
@@ -88,13 +120,30 @@ function Outline(p: OutlineProps) {
   return <>
     {p.open && <button className="editor-outline-backdrop" aria-label="收起目录" onClick={p.onClose}/>}
     <aside className={'editor-outline' + (p.open ? ' is-open' : '')} aria-label="页内大纲">
-      <div className="editor-outline-title"><span><Icon name="outline"/>文档大纲</span><button type="button" title="收起大纲" aria-label="收起大纲" onMouseDown={e => e.preventDefault()} onClick={p.onClose}><Icon name="panel"/></button></div>
-      {!p.items.length && <p className="editor-outline-empty">添加标题后将在这里显示。</p>}
-      <nav ref={nav}>{rows.map(({chapter, depth, siblings, index}) =>
-        <OutlineRow key={chapter.id} chapter={chapter} depth={depth} active={chapter.id === p.active}
+      <div className="editor-outline-title">
+        <span><Icon name="outline"/>文档大纲</span>
+        <button type="button" title="大纲设置" aria-label="大纲设置" aria-expanded={settings} onClick={() => setSettings(!settings)}><Icon name="dots"/></button>
+        <button type="button" title="收起大纲" aria-label="收起大纲" onMouseDown={e => e.preventDefault()} onClick={p.onClose}><Icon name="panel"/></button>
+      </div>
+      {settings && <div className="editor-outline-settings">
+        <label><input type="checkbox" checked={!!p.numbers} onChange={p.toggleNumbering}/>标题自动编号</label>
+        <label><input type="checkbox" checked={wrap} onChange={toggleWrap}/>显示完整标题</label>
+        <label><input type="checkbox" checked={includePages} onChange={togglePages}/>包含子页面</label>
+      </div>}
+      {!p.items.length && !withPages && <p className="editor-outline-empty">添加标题后将在这里显示。</p>}
+      <nav ref={nav} className={wrap ? 'show-full-titles' : ''}>{rows.map(({chapter, depth, siblings, index}) =>
+        <OutlineRow key={chapter.id} chapter={chapter} number={p.numbers?.get(chapter.id)} depth={depth} active={chapter.id === p.active}
           previous={siblings[index-1]?.id} next={siblings[index+1]?.id} folded={p.folded.has(chapter.id)}
           readOnly={p.readOnly} onJump={p.onJump} onMove={p.onMove} onFold={p.onFold} setMoving={p.setMoving}/>
-      )}</nav>
+      )}
+        {withPages && <div className="editor-outline-children">
+          <span>子页面</span>
+          {p.subpages.map(page => <button type="button" key={page.id} title={page.title}
+            onClick={() => p.onOpenPage(page.id)}>
+            <WorkspaceIcon name="file" size={15}/><span className="editor-outline-link">{page.title}</span>
+          </button>)}
+        </div>}
+      </nav>
     </aside>
     {source && <MoveDialog key={source.chapter.id} source={source.chapter} siblings={source.siblings}
       close={() => p.setMoving(null)} move={(target, after) => { p.onMove(source.chapter.id, target, after); p.setMoving(null) }}/>}

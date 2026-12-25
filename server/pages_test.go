@@ -78,9 +78,12 @@ func TestPageConcurrencyReplayHistorySearch(t *testing.T) {
 	a := testApp(t)
 	c := newPagesClient(t, a)
 	other := newPagesClient(t, a)
-	heading := uuid.NewString()
+	toc, heading := uuid.NewString(), uuid.NewString()
 	doc := func(s string) M {
-		return M{"type": "doc", "content": []M{{"type": "heading", "attrs": M{"id": heading, "level": 2}, "content": []M{{"type": "text", "text": s}}}}}
+		return M{"type": "doc", "content": []M{
+			{"type": "tableOfContents", "attrs": M{"id": toc}},
+			{"type": "heading", "attrs": M{"id": heading, "level": 2}, "content": []M{{"type": "text", "text": s}}},
+		}}
 	}
 	page := parsePageResult[pageSnapshot](t, c.call(t, "POST", "pages", M{"title": "手册", "doc": doc("装配须知")}, 201))
 	base := "pages/" + page.ID
@@ -147,6 +150,10 @@ func TestPageConcurrencyReplayHistorySearch(t *testing.T) {
 	now := get()
 	if now.Version != 3 || len(now.Outline) != 1 || now.Outline[0].Text != "装配须知" || now.Outline[0].ID != heading {
 		t.Fatal(now)
+	}
+	restored := parsePageResult[editorNode](t, now.Doc)
+	if len(restored.Content) != 2 || restored.Content[0].Type != "tableOfContents" || restored.Content[0].Attrs["id"] != toc {
+		t.Fatalf("lost table of contents on history restore: %+v", restored)
 	}
 	c.call(t, "PATCH", base+"/history/2", M{"pinned": true}, 200)
 	history := parsePageResult[[]versionSummary](t, c.call(t, "GET", base+"/history?before=3&limit=1", nil, 200))

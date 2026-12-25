@@ -65,6 +65,7 @@
   color: var(--ws-text);
 }
 .editor-insert svg:first-child { color: var(--ws-accent) }
+.editor-insert b { width: 16px; font-size: 12px; font-weight: 600; color: var(--ws-active) }
 .editor-tool:hover, .editor-insert:hover, .editor-manuscript :is(.editor-gutter, .editor-outline-title,
 .editor-modal-title, .editor-table-tools, .editor-uploads) button:enabled:hover {
   background: var(--ws-hover);
@@ -203,10 +204,45 @@
   text-decoration: none;
 }
 .editor-file::before { content: '↧'; color: var(--ws-icon) }
+/* The editor and version previews render the same generated navigation. */
+.node-tableOfContents { margin-block: 1.25em }
+.editor-contents {
+  border-left: 2px solid var(--ws-border);
+  padding-inline-start: 12px;
+  color: var(--ws-secondary);
+  font-size: .94em;
+  line-height: 1.6;
+}
+.editor-contents-caption {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 8px 6px;
+  font-size: 13px;
+  color: var(--ws-muted);
+  font-weight: 500;
+}
+.editor-contents-caption svg { color: var(--ws-accent) }
+.editor-contents p { padding-left: 8px; font-size: 14px; color: var(--ws-muted) }
+.editor-contents button, .ws-dialog .editor-contents button[type=button] {
+  display: block;
+  width: 100%;
+  padding: 4px 8px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  border: 0;
+  color: inherit;
+  white-space: normal;
+  font-size: inherit;
+}
+.editor-contents button:hover, .editor-contents button:focus-visible {
+  background: var(--ws-surface);
+  color: var(--ws-active);
+}
 .editor-prose .editor-fold-hidden { display: none !important }
 .editor-prose [data-folded=true]::after { content: ' …'; color: var(--ws-muted); font-weight: 400 }
 .editor-prose[contenteditable=true] > p:only-child:has(>br.ProseMirror-trailingBreak:only-child)::before {
-  content: '输入正文，或键入 / 插入内容块';
+  content: '输入正文，或按 / 查看快捷命令';
   float: left;
   height: 0;
   color: var(--ws-muted);
@@ -234,8 +270,25 @@
   color: var(--ws-muted);
   font-weight: 500;
 }
-.editor-outline-title span { display: inline-flex; align-items: center; gap: 7px }
+.editor-outline-title span { margin-right: auto; display: inline-flex; align-items: center; gap: 7px }
 .editor-outline-title button { color: var(--ws-icon) }
+.editor-outline-title button[aria-expanded=true] { color: var(--ws-active); background: var(--ws-tint) }
+.editor-outline-settings {
+  background: var(--ws-surface);
+  color: var(--ws-secondary);
+  border-radius: 6px;
+  padding: 6px 9px;
+  margin-bottom: 12px;
+}
+.editor-outline-settings label { display: flex; align-items: center; gap: 8px; min-height: 30px; cursor: pointer }
+.editor-outline-settings input { margin: 0; cursor: pointer }
+.editor-outline-children { color: var(--ws-secondary) }
+.editor-outline-row + .editor-outline-children { border-top: 1px solid var(--ws-line); margin-top: 12px; padding-top: 10px }
+.editor-outline-children > span { display: block; font-size: 12px; color: var(--ws-muted); padding: 4px 12px }
+.editor-outline-children button { display: flex; width: 100%; align-items: center; padding-inline-start: 12px }
+.editor-outline-children button:hover { color: var(--ws-active); background: var(--ws-surface) }
+.editor-outline-children button span { padding-inline-start: 6px }
+.show-full-titles .editor-outline-link { white-space: normal; overflow-wrap: anywhere }
 .editor-outline-empty { font-size: 12px; color: var(--ws-muted) }
 .editor-outline nav {
   position: relative;
@@ -299,7 +352,22 @@
   box-shadow: var(--ws-shadow);
 }
 .editor-popup, .editor-float { position: fixed; z-index: 55 }
-.editor-palette { width: 230px; padding: 5px }
+.editor-palette { width: min(272px, calc(100vw - 12px)); padding: 5px }
+.editor-palette-query { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.editor-palette-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  margin-top: 5px;
+  border-top: 1px solid var(--ws-line);
+  padding: 6px 6px 2px;
+  font-size: 12px;
+  color: var(--ws-muted);
+}
+.editor-palette-hint kbd { font: inherit; color: var(--ws-secondary) }
+.editor-palette-hint button { color: var(--ws-active); padding: 3px 5px }
+.editor-palette-hint button:hover { background: var(--ws-tint) }
 .editor-palette-query, .editor-palette > input { font-size: 12px; color: var(--ws-muted); padding: 7px 8px }
 .editor-palette > input {
   width: 100%;
@@ -309,7 +377,7 @@
   color: var(--ws-ink);
   margin-bottom: 4px;
 }
-.editor-options { max-height: min(270px, 50vh); overflow: auto; scrollbar-width: thin }
+.editor-options { position: relative; overscroll-behavior: contain; max-height: min(270px, 50vh); overflow: auto; scrollbar-width: thin }
 .editor-options > span { display: block; padding: 8px; color: var(--ws-muted); font-size: 13px }
 .editor-option, .editor-block-menu button {
   display: flex;
@@ -320,7 +388,12 @@
   text-align: left;
   font-size: 14px;
 }
+.editor-references { width: min(300px, calc(100vw - 12px)) }
+.editor-option span, .editor-option small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+
+.editor-option small { max-width: 35%; font-size: 12px; margin-left: auto; color: var(--ws-muted) }
 .editor-option b {
+  flex: none;
   display: grid;
   place-items: center;
   width: 25px;
@@ -411,6 +484,7 @@
   .editor-outline-title, .editor-outline-link { font-size: 14px; min-height: 40px }
   .editor-outline-actions button, .editor-outline-title button { min-width: 40px; min-height: 40px }
   .editor-prose { font-size: 16px }
+  .editor-contents button, .editor-outline-settings label { min-height: 40px }
   .editor-prose > * { scroll-margin-top: 22px }
   .editor-prose table { min-width: 100%; max-width: 100%; table-layout: auto }
   .editor-prose th, .editor-prose td { min-width: 6em; max-width: 45vw }
