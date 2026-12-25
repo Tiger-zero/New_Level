@@ -1,0 +1,49 @@
+# Thinkflow · NAS 绝对路径示例。部署前请确认目录和文件归属与原站点一致。
+# 在私有副本中填写三处空引号。保留 & 和 * 引用，密码里的每个 $ 写成 $$。
+# 协作密钥至少 32 字节。用 openssl rand -hex 32 生成，复制全部 64 个十六进制字符。
+services:
+  app:
+    image: tiger2896/new_level:latest
+    restart: unless-stopped
+    pull_policy: always
+    ports: ["8923:8080"]
+    environment:
+      DB_NAME: "thinkflow"
+      DB_USER: "thinkflow_app"
+      DB_PASSWORD: &db_password ""  # 业务账号密码
+      COLLAB_URL: "http://collaboration:1234"
+      COLLAB_SECRET: &collab_secret ""  # 必填，至少 32 字节，勿复用数据库密码
+      PUID: "1000"
+      PGID: "10"
+    volumes:
+      - /volume1/docker/thinkflow/app/data:/data/assets
+      - /volume1/docker/thinkflow/app/backup:/backups
+    # 保留启动身份。Go 准备好空目录后会切换到上述普通账号。
+    user: "0:0"
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      collaboration: {condition: service_healthy}
+
+  collaboration:
+    image: tiger2896/new_level:collaboration
+    restart: unless-stopped
+    pull_policy: always
+    environment:
+      COLLAB_SECRET: *collab_secret  # 共享 app 的协作密钥，至少 32 字节
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  postgres:
+    image: tiger2896/new_level:postgres-18.7
+    pull_policy: always
+    environment:
+      DB_NAME: "thinkflow"
+      DB_USER: "thinkflow_app"
+      DB_PASSWORD: *db_password
+      POSTGRES_PASSWORD: ""  # 必填，数据库管理员密码，必须与 DB_PASSWORD 不同
+    restart: unless-stopped
+    volumes:
+      - /volume1/docker/thinkflow/postgres/data:/var/lib/postgresql

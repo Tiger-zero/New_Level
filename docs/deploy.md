@@ -37,7 +37,9 @@
 
 ### 协作密钥
 
-再单独运行一次 `openssl rand -hex 32`。把这次生成的同一串字符填入文件中两处 `COLLAB_SECRET: ""` 的引号内，一处在 `app.environment`，另一处在 `collaboration.environment`。**密钥至少 32 个随机字符，请勿复用数据库密码。** 保留 `COLLAB_URL` 的默认值 `http://collaboration:1234`。如需轮换密钥，先等各端保存完成，再同时更新两处并执行 `docker compose up -d --wait`。
+**协作密钥至少 32 字节，必须是单行随机值，首尾不能有空白。** 请勿复用数据库密码。单独运行一次 `openssl rand -hex 32`，将输出的 64 个十六进制字符完整复制到根目录模板的两处 `COLLAB_SECRET: ""` 中。两个服务使用同一串密钥。
+
+保留 `COLLAB_URL` 的默认值 `http://collaboration:1234`。如需轮换密钥，先等各端保存完成，再同时更新两处并执行 `docker compose up -d --wait`。
 
 私有副本含明文密码和密钥，切勿提交到 Git、打包发布或发给他人。请限制 Docker 管理权限，管理员可通过 `docker inspect` 等命令查看容器环境变量。用 `docker compose config --quiet` 检查配置格式可避免打印密码，密码有效性由数据库启动时检查。
 
@@ -93,6 +95,12 @@ docker compose exec -T postgres psql -XAt -U postgres -d postgres -c "SELECT cur
 Go 应用自动初始化权限。Compose 中的 `user: "0:0"` 用于启动阶段，仅保留 `CHOWN`、`SETGID` 和 `SETUID`，并禁止进程通过执行新程序获得额外权限。对附件和备份目录，只有空目录且所有者为 root 时才会将其交给应用账号并设为 `0700`。其他目录仅检查访问权限，不递归改动文件。
 
 Go 进程在连接数据库和监听端口前切换到应用账号，默认 UID/GID 为 `1000:1000`。应用使用普通数据库账号，数据库管理员密码仅传给 PostgreSQL 容器。
+
+#### NAS 绝对路径示例
+
+[下载 NAS 绝对路径示例](examples/nas/compose.yaml)。此示例使用 `1000:10`，将附件、备份和数据库分别挂载到 `/volume1/docker/thinkflow/` 下的 `app/data`、`app/backup` 和 `postgres/data`。请先核对原来的账号、目录和数据库密码。路径不符时请先修改示例，否则可能连接到空库。
+
+示例使用 YAML 引用，在私有副本中填写三处空引号即可。保留 `&` 和 `*` 开头的标记，两个服务就会自动共用相应的业务密码和协作密钥。协作密钥必须至少 32 字节。
 
 #### NAS 账号映射
 
