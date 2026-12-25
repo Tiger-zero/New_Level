@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef, useState } from 'react'
-import type { Chapter } from './sections'
+import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { outlineRows, type Chapter } from './sections'
 import { Icon } from './icons'
 
 export interface OutlineProps {
@@ -49,7 +49,29 @@ function revealChapter(list: HTMLElement) {
   }
 }
 
-export default function Outline(p: OutlineProps) {
+type RowProps = Pick<OutlineProps, 'readOnly' | 'onJump' | 'onMove' | 'onFold' | 'setMoving'> & {
+  chapter: Chapter, depth: number, active: boolean, folded: boolean,
+  previous?: string, next?: string,
+}
+
+// A scroll changes the active flag on only two rows.
+const OutlineRow = memo(function OutlineRow({chapter: {id, title}, depth, active, folded, previous, next,
+  readOnly, onJump, onMove, onFold, setMoving}: RowProps) {
+  const toggle = folded ? '展开章节' : '折叠章节'
+  return <div className={'editor-outline-row' + (active ? ' active' : '')} data-outline-id={id} style={{paddingLeft: Math.min(4,depth)*9}}>
+    <button type="button" className="editor-outline-link" aria-current={active ? 'location' : undefined} onClick={() => onJump(id)} title={title}>{title}</button>
+    <span className="editor-outline-actions">
+      <button type="button" aria-label={toggle} title={toggle} aria-expanded={!folded} onClick={() => onFold(id)}><Icon size={16} name={folded ? 'right' : 'fold'}/></button>
+      {!readOnly && <>
+        <button className="editor-outline-step" type="button" aria-label="上移章节" title="上移章节" disabled={!previous} onClick={() => previous && onMove(id, previous, false)}><Icon size={13} name="up"/></button>
+        <button className="editor-outline-step" type="button" aria-label="下移章节" title="下移章节" disabled={!next} onClick={() => next && onMove(id, next, true)}><Icon size={13} name="down"/></button>
+        <button type="button" aria-label="移动整章" title="移动整章…" disabled={!previous && !next} onClick={() => setMoving(id)}><Icon size={14} name="move"/></button>
+      </>}
+    </span>
+  </div>
+})
+
+function Outline(p: OutlineProps) {
   const nav = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
     if (nav.current) revealChapter(nav.current)
@@ -61,34 +83,22 @@ export default function Outline(p: OutlineProps) {
     observer.observe(list)
     return () => observer.disconnect()
   }, [])
-  const source = p.items.find(s => s.id === p.moving)
-  const hidden = new Set<string>()
-  const depths = new Map<string, number>()
+  const rows = useMemo(() => outlineRows(p.items, p.folded), [p.items, p.folded])
+  const source = p.moving && rows.find(row => row.chapter.id === p.moving)
   return <>
     {p.open && <button className="editor-outline-backdrop" aria-label="收起目录" onClick={p.onClose}/>}
     <aside className={'editor-outline' + (p.open ? ' is-open' : '')} aria-label="页内大纲">
       <div className="editor-outline-title"><span><Icon name="outline"/>文档大纲</span><button type="button" title="收起大纲" aria-label="收起大纲" onMouseDown={e => e.preventDefault()} onClick={p.onClose}><Icon name="panel"/></button></div>
       {!p.items.length && <p className="editor-outline-empty">添加标题后将在这里显示。</p>}
-      <nav ref={nav}>{p.items.map(c => {
-        if (c.parent && (p.folded.has(c.parent) || hidden.has(c.parent))) { hidden.add(c.id); return null }
-        const depth = c.parent ? (depths.get(c.parent) ?? 0) + 1 : 0
-        depths.set(c.id, depth)
-        const siblings = p.items.filter(s => s.level === c.level && s.parent === c.parent)
-        const i = siblings.findIndex(s => s.id === c.id)
-        return <div className={'editor-outline-row' + (c.id === p.active ? ' active' : '')} key={c.id} data-outline-id={c.id} style={{paddingLeft: Math.min(4,depth)*9}}>
-          <button type="button" className="editor-outline-link" aria-current={c.id === p.active ? 'location' : undefined} onClick={() => p.onJump(c.id)} title={c.title}>{c.title}</button>
-          <span className="editor-outline-actions">
-            <button type="button" aria-label={p.folded.has(c.id) ? '展开章节' : '折叠章节'} title={p.folded.has(c.id) ? '展开章节' : '折叠章节'} aria-expanded={!p.folded.has(c.id)} onClick={() => p.onFold(c.id)}><Icon size={16} name={p.folded.has(c.id) ? 'right' : 'fold'}/></button>
-            {!p.readOnly && <>
-              <button className="editor-outline-step" type="button" aria-label="上移章节" title="上移章节" disabled={!i} onClick={() => p.onMove(c.id, siblings[i-1].id, false)}><Icon size={13} name="up"/></button>
-              <button className="editor-outline-step" type="button" aria-label="下移章节" title="下移章节" disabled={i+1 === siblings.length} onClick={() => p.onMove(c.id, siblings[i+1].id, true)}><Icon size={13} name="down"/></button>
-              <button type="button" aria-label="移动整章" title="移动整章…" disabled={siblings.length < 2} onClick={() => p.setMoving(c.id)}><Icon size={14} name="move"/></button>
-            </>}
-          </span>
-        </div>
-      })}</nav>
+      <nav ref={nav}>{rows.map(({chapter, depth, siblings, index}) =>
+        <OutlineRow key={chapter.id} chapter={chapter} depth={depth} active={chapter.id === p.active}
+          previous={siblings[index-1]?.id} next={siblings[index+1]?.id} folded={p.folded.has(chapter.id)}
+          readOnly={p.readOnly} onJump={p.onJump} onMove={p.onMove} onFold={p.onFold} setMoving={p.setMoving}/>
+      )}</nav>
     </aside>
-    {source && <MoveDialog key={source.id} source={source} siblings={p.items.filter(s => s.level === source.level && s.parent === source.parent)}
-      close={() => p.setMoving(null)} move={(target, after) => { p.onMove(source.id, target, after); p.setMoving(null) }}/>}
+    {source && <MoveDialog key={source.chapter.id} source={source.chapter} siblings={source.siblings}
+      close={() => p.setMoving(null)} move={(target, after) => { p.onMove(source.chapter.id, target, after); p.setMoving(null) }}/>}
   </>
 }
+
+export default memo(Outline)

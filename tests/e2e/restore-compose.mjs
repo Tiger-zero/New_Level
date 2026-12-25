@@ -14,7 +14,7 @@ const dir = await mkdtemp(join(tmpdir(), prefix + '-'))
 const source = prefix + '-a'
 const target = prefix + '-b'
 const password = randomBytes(18).toString('hex')
-const image = process.env.JIANCE_IMAGE
+const image = process.env.THINKFLOW_IMAGE
 function compose(project, args, input) {
   return runCompose(join(dir, project), project, args, input)
 }
@@ -50,7 +50,7 @@ try {
   }
   compose(source, ['up',...(image ? ['--pull','never'] : ['--build']),'-d','--wait'])
   checkPostgres(source)
-  compose(source, ['exec','-T','app','node','server/cli.mjs','init','writer'], password + '\n')
+  compose(source, ['exec','-T','app','thinkflow','init','writer'], password + '\n')
   const api = await login(source)
   const manual = await createManual(prefix, async (buffer, fileName) => {
     const form = new FormData()
@@ -75,7 +75,7 @@ try {
   const originalAccount = await api('/me')
   const first = await api('/pages/'+page.id+'/history/1')
   const head = await api('/pages/'+page.id)
-  const backupId = compose(source, ['exec','-T','app','node','server/backup.mjs','backup'])
+  const backupId = compose(source, ['exec','-T','app','thinkflow','backup'])
   assert.match(backupId,/^[0-9TZa-f-]+$/)
   if (!image) {
     for (const service of ['app', 'postgres']) {
@@ -85,7 +85,7 @@ try {
   compose(target,['up','-d','--wait','--no-build','--pull','never','postgres'])
   checkPostgres(target)
   compose(target,['run','--rm','--no-deps','--pull','never','-v',source+'_backups:/backups:ro',
-    'app','node','server/backup.mjs','restore',backupId])
+    'app','thinkflow','restore',backupId])
   compose(target,['up','-d','--wait','--no-build','--pull','never'])
   const restored = await login(target)
   assert.deepEqual(await restored('/setup'), {required:false})

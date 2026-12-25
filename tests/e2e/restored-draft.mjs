@@ -9,8 +9,8 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { chromium, request } from 'playwright-core'
 import { downCompose, runCompose, writeTestCompose } from './compose-helper.mjs'
 
-const root = await mkdtemp(join(tmpdir(), 'jiance-draft-'))
-const prefix = 'jiance-draft-' + randomUUID()
+const root = await mkdtemp(join(tmpdir(), 'thinkflow-draft-'))
+const prefix = 'thinkflow-draft-' + randomUUID()
 const source = prefix + '-source', target = prefix + '-target'
 const credentials = { username: 'writer', password: randomBytes(20).toString('hex') }
 const compose = (site, ...args) => runCompose(join(root, site), site, args)
@@ -68,7 +68,7 @@ let browser
 try {
   for (const site of [source, target]) await writeTestCompose(join(root, site))
   up(source)
-  runCompose(join(root, source), source, ['exec', '-T', 'app', 'node', 'server/cli.mjs', 'init', credentials.username],
+  runCompose(join(root, source), source, ['exec', '-T', 'app', 'thinkflow', 'init', credentials.username],
     credentials.password + '\n')
   const address = compose(source, 'port', 'app', '8080')
   assert.match(address, /^127\.0\.0\.1:\d+$/)
@@ -113,7 +113,7 @@ try {
   await writeFile(file, yaml.replace('127.0.0.1:0:8080', address + ':8080'))
   up(target, 'postgres')
   compose(target, 'run', '--rm', '--no-deps', '--pull', 'never', '-T', '-v', source + '_backups:/backups:ro',
-    'app', 'node', 'server/backup.mjs', 'restore', backup)
+    'app', 'thinkflow', 'restore', backup)
   up(target)
   assert.equal(compose(target, 'port', 'app', '8080'), address)
   assert.equal((await client.get('/api/me')).status(), 401)

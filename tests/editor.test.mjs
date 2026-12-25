@@ -3,7 +3,10 @@ import assert from 'node:assert/strict'
 import { Schema, Fragment } from '@tiptap/pm/model'
 import { EditorState } from '@tiptap/pm/state'
 import { history, undo, redo } from '@tiptap/pm/history'
-import { chapters, moveSection, blockOffset, duplicateFragment, foldPlugin, applyFold } from '../web/editor/sections.ts'
+import {
+  chapters, moveSection, blockOffset, duplicateFragment, foldPlugin, applyFold, editedTextPath, outlineRows, headingAtLine,
+} from '../web/editor/sections.ts'
+import { blockEdit, applyEdit, matchesEdit } from '../web/editor/changes.ts'
 
 const attrs={id:{default:null}}
 const schema=new Schema({nodes:{
@@ -68,4 +71,99 @@ test('duplicate assigns new persistent IDs and remaps links inside copied conten
   assert.equal(p.firstChild.marks[0].attrs.href,'#b-'+h.attrs.id)
   assert.notEqual(img.attrs.id,'picture')
   assert.equal(img.attrs.assetId,'original-file')
+})
+
+test('nested input persists only the edited paragraph and replays without changing an in-flight snapshot', () => {
+  const rows = Array.from({length: 1000}, (_, i) => text('paragraph', 'cell-' + i, '单元格内容' + i))
+  const doc = schema.node('doc', null, [
+    heading('h', 1, '生产记录'), schema.node('table', {id: 't'}, rows), text('paragraph', 'footer', '底部'),
+  ])
+  const original = doc.toJSON()
+  let cached = original
+  let state = EditorState.create({schema, doc})
+  const edits = []
+  for (const input of ['新', '内容', '☀️']) {
+    const pos = blockOffset(state.doc, 'cell-630') + 1
+    const tr = state.tr.insertText(input, pos)
+    const patch = blockEdit(state.doc, tr.doc, editedTextPath(tr))
+    assert.deepEqual(patch.path, [1])
+    assert.equal(patch.from, 630)
+    assert.equal(patch.blocks.length, 1)
+    assert.equal(patch.blocks[0].type, 'paragraph')
+    assert.ok(JSON.stringify(patch).length < 256)
+    assert.ok(matchesEdit(cached, state.doc, patch))
+    const stale = structuredClone(cached)
+    stale.content[1].attrs.id = 'different-table'
+    assert.equal(matchesEdit(stale, state.doc, patch), false)
+    cached = applyEdit(cached, patch)
+    state = state.apply(tr)
+    edits.push(structuredClone(patch))
+    assert.deepEqual(cached, state.doc.toJSON())
+    assert.equal(cached.content[1].content[631], original.content[1].content[631])
+    assert.equal(cached.content[0], original.content[0])
+  }
+  assert.deepEqual(original, doc.toJSON())
+  assert.deepEqual(edits.reduce(applyEdit, structuredClone(original)), structuredClone(cached))
+})
+
+test('structural edits, undo, and appended ID changes replay the final block positions', () => {
+  const view = modelView(manual)
+  let snapshot = manual.toJSON()
+  const dispatch = view.dispatch
+  view.dispatch = tr => {
+    const before = view.state.doc
+    dispatch(tr)
+    const after = view.state.doc
+    const patch = blockEdit(before, after)
+    if (patch) {
+      assert.ok(matchesEdit(snapshot, before, patch))
+      snapshot = applyEdit(snapshot, patch)
+    }
+    assert.deepEqual(snapshot, after.toJSON())
+  }
+  assert.ok(moveSection(view, 'control', 'inspection', true))
+  assert.ok(undo(view.state, view.dispatch))
+  const tr = view.state.tr.insertText('A', 1)
+  tr.setNodeMarkup(blockOffset(tr.doc, 'body'), null, {id: 'changed-id'})
+  assert.equal(editedTextPath(tr), undefined)
+  view.dispatch(tr)
+  const pos = blockOffset(view.state.doc, 'body')
+  assert.equal(pos, null)
+  const replacement = text('paragraph', 'inserted', '新增')
+  view.dispatch(view.state.tr.insert(0, replacement))
+  const removed = view.state.tr.delete(0, replacement.nodeSize)
+  const drifted = structuredClone(snapshot)
+  drifted.content[1].attrs.id = 'wrong-next-block'
+  assert.equal(matchesEdit(drifted, removed.before, blockEdit(removed.before, removed.doc)), false)
+  view.dispatch(removed)
+})
+
+test('outline groups same-level siblings, hides folded descendants and shares large sibling lists', () => {
+  const normal = outlineRows(chapters(manual), new Set())
+  assert.deepEqual(normal.map(row => row.depth), [0, 1, 2, 1, 0])
+  assert.equal(normal[1].siblings, normal[3].siblings)
+  assert.equal(normal[3].index, 1)
+  assert.deepEqual(outlineRows(chapters(manual), new Set(['assembly'])).map(row => row.chapter.id), ['assembly', 'next'])
+  const headings = Array.from({length: 2000}, (_, i) => ({id: String(i), parent: 'h', level: i === 0 ? 3 : 2}))
+  const rows = outlineRows(headings, new Set())
+  assert.equal(rows[0].siblings.length, 1)
+  assert.equal(rows[1].siblings.length, 1999)
+  assert.equal(rows[1].siblings, rows.at(-1).siblings)
+  assert.equal(rows.at(-1).index, 1998)
+})
+
+test('scroll tracking uses at most 13 layout reads for 4096 visible headings', () => {
+  let reads = 0
+  const headings = Array.from({length: 4096}, (_, i) => ({
+    isConnected: true,
+    getBoundingClientRect() { reads++; return {top: i * 10} },
+  }))
+  for (const [line, index] of [[-5, 0], [10, 1], [37291, 3729], [42000, 4095]]) {
+    reads = 0
+    assert.equal(headingAtLine(headings, line), headings[index])
+    assert.ok(reads <= 13)
+  }
+  headings[2048].isConnected = false
+  assert.equal(headingAtLine(headings, 10), undefined)
+  assert.equal(headingAtLine([], 10), undefined)
 })

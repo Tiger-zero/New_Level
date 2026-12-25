@@ -1,17 +1,44 @@
 import test, {after} from 'node:test'
 import assert from 'node:assert/strict'
-import {inspectDoc} from '../server/db.mjs'
+import {execFileSync} from 'node:child_process'
+import {mkdtempSync, rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 import {createServer} from 'vite'
 import {unzipSync,zipSync,strToU8,strFromU8} from 'fflate'
 
+// Validate imported JSON with the same Go schema used by HTTP saves.
+const dir=mkdtempSync(join(tmpdir(),'thinkflow-exchange-'))
+after(()=>rmSync(dir,{recursive:true,force:true}))
+const binary=join(dir,'thinkflow')
+execFileSync('go',['build','-o',binary,'.'])
+const inspectDoc=doc=>execFileSync(binary,['validate-doc'],{input:JSON.stringify(doc),stdio:'pipe'})
+
 const server=await createServer({configFile:false,logLevel:'silent',server:{middlewareMode:true,hmr:false},appType:'custom',optimizeDeps:{noDiscovery:true,include:[]}})
 after(()=>server.close())
+const {validHref}=await server.ssrLoadModule('/web/editor/schema.ts')
 const {readMarkdown,writeMarkdown,textOf}=await server.ssrLoadModule('/web/markdown.ts')
 const {checkDoc,pageMarkdown,makePackage,openPackage,importPackage}=await server.ssrLoadModule('/web/portable.ts')
 const id=()=>crypto.randomUUID()
 const text=(s,marks=[])=>({type:'text',text:s,marks})
 const block=(type,content=[],attrs={})=>({type,content,attrs:{id:id(),...attrs}})
 
+test('链接在插入前检查路由大小写与百分号编码，合法目标可由 Go 保存',()=>{
+  const uid=id().toUpperCase()
+  const linked=href=>({type:'doc',content:[block('paragraph',[text('链接',[{type:'link',attrs:{href}}])])]})
+  for(const href of ['/p/'+uid+'#b-'+uid,'#b-'+uid,'/api/assets/'+uid,'https://example.org/完成100%25','mailto:user@example.org']) {
+    assert.equal(validHref(href),true,href)
+    inspectDoc(linked(href))
+  }
+  for(const href of ['/P/'+uid,'#B-'+uid,'/API/assets/'+uid,'https://example.org/100%','https://example.org/%2G','https:///missing','mailto:?subject=a']) {
+    assert.equal(validHref(href),false,href)
+    assert.throws(()=>inspectDoc(linked(href)))
+  }
+  const {doc,warnings}=readMarkdown('[原文](https://example.org/100%)')
+  assert.equal(textOf(doc),'原文')
+  assert.ok(warnings.length)
+  inspectDoc(doc)
+})
 test('Markdown 导入保留 GFM 表格、待办、代码和嵌套正文，原始 HTML 不进入编辑器',()=>{
   const md=['## 电控盒安装','','**安装**与[参考书](https://example.org/book)','','- [x] 已核对','- [ ] 待检查','','> 引用','','3. 首项','4. 后项','','| 机型 | 部件 |','|---|---|','| A | 风管 |','','```ts','const count = 2','```','','<script>alert(1)</script>'].join('\n')
   const {doc,warnings}=readMarkdown(md)

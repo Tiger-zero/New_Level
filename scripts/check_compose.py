@@ -11,7 +11,7 @@ LOCAL = 'nas/local/docker-compose.yml'
 CACHE = 'deploy/compose.cache.yaml'
 IMAGES = {
     NAS: {'app': 'tiger2896/new_level:latest', 'postgres': 'tiger2896/new_level:postgres-17.6'},
-    OFFLINE: {'app': 'localhost/jiance:local', 'postgres': 'localhost/jiance:postgres-17.6'},
+    OFFLINE: {'app': 'localhost/thinkflow:local', 'postgres': 'localhost/thinkflow:postgres-17.6'},
 }
 MOUNTS = {
     'app': {('db-auth', '/run/doc-auth', True), ('assets', '/data/assets', False), ('backups', '/backups', False)},
@@ -20,7 +20,7 @@ MOUNTS = {
 
 
 def render(root, file, cache=False):
-    args = ['docker', 'compose', '--env-file', '/dev/null', '-p', 'jiance', '-f', file]
+    args = ['docker', 'compose', '--env-file', '/dev/null', '-p', 'thinkflow', '-f', file]
     if cache:
         args += ['-f', CACHE]
     return json.loads(subprocess.check_output(args + ['config', '--format', 'json'], cwd=root))
@@ -43,7 +43,7 @@ def check_local(config, data, reference, require):
     prepare.pop('volumes')
     require(prepare.pop('entrypoint', None) is None and prepare == {
         'image': IMAGES[NAS]['app'], 'user': '0:0', 'network_mode': 'none',
-        'command': ['node', 'deploy/prepare-data.mjs'],
+        'command': ['thinkflow', 'prepare-data'],
     }, 'invalid prepare service')
     # A restore starts postgres alone, so it must also run the directory setup.
     dependencies = services['postgres'].pop('depends_on', {})

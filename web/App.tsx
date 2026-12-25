@@ -63,7 +63,7 @@ function Login({ initialSetup, connected }: { initialSetup: boolean; connected: 
       <h1>{setup ? '创建首个管理员' : '登录文档工作区'}</h1>
       {setup && (
         <p className="ws-setup-hint" id="setup-tip">
-          从 Docker 的 <strong>app</strong> 容器日志中复制「简册首次初始化码」。如已配置自定义初始化码，请使用该值。
+          从 Docker 的 <strong>app</strong> 容器日志中复制「Thinkflow 首次初始化码」。如已配置自定义初始化码，请使用该值。
         </p>
       )}
       <form key={setup ? 'setup' : 'login'} onSubmit={submit}>

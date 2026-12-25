@@ -79,12 +79,12 @@ function Guide({ id, close }: { id: string; close: () => void }) {
   test ! -e ./backup-export/${id}
   docker compose cp app:/backups/${id} ./backup-export/
 )`
-  const project = 'jiance-restore-' + id.toLowerCase()
+  const project = 'thinkflow-restore-' + id.toLowerCase()
   const restore = `(
   set -e
   test -r ./backup-export/${id}/manifest.json
   docker compose -p ${project} up -d --wait postgres
-  docker compose -p ${project} run --rm --no-deps -v "$PWD/backup-export:/backups:ro" app node server/backup.mjs restore ${id}
+  docker compose -p ${project} run --rm --no-deps -v "$PWD/backup-export:/backups:ro" app thinkflow restore ${id}
   docker compose -p ${project} up -d --wait
 )`
   return (

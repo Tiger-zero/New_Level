@@ -1,5 +1,5 @@
 {
-  "name": "new-level",
+  "name": "thinkflow",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -9,19 +9,10 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "tsc --noEmit && vite build",
-    "start": "node server/main.mjs",
+    "start": "go run .",
     "test": "node --test tests/*.test.mjs",
-    "init": "node server/cli.mjs init"
-  },
-  "dependencies": {
-    "@fastify/cookie": "^11.1.5",
-    "@fastify/multipart": "^10.1.9",
-    "@fastify/rate-limit": "^11.3.0",
-    "@fastify/static": "^11.0.0",
-    "@node-rs/argon2": "^2.2.2",
-    "fastify": "^5.12.8",
-    "ioredis": "^6.1.0",
-    "pg": "^8.23.1"
+    "init": "go run . init",
+    "build:app": "npm run build && go build -tags production -trimpath -o thinkflow ."
   },
   "devDependencies": {
     "@tiptap/core": "^3.35.1",
@@ -45,6 +36,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "typescript": "^5.9.3",
-    "vite": "^7.3.8"
+    "vite": "^7.3.8",
+    "pg": "^8.23.1"
   }
 }

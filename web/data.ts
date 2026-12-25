@@ -1,13 +1,9 @@
 import type { Node as EditorNode } from '@tiptap/pm/model'
 import { uuid } from './uuid.js'
+import { applyEdit, matchesEdit, type BlockEdit } from './editor/changes'
 export { uuid }
 
 export type Doc = { type: 'doc'; content: any[] }
-// Replace one contiguous range of top-level blocks. Unchanged JSON nodes are immutable.
-export type BlockEdit = { from: number; removed: number; blocks: any[] }
-function applyEdit(doc: Doc, patch: BlockEdit): Doc {
-  return { ...doc, content: doc.content.slice(0, patch.from).concat(patch.blocks, doc.content.slice(patch.from + patch.removed)) }
-}
 export type Page = {
   id: string
   title: string
@@ -183,7 +179,17 @@ export class Writer {
   private writes = Promise.resolve()
   private key: string
   private draftPrefix: string
-  onUpdate: () => void = () => {}
+  private listeners = new Set<() => void>()
+  private revision = 0
+  getRevision = () => this.revision
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
+  }
+  private notify() {
+    this.revision++
+    for (const listener of this.listeners) listener()
+  }
   static async open(user: User, page: Snapshot, selected?: string): Promise<Writer> {
     const prefix = user.id + '/draft/' + page.id + '/'
     // A window opened from another tab can inherit its sessionStorage. Without
@@ -277,23 +283,21 @@ export class Writer {
     this.writes = this.writes.then(async () => {
       try {
         await store(this.storageError && fallback ? [[this.key, fallback]] : entries)
-        this.storageError = ''
+        if (this.storageError) {
+          this.storageError = ''
+          this.notify()
+        }
       } catch {
         this.storageError = '本机存储失败，请立即下载草稿'
-        this.onUpdate()
+        this.notify()
       }
     })
     return this.writes
   }
-  editBlocks(patch: BlockEdit, before: EditorNode, after: EditorNode) {
-    // A positional patch is safe only on the matching block range. Include
-    // both neighbors for insertions. On drift, checkpoint the visible document.
-    const blocks = this.doc.content
-    if (blocks.length !== before.childCount) return this.edit(after.toJSON())
-    const end = Math.min(blocks.length, patch.from + patch.removed + 1)
-    for (let i = Math.max(0, patch.from - 1); i < end; i++) {
-      if (blocks[i].attrs?.id !== before.child(i).attrs.id) return this.edit(after.toJSON())
-    }
+  editBlocks = (patch: BlockEdit, before: EditorNode, after: EditorNode) => {
+    // On drift, checkpoint the visible document instead of replaying an
+    // offset against a different branch of a nested table or list.
+    if (!matchesEdit(this.doc, before, patch)) return this.edit(after.toJSON())
     this.edit(applyEdit(this.doc, patch), patch)
   }
   edit(doc: Doc, patch?: BlockEdit) {
@@ -305,7 +309,7 @@ export class Writer {
     const snapshot = this.draft()
     const seq = this.seq
     this.status = this.conflict ? '保存版本冲突' : '正在写入本机'
-    this.onUpdate()
+    this.notify()
     const entries: [IDBValidKey, any][] = []
     // Bound offline replay time. Starting a draft pins its own base in the same
     // transaction so another tab refreshing the page cache cannot change it.
@@ -314,9 +318,10 @@ export class Writer {
       entries.push([[this.key, seq], {seq, at: snapshot.at, patch}])
     } else entries.push([this.key, snapshot])
     void this.write(entries, snapshot).then(() => {
-      if (this.dirty && this.seq === seq && !this.saving && !this.conflict)
+      if (this.dirty && this.seq === seq && !this.saving && !this.conflict) {
         this.status = this.storageError ? '本地保存失败' : '草稿已存本机'
-      this.onUpdate()
+        this.notify()
+      }
     })
     this.schedule()
   }
@@ -333,7 +338,6 @@ export class Writer {
     this.initialOutline = undefined
     this.initialKey = uuid()
     this.edit(doc)
-    this.onUpdate()
   }
   schedule(delay = 650) {
     clearTimeout(this.timer)
@@ -361,7 +365,7 @@ export class Writer {
       await this.writes
       if (this.stopped || this.seq !== seq || this.saving || !this.dirty) return
       this.status = this.storageError ? '本地保存失败' : '草稿已存本机'
-      this.onUpdate()
+      this.notify()
       return
     }
     this.saving = true
@@ -382,7 +386,7 @@ export class Writer {
       })
       await this.write([[this.key, this.draft()]])
       this.status = '正在保存'
-      this.onUpdate()
+      this.notify()
       const path = 'pages/' + this.page.id
       const result = await api<{ version: number; headVersion?: number }>(path + '/content', 'PUT', request)
       if (result?.version !== request.baseVersion + 1) throw new Error('保存响应缺少正确的版本号')
@@ -411,7 +415,7 @@ export class Writer {
         this.doc = this.initial = latest.doc
         this.initialOutline = latest.outline
         this.initialKey = uuid()
-        this.onUpdate()
+        this.notify()
       }
       await this.write([
         [this.user.id + '/page/' + this.page.id, this.page],
@@ -432,7 +436,7 @@ export class Writer {
     } finally {
       this.saving = false
       if (this.stopped) void this.writes.then(this.release)
-      this.onUpdate()
+      this.notify()
       if (confirmed && this.dirty) this.schedule(50)
     }
   }
@@ -440,7 +444,7 @@ export class Writer {
     this.stopped = true
     if (!this.saving) void this.writes.then(this.release)
     clearTimeout(this.timer)
-    this.onUpdate = () => {}
+    this.listeners.clear()
   }
   async discard() {
     const deletion = this.writes.then(() => store([[this.key, undefined]]))

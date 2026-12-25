@@ -8,16 +8,18 @@ import { Plugin } from '@tiptap/pm/state'
 import { Slice } from '@tiptap/pm/model'
 import { duplicateFragment, foldPlugin, uploadPositions } from './sections'
 
-const uuid = '[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}'
-const internalLink = new RegExp('^(?:/p/'+uuid+'(?:#b-'+uuid+')?|#b-'+uuid+'|/api/assets/'+uuid+')$', 'i')
+const uuid = '[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}'
+const internalLink = new RegExp('^(?:/p/'+uuid+'(?:#b-'+uuid+')?|#b-'+uuid+'|/api/assets/'+uuid+')$')
 export function validHref(href: string): boolean {
-  if (!href || /[\s\\]/u.test(href)) return false
+  // Keep internal route names case-sensitive and reject malformed escapes
+  // before the editor inserts a link that the Go document validator rejects.
+  if (!href || /[\s\p{Cc}\\]|%(?![a-f\d]{2})/iu.test(href)) return false
   if (internalLink.test(href)) return true
-  if (!/^(https?:\/\/|mailto:[^/])/i.test(href)) return false
+  if (!/^(https?:\/\/[^/?#]|mailto:[^/?#])/i.test(href)) return false
   try { new URL(href); return true } catch { return false }
 }
 
-const assetPath = new RegExp('^/api/assets/(' + uuid + ')$', 'i')
+const assetPath = new RegExp('^/api/assets/(' + uuid + ')$')
 export function hostedImage(src: string | null): string | null {
   if (!src) return null
   try {

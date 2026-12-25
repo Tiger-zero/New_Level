@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { cacheFile, downCompose, runCompose, writeTestCompose } from './compose-helper.mjs'
 
-const project = 'jiance-cache-' + randomUUID()
+const project = 'thinkflow-cache-' + randomUUID()
 const output = await mkdtemp(join(tmpdir(), project))
 let cache = false
 const password = randomBytes(18).toString('hex')
@@ -33,7 +33,7 @@ try {
   up()
   assert.deepEqual(compose(['ps','--services']).split('\n').sort(),['app','postgres'])
   compose(['exec','-T','app','sh','-ec','test -z "$REDIS_URL" && test "$(id -u)" = 1000'])
-  compose(['exec','-T','app','node','server/cli.mjs','init','writer'],password+'\n')
+  compose(['exec','-T','app','thinkflow','init','writer'],password+'\n')
   await exercise('default',false)
   cache = true
   up()

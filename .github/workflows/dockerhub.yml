@@ -14,6 +14,9 @@ on:
       - 'index.html'
       - 'web/**'
       - 'public/**'
+      - '*.go'
+      - 'go.mod'
+      - 'go.sum'
       - 'server/**'
       - 'migrations/**'
       - 'deploy/**'
@@ -49,6 +52,10 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.26.x'
+          check-latest: true
       - run: npm ci
       - name: Use matching PostgreSQL tools for backup and restore tests
         run: |
@@ -59,6 +66,11 @@ jobs:
           done
           echo "$RUNNER_TEMP/pg-client" >> "$GITHUB_PATH"
       - run: npm test
+      - name: Run Go API, database and backup tests
+        run: |
+          go mod verify
+          go vet ./...
+          go test -count=1 ./...
         env:
           TEST_DATABASE_URL: postgres://postgres:integration-test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
       - name: Test release numbering and recovery
@@ -68,7 +80,9 @@ jobs:
       - name: Check the backup panel and notification acknowledgements
         run: |
           npm run build
-          CHROMIUM_PATH="$(command -v google-chrome)" node tests/e2e/backup-ui.mjs
+          export CHROMIUM_PATH="$(command -v google-chrome)"
+          node tests/e2e/backup-ui.mjs
+          node tests/e2e/editor-input.mjs
 
   image:
     needs: test
@@ -108,13 +122,15 @@ jobs:
       - name: Check database initialization, restored drafts and backups under load
         if: matrix.platform == 'linux/amd64'
         env:
-          JIANCE_IMAGE: new-level:smoke
-          JIANCE_POSTGRES_IMAGE: new-level:postgres-smoke
+          THINKFLOW_IMAGE: new-level:smoke
+          THINKFLOW_POSTGRES_IMAGE: new-level:postgres-smoke
         run: |
-          node tests/e2e/postgres-init.mjs "$JIANCE_POSTGRES_IMAGE"
+          node tests/e2e/postgres-init.mjs "$THINKFLOW_POSTGRES_IMAGE"
           node tests/e2e/restored-draft.mjs
           node tests/e2e/backup-compose.mjs
           node tests/e2e/backup-concurrency.mjs
+          node tests/e2e/nas-compose.mjs
+          node tests/e2e/restore-compose.mjs
 
   publish:
     needs: image
@@ -162,13 +178,13 @@ jobs:
           image="$DOCKERHUB_IMAGE:sha-$GITHUB_SHA"
           database="$DOCKERHUB_IMAGE:postgres-17.6-sha-$GITHUB_SHA"
           file="$RUNNER_TEMP/docker-compose.yml"
-          sed -e "s#localhost/jiance:local#$image#" -e "s#localhost/jiance:postgres-17.6#$database#" \
+          sed -e "s#localhost/thinkflow:local#$image#" -e "s#localhost/thinkflow:postgres-17.6#$database#" \
             deploy/docker-compose.yml > "$file"
-          docker compose -p jiance --env-file /dev/null -f "$file" config --format json |
+          docker compose -p thinkflow --env-file /dev/null -f "$file" config --format json |
             jq -e --arg app "$image" --arg db "$database" '.services.app.image == $app and .services.postgres.image == $db'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: jiance-compose
+          name: thinkflow-compose
           path: ${{ runner.temp }}/docker-compose.yml
           if-no-files-found: error
           overwrite: true

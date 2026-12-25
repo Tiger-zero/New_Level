@@ -15,14 +15,14 @@ const port = Number(process.env.OFFLINE_TEST_PORT || 18313)
 const origin = 'http://127.0.0.1:' + port
 const api = await request.newContext({ baseURL: origin })
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL })
-const profile = await mkdtemp(join(tmpdir(), 'jiance-offline-'))
+const profile = await mkdtemp(join(tmpdir(), 'thinkflow-offline-'))
 const browser = () => chromium.launchPersistentContext(profile, {
   executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',
   args: ['--no-sandbox', '--disable-dev-shm-usage'], headless: true, baseURL: origin,
 })
 let app, context, page, id
 async function start() {
-  app = spawn(process.execPath, ['server/main.mjs'], {
+  app = spawn(process.env.THINKFLOW_BIN || './thinkflow', ['serve'], {
     cwd: process.env.OFFLINE_APP_ROOT || process.cwd(),
     env: { ...process.env, BIND_HOST: '127.0.0.1', PORT: String(port) }, stdio: 'ignore',
   })

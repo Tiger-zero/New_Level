@@ -12,5 +12,5 @@ if [[ -s /run/doc-auth/db-password ]] &&
    grep -qx 1; then
     exit 0
 fi
-echo '简册业务连接或数据库所有权检查失败，请核对 pgdata、db-auth 和首次初始化日志。请勿重置原卷。' >&2
+echo 'Thinkflow业务连接或数据库所有权检查失败，请核对 pgdata、db-auth 和首次初始化日志。请勿重置原卷。' >&2
 exit 1

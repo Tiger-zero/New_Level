@@ -28,7 +28,7 @@ export function Brand() {
   return (
     <span className="ws-brand">
       <img src={mark} alt="" width="30" height="30" />
-      简册
+      Thinkflow
     </span>
   )
 }

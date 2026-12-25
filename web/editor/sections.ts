@@ -36,6 +36,44 @@ export function chapters(doc: DocNode): Chapter[] {
   return result
 }
 
+// Build navigation and reorder targets in one pass. A skipped heading level
+// starts a separate sibling group, even when the parent is the same.
+export function outlineRows(items: Chapter[], folded: Set<string>) {
+  const hidden = new Set<string>()
+  const depths = new Map<string, number>()
+  const groups = new Map<string, Chapter[]>()
+  const rows = []
+  for (const chapter of items) {
+    const { id, parent, level } = chapter
+    if (parent && (folded.has(parent) || hidden.has(parent))) {
+      hidden.add(id)
+      continue
+    }
+    const depth = parent ? (depths.get(parent) ?? 0) + 1 : 0
+    depths.set(id, depth)
+    const key = (parent ?? '') + ':' + level
+    const siblings = groups.get(key) ?? []
+    if (!siblings.length) groups.set(key, siblings)
+    rows.push({ chapter, depth, siblings, index: siblings.length })
+    siblings.push(chapter)
+  }
+  return rows
+}
+
+// The unfolded top-level headings are in document order. Measure the live
+// positions (images and line wrapping can shift them) in logarithmic time.
+export function headingAtLine(headings: readonly HTMLElement[], line: number) {
+  let lo = 0, hi = headings.length
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1
+    const heading = headings[mid]
+    if (!heading.isConnected) return
+    if (heading.getBoundingClientRect().top <= line) lo = mid + 1
+    else hi = mid
+  }
+  return headings[Math.max(0, lo - 1)]
+}
+
 export function blockOffset(doc: DocNode, id: string): number | null {
   let found: number | null = null
   doc.descendants((node, pos) => {
@@ -70,13 +108,13 @@ export function moveRange(view: EditorView, from: number, to: number, dest: numb
 }
 
 // Plain typing, IME commits and deletions contained within one text block.
-export function editedTextBlock(tr: Transaction): number | undefined {
+export function editedTextPath(tr: Transaction): number[] | undefined {
   const step = tr.steps[0]
   if (tr.steps.length !== 1 || !(step instanceof ReplaceStep)) return
   const from = tr.before.resolve(step.from)
   if (!from.parent.isTextblock || !from.sameParent(tr.before.resolve(step.to))) return
   if (step.slice.openStart || step.slice.openEnd || step.slice.content.content.some(n => !n.isInline)) return
-  return from.index(0)
+  return Array.from({ length: from.depth }, (_, depth) => from.index(depth))
 }
 
 const foldKey = new PluginKey<{ ids: Set<string>, decorations: DecorationSet }>('chapter-fold')
@@ -104,7 +142,7 @@ export function foldPlugin() {
       apply(tr, old) {
         const ids = tr.getMeta(foldKey) as Set<string> | undefined
         if (!ids && !tr.docChanged) return old
-        if (!ids && old.ids.size && editedTextBlock(tr) !== undefined)
+        if (!ids && old.ids.size && editedTextPath(tr) !== undefined)
           return { ids: old.ids, decorations: old.decorations.map(tr.mapping, tr.doc) }
         return { ids: ids ?? old.ids, decorations: foldDecorations(tr.doc, ids ?? old.ids) }
       },

@@ -1,6 +1,7 @@
 // Local Docker daemon and images only. Two independent NAS roots, one disposable drill.
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -10,7 +11,7 @@ import { chromium } from 'playwright-core'
 import { diagram } from './manual.mjs'
 import { downCompose, runCompose, setupCode, writeTestCompose } from './compose-helper.mjs'
 
-const prefix = 'jiance-drill-' + randomUUID()
+const prefix = 'thinkflow-drill-' + randomUUID()
 const dir = await mkdtemp(join(resolve(process.env.E2E_NAS_TMPDIR || tmpdir()), prefix + '-'))
 const source = 'source', target = 'target'
 const credentials = { username: 'admin', password: randomBytes(18).toString('hex') }
@@ -20,9 +21,9 @@ function compose(site, ...args) {
 const run = (site, ...args) => compose(site, 'run', '--rm', '--no-deps', '-T', '--pull', 'never', ...args)
 const up = (site, ...services) => compose(site, 'up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '180', ...services)
 const exec = (...args) => compose(source, 'exec', '-T', 'app', ...args)
-const verify = id => exec('node', 'server/backup.mjs', 'verify', id)
+const verify = id => exec('thinkflow', 'verify', id)
 const restore = id => run(target, '-v', join(dir, source, 'data/backups') + ':/backups:ro',
-  'app', 'node', 'server/backup.mjs', 'restore', id)
+  'app', 'thinkflow', 'restore', id)
 
 async function api(page, route, method = 'GET', data) {
   const result = await page.request.fetch('/api/' + route, { method, data })
@@ -152,14 +153,15 @@ try {
   assert(verify(manual).includes(manual))
   await screenshot(page, '04-backup')
   await button('恢复指引 ' + manual).click()
-  await page.locator('code').filter({ hasText: 'server/backup.mjs restore ' + manual }).waitFor()
+  await page.locator('code').filter({ hasText: 'thinkflow restore ' + manual }).waitFor()
   await screenshot(page, '05-restore')
   await button('返回备份列表').click()
   console.log('PASS NAS 单文件自动准备四个本地目录、非特权账号运行、手动备份、列表、网页和 CLI 校验')
 
   // Change a byte without changing size. Corrupt only this drill's backup copy.
   const copy = '/backups/' + manual + '/assets/' + blob
-  exec('node', '-e', 'const fs=require("node:fs"), p=process.argv[1], b=fs.readFileSync(p); b[0]^=1; fs.writeFileSync(p,b)', copy)
+  assert.notEqual(image[0], 0)
+  exec('dd', 'if=/dev/zero', 'of=' + copy, 'bs=1', 'count=1', 'conv=notrunc', 'status=none')
   await click('校验备份 ' + manual, 'POST', '/api/backups/' + manual + '/verify', 422)
   await page.getByRole('dialog').getByRole('alert').waitFor()
   assert.throws(() => verify(manual), /附件|校验/)
@@ -223,25 +225,54 @@ try {
   assert.deepEqual(backups.items, [])
   console.log('PASS 拒绝损坏或覆盖恢复，新卷登录、页面、重要标记和附件一致，恢复后自动备份关闭')
 
-  // Stop a real worker after the schedule is claimed but before pg_dump starts.
-  // Only the disposable target is affected. The next normal app startup must
-  // report the interrupted attempt without making a second automatic export.
+  // Hold pg_dump on this disposable site's assets table. Once the scheduled
+  // worker has committed its claim and entered pg_dump, interrupt only that
+  // one-off container. The application must reconcile the attempt on startup.
   compose(target, 'stop', 'app')
-  assert.throws(() => run(target, 'app', 'node', '--input-type=module', '-e', `
-    import { syncBuiltinESMExports } from 'node:module'
-    import child from 'node:child_process'
-    child.spawn = program => {
-      if (program !== 'pg_dump') throw Error(program)
-      process.exit(70)
+  const psql = ['psql', '-XqAt', '-v', 'ON_ERROR_STOP=1', '-U', 'longdoc', '-d', 'longdoc']
+  const sql = text => compose(target, 'exec', '-T', 'postgres', ...psql, '-c', text)
+  sql("UPDATE backup_settings SET enabled=true,scheduled_time='00:00',attempted_on=NULL")
+  const blocker = spawn('docker', ['exec', '-i', compose(target, 'ps', '-q', 'postgres'), ...psql], {
+    stdio: ['pipe', 'ignore', 'inherit'],
+  })
+  const closed = once(blocker, 'close')
+  async function waitLock(condition) {
+    const query = `SELECT EXISTS(SELECT 1 FROM pg_locks JOIN pg_stat_activity USING(pid)
+      WHERE datname=current_database() AND locktype='relation' AND relation='assets'::regclass AND ${condition})`
+    const deadline = Date.now() + 30000
+    while (Date.now() < deadline) {
+      if (sql(query) === 't') return
+      await delay(100)
     }
-    syncBuiltinESMExports()
-    const { pool } = await import('./server/db.mjs')
-    const { runDueBackup } = await import('./server/backups.mjs')
-    await pool.query("UPDATE backup_settings SET enabled=true,scheduled_time='00:00',attempted_on=NULL")
-    await runDueBackup()
-    throw Error('未进入备份任务')
-  `), err => err.status === 70)
+    assert.fail('未观测到预期的数据库锁 ' + condition)
+  }
+  const worker = prefix + '-scheduled-backup'
+  const currentJob = 'automatic AND finished_at IS NULL AND instance_id=(SELECT instance_id FROM backup_settings)'
+  let interrupted
+  try {
+    blocker.stdin.write("BEGIN; SET LOCAL idle_in_transaction_session_timeout='90s'; LOCK TABLE assets IN ACCESS EXCLUSIVE MODE;\n")
+    await waitLock("mode='AccessExclusiveLock' AND granted")
+    run(target, '-d', '--name', worker, 'app', 'thinkflow', 'backup-due')
+    try {
+      await waitLock("application_name='pg_dump' AND mode='AccessShareLock' AND NOT granted")
+      interrupted = sql('SELECT id FROM backup_runs WHERE ' + currentJob)
+      assert.match(interrupted, /^[0-9TZa-f-]+$/)
+    } finally {
+      execFileSync('docker', ['kill', worker])
+    }
+    sql("SET statement_timeout='10s'; SELECT pg_advisory_xact_lock(792616)")
+    assert.equal(sql('SELECT id FROM backup_runs WHERE ' + currentJob), interrupted)
+  } finally {
+    blocker.stdin.end('ROLLBACK;\n')
+    await closed
+  }
   up(target)
+  // App health and scheduler startup run concurrently. Wait for the exact
+  // interrupted entry before loading the UI, which checks status on mount.
+  const recoveryDeadline = Date.now() + 15000
+  while (sql('SELECT id FROM backup_runs WHERE ' + currentJob) && Date.now() < recoveryDeadline) await delay(150)
+  assert.equal(sql(`SELECT id FROM backup_runs WHERE instance_id=(SELECT instance_id FROM backup_settings)
+    AND automatic AND NOT ok AND finished_at IS NOT NULL`), interrupted)
   const address = 'http://' + compose(target, 'port', 'app', '8080')
   await recovered.goto(address + '/p/' + id)
   const alert = recovered.locator('.ws-backup-notice[role=alert]')
@@ -261,6 +292,6 @@ try {
   for (const site of [target, source]) downCompose(join(dir, site), prefix + '-' + site)
   // PostgreSQL owns PGDATA (0700). Restore host ownership only inside this new temporary directory.
   execFileSync('docker', ['run', '--rm', '--pull', 'never', '--network', 'none', '--entrypoint', 'chown',
-    '--mount', 'type=bind,source=' + dir + ',target=/drill', process.env.JIANCE_POSTGRES_IMAGE || 'localhost/jiance:postgres-17.6', '-Rh', '--reference=/drill', '/drill'])
+    '--mount', 'type=bind,source=' + dir + ',target=/drill', process.env.THINKFLOW_POSTGRES_IMAGE || 'localhost/thinkflow:postgres-17.6', '-Rh', '--reference=/drill', '/drill'])
   await rm(dir, { recursive: true, force: true })
 }

@@ -9,3 +9,5 @@ test-results/
 backup-export/
 .env.*
 __pycache__/
+
+/thinkflow

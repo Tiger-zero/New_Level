@@ -1,5 +1,6 @@
+# Thinkflow Go 版仅供新项目和空目录使用，请勿挂载旧版数据。
 # 新安装：放在 NAS 私有空目录，执行 docker compose up -d。数据和自动生成的密钥保存在 ./data/。
-# 访问 http://NAS地址:8923，首次初始化码见 app 日志。已有命名卷的项目请沿用原文件。
+# 访问 http://NAS地址:8923，首次初始化码见 app 日志。使用命名卷请选用命名卷版。
 services:
   app:
     image: tiger2896/new_level:latest
@@ -28,7 +29,7 @@ services:
     image: tiger2896/new_level:latest
     user: "0:0"
     network_mode: none
-    command: [node, deploy/prepare-data.mjs]
+    command: [thinkflow, prepare-data]
     volumes: [*assets, *backups]
 
 networks:

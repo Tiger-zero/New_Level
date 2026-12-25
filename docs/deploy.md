@@ -2,15 +2,17 @@
 
 需要 Docker Engine、Docker Compose v2 和可用的 TCP 端口 **8923**。本文以 Linux x86-64 为例。新安装不需要环境文件。
 
-**首次部署 17.6 请使用新项目、空卷和独立目录。** 此次更新不兼容 PostgreSQL 15 的数据目录。已有实例需先释放 8923 端口，再用不同的项目名称启动新工作区。不要复用旧的数据库、凭据、附件或备份卷。
+**Thinkflow Go 版必须使用新项目、空卷和独立目录。** 重构前版本的数据库、密钥、附件和整站备份均不支持原地升级。旧站即使使用 PostgreSQL 17.6 也应与新站隔离。请保留旧站和配套镜像，先同步草稿，导出重要文档和整站备份。
+
+旧站如需继续运行，请在重新拉取镜像前固定原版本。例如 [v0.0.4](https://github.com/Tiger-zero/New_Level/tree/v0.0.4) 的原配置中，将 `app` 和存在的 `prepare` 都设为 `tiger2896/new_level:0.0.4`，将 `postgres` 设为 `tiger2896/new_level:postgres-17.6-sha-f824a57ccdd44780a1b6d38bd31d11cd21e934a9`。其他旧版本请用各自配套的镜像和配置。在同一台主机并行运行时，使用不同的端口和项目名。
 
 ## 1. 初始化
 
 ### 单文件启动
 
-新安装推荐[本地目录版](../nas/local/docker-compose.yml)。把这一个文件保存为 `/volume1/docker/jiance/docker-compose.yml`，也可以选择其他私有空目录。在该目录启动项目，或将 NAS 容器管理器的项目路径设为该目录。无需手工创建子目录或填写连接密钥。
+新安装推荐[本地目录版](../nas/local/docker-compose.yml)。把这一个文件保存为 `/volume1/docker/thinkflow/docker-compose.yml`，也可以选择其他私有空目录。在该目录启动项目，或将 NAS 容器管理器的项目路径设为该目录。无需手工创建子目录或填写连接密钥。
 
-已有[命名卷版](../nas/docker-compose.yml)项目请继续使用原文件。两种配置都从 Docker Hub 拉取 `tiger2896/new_level:latest` 和 `tiger2896/new_level:postgres-17.6`。每次启动都会检查最新应用镜像。
+也可选择 [Docker 命名卷版](../nas/docker-compose.yml)。两种配置都从 Docker Hub 拉取 `tiger2896/new_level:latest` 和 `tiger2896/new_level:postgres-17.6`。每次启动都会检查最新应用镜像。
 
 ```sh
 docker compose up -d
@@ -23,14 +25,14 @@ docker compose up -d
 在可联网的 x86-64 Linux 主机上进入源码根目录，使用与 NAS 匹配的镜像架构。仓库中的 [docker-compose.yml](../deploy/docker-compose.yml) 已固定本地应用镜像名。需要自行制作包时执行以下命令。
 
 ```sh
-docker build -t localhost/jiance:local .
-docker build -t localhost/jiance:postgres-17.6 ./deploy/postgres
-docker image save localhost/jiance:local localhost/jiance:postgres-17.6 | gzip > jiance-linux-amd64.tar.gz
+docker build -t localhost/thinkflow:local .
+docker build -t localhost/thinkflow:postgres-17.6 ./deploy/postgres
+docker image save localhost/thinkflow:local localhost/thinkflow:postgres-17.6 | gzip > thinkflow-linux-amd64.tar.gz
 ```
 
-将镜像包及对应的单文件配置复制到 NAS 的独立目录。若有配套的 `SHA256SUMS`，先执行 `sha256sum -c SHA256SUMS`。再执行 `docker load -i jiance-linux-amd64.tar.gz` 并按上节启动。默认配置使用本地已有镜像，镜像包和配置的标签须一致。
+将镜像包及对应的单文件配置复制到 NAS 的独立目录。若有配套的 `SHA256SUMS`，先执行 `sha256sum -c SHA256SUMS`。再执行 `docker load -i thinkflow-linux-amd64.tar.gz` 并按上节启动。默认配置使用本地已有镜像，镜像包和配置的标签须一致。
 
-直接从源码启动见 [README](../README.md#从源码构建)。如构建网络使用自有 HTTPS 代理 CA，可先运行 `docker build --target dependencies --secret id=npm_ca,src=/etc/ssl/certs/ca-certificates.crt .`，将路径改成已信任的 CA 文件。
+直接从源码启动见 [README](../README.md#从源码构建)。如构建网络使用自有 HTTPS 代理 CA，可运行 `docker build -t localhost/thinkflow:local --secret id=npm_ca,src=/etc/ssl/certs/ca-certificates.crt .`，将路径改成已信任的 CA 文件。
 
 ### NAS 目录与权限
 
@@ -43,7 +45,7 @@ docker image save localhost/jiance:local localhost/jiance:postgres-17.6 | gzip >
 | `./data/backups` | `backups` | 整站备份 |
 | `./data/db-auth` | `db-auth` | 自动生成的数据库凭据和初始化标识 |
 
-若要把备份放到另一块硬盘，只需在**第一次启动前**把 `&backups ./data/backups:/backups` 中的 `./data/backups` 改成专用空目录的绝对路径，例如 `/volume2/jiance-backups`。保留 `&backups` 和右侧的容器路径，准备程序会复用同一映射。若 NAS 管理器不支持相对路径，将文件里的所有 `./data/` 统一替换成同一个专用绝对路径，例如 `/volume1/docker/jiance/data/`。
+若要把备份放到另一块硬盘，只需在**第一次启动前**把 `&backups ./data/backups:/backups` 中的 `./data/backups` 改成专用空目录的绝对路径，例如 `/volume2/thinkflow-backups`。保留 `&backups` 和右侧的容器路径，准备程序会复用同一映射。若 NAS 管理器不支持相对路径，将文件里的所有 `./data/` 统一替换成同一个专用绝对路径，例如 `/volume1/docker/thinkflow/data/`。
 
 启动时，`prepare` 不连接网络，只挂载附件和备份目录。它为这两个空目录设置容器内 UID/GID 1000:1000 和 0700 权限，再用应用账号检查读写权限。非空目录只检查，不递归修改权限。若准备失败，请核对挂载目录、NAS 的 ACL 以及 rootless Docker 的 UID 映射。非 root 应用只读挂载凭据，使用普通数据库账号，无法读取数据库超级用户密码。
 
@@ -53,11 +55,11 @@ PostgreSQL 镜像在首次安装时生成两份随机密钥，并在 `db-auth` �
 
 ### 首个管理员
 
-1. 在 NAS 管理器查看 **app** 容器日志，或执行 `docker compose logs app` 查看最新的“简册首次初始化码”。初始化前每次重启会更新初始化码，请限制日志访问权限。
+1. 在 NAS 管理器查看 **app** 容器日志，或执行 `docker compose logs app` 查看最新的“Thinkflow 首次初始化码”。初始化前每次重启会更新初始化码，请限制日志访问权限。
 2. 在可信局域网访问 `http://NAS的局域网IP:8923`，主机本地可打开 [http://localhost:8923](http://localhost:8923)。
 3. 填写最新的初始化码、账号及两次密码。密码至少 12 个字符。创建成功后自动登录，初始化码失效。已有账号的实例直接登录。
 
-也可以在首次建号前执行 `docker compose exec app node server/cli.mjs init admin`。网页和命令行共用一次性初始化状态。
+也可以在首次建号前执行 `docker compose exec app thinkflow init admin`。网页和命令行共用一次性初始化状态。
 
 ### 网络与存储
 
@@ -75,7 +77,7 @@ PostgreSQL 镜像在首次安装时生成两份随机密钥，并在 `db-auth` �
 
 新建页面并输入两段正文，等待界面提示已保存。执行 `docker compose up -d --force-recreate --no-deps app`，重新登录并打开原页，核对正文和标题。
 
-默认只运行简册和 PostgreSQL，大纲直接从正文生成。需要缓存时，将 [compose.cache.yaml](../deploy/compose.cache.yaml) 复制到主配置所在目录，按下表命名，随后照常运行 `docker compose up -d`。Compose 会自动合并该文件。离线部署请提前导入 `redis:7-alpine`。
+默认只运行Thinkflow 和 PostgreSQL，大纲直接从正文生成。需要缓存时，将 [compose.cache.yaml](../deploy/compose.cache.yaml) 复制到主配置所在目录，按下表命名，随后照常运行 `docker compose up -d`。Compose 会自动合并该文件。离线部署请提前导入 `redis:7-alpine`。
 
 | 当前主文件 | 可选缓存文件名 |
 | --- | --- |
@@ -88,7 +90,7 @@ Redis 按页面和版本缓存大纲 10 分钟，不对外发布端口。中断�
 
 ### 历史版本保留
 
-新安装和从旧版升级的账号默认保留全部历史，自动清理关闭。在“版本历史”点图钉可标记重要版本，再次点击可取消保护。列表每次加载 50 条。恢复操作会生成一个新版本。
+新账号默认保留全部历史，自动清理关闭。在“版本历史”点图钉可标记重要版本，再次点击可取消保护。列表每次加载 50 条。恢复操作会生成一个新版本。
 
 在“设置 → 历史版本保留”或“版本历史 → 保留设置”调整两个时间范围。规则覆盖当前账号下所有正常页面，每页单独计算。时间按 UTC 的整点和自然日分组，同一时刻的版本取版本号最大的一份。
 
@@ -109,7 +111,7 @@ Redis 按页面和版本缓存大纲 10 分钟，不对外发布端口。中断�
 
 ### 网页管理和定时备份
 
-进入“设置 → 备份与恢复”。首次建立的管理员可创建和校验整站备份，查看记录与恢复指引。单账号旧库升级后沿用原账号。旧库若已有多个账号，系统不会自行指定管理员，仍可在宿主机按下方命令备份与校验。
+进入“设置 → 备份与恢复”。首次建立的管理员可创建和校验整站备份，查看记录与恢复指引。
 
 - 选择“立即备份”，完成后选择记录的“校验”。校验会重新计算清单、数据库归档及附件的哈希。请定期用独立环境演练恢复。
 - 每日计划默认关闭，预设上海时区 03:00，保留 7 天。可调整 IANA 时区、每天的执行时间和 1 至 365 天的保留期限。服务在启动时和每分钟检查一次。错过当日计划时会自动补做一次。
@@ -122,7 +124,7 @@ Redis 按页面和版本缓存大纲 10 分钟，不对外发布端口。中断�
 先让需要保留的浏览器草稿同步到服务器。确认备份盘有足够空间容纳数据库导出、全部独立附件。下列命令输出的最后一行是备份目录名。
 
 ```sh
-docker compose exec -T app node server/backup.mjs backup
+docker compose exec -T app thinkflow backup
 ```
 
 命令在 PostgreSQL 上排队获得独占维护锁。已经持共享锁的写入先完成，此后新的正文保存、附件提交等写操作等候锁释放。每个应用进程的连接池上限是 10 个连接，写事务最多使用其中 8 个，额外的写请求在取连接前排队，为读取和健康检查留出 2 个连接。随后用 pg_dump 的一致性快照导出数据库，从同一快照选取全部附件哈希，逐个复制并校验，最后才公开完整的备份目录。备份进程退出时连接释放锁。中断留下的 .incomplete-* 目录不会当作可恢复备份。
@@ -131,45 +133,45 @@ docker compose exec -T app node server/backup.mjs backup
 
 ```sh
 # 将两处“实际备份目录名”替换为上一步输出的目录名
-docker compose exec -T app node server/backup.mjs verify 实际备份目录名
+docker compose exec -T app thinkflow verify 实际备份目录名
 mkdir -p ./backup-export
 docker compose cp app:/backups/实际备份目录名 ./backup-export/
 ```
 
-新版备份包含 database.dump、manifest.json、manifest.sha256 和内容寻址的附件文件。请复制整个备份目录。新版支持校验和恢复旧格式。新格式请使用创建备份时的版本或兼容的新版本恢复。浏览器尚未提交的草稿需在原浏览器保留或导出。
+Go 版备份格式为 3，包含 database.dump、manifest.json、manifest.sha256 和按内容哈希存放的附件文件。请复制整个备份目录，使用创建备份时的版本恢复。浏览器尚未提交的草稿需在原浏览器保留或导出。
 
 ## 4. 恢复到另一台服务器或新的独立项目
 
 网页的“恢复指引”提供所选备份对应的命令。恢复仅允许使用空数据库和空附件卷。恢复成功后保留计划参数、更换备份实例标识并关闭自动备份。核实目标存储后可重新启用。历史版本清理沿用原账号保存的规则。
 
-新备份排除登录会话数据。恢复旧备份时也会清空会话，所有用户都需重新登录。若数据库导入后会话清理、附件核对或站点标识更新未完成，应用会拒绝启动。请保留现场、检查日志，修复原因后使用新项目和空卷重新恢复。
+备份排除登录会话数据。恢复后所有用户都需重新登录。若数据库导入后会话清理、附件核对或站点标识更新未完成，应用会拒绝启动。请保留现场、检查日志，修复原因后使用新项目和空卷重新恢复。
 
 切回原站点地址后，如果浏览器提示核对草稿，请点“查看两个版本”。左侧保留本机草稿，右侧是恢复站的正文。可编辑右侧后选择“采用合并稿并保存”，或将草稿另存为新页。即使两个站点的页号和版本号相同，也不会自动提交旧草稿。升级前未记录实例标识的草稿同样需要核对。
 
 在目标主机的独立空目录准备与来源匹配的应用镜像、PostgreSQL 主版本和默认单文件配置，放入含完整备份的 `backup-export` 目录。**检查目标项目名从未使用。目录版须使用全新空目录和默认相对路径，命名卷版须使用全新卷。仅更改项目名不会隔离本地绑定目录，切勿沿用指向原站的绝对路径。** 若原项目仍在同一主机运行，先将目标文件的映射从 `8923:8080` 改为 `127.0.0.1:18923:8080`，避免端口冲突。
 
-先启动数据库，目录版会自动先准备附件和备份目录。不要提前启动应用，否则自动迁移会导致目标库非空。以下示例使用独立项目 `longdoc-restore`。请把“实际备份目录名”换成第 3 节导出的完整目录名。
+先启动数据库，目录版会自动先准备附件和备份目录。不要提前启动应用，否则自动迁移会导致目标库非空。以下示例使用独立项目 `thinkflow-restore`。请把“实际备份目录名”换成第 3 节导出的完整目录名。
 
 ```sh
-docker compose -p longdoc-restore up -d --wait postgres
-docker compose -p longdoc-restore run --rm --no-deps \
+docker compose -p thinkflow-restore up -d --wait postgres
+docker compose -p thinkflow-restore run --rm --no-deps \
   -v "$PWD/backup-export:/backups:ro" \
-  app node server/backup.mjs restore 实际备份目录名
+  app thinkflow restore 实际备份目录名
 ```
 
 仅在恢复成功后执行以下命令，之后管理此恢复项目时继续使用相同项目名。
 
 ```sh
-docker compose -p longdoc-restore up -d --wait
+docker compose -p thinkflow-restore up -d --wait
 ```
 
-备份目录须允许容器内 UID 1000 读取。restore 校验数据库文件和全部附件，拒绝非空数据库或附件目录，再用 pg_restore 的单一事务导入。只使用可信来源的备份。用原账号登录，核对当前正文与历史、回收站、图片、原页 ID 和章节锚点，验证检索和跳转。索引随数据库还原。需要重建索引时可执行 `docker compose -p longdoc-restore exec app node server/cli.mjs reindex`。
+备份目录须允许容器内 UID 1000 读取。restore 校验数据库文件和全部附件，拒绝非空数据库或附件目录，再用 pg_restore 的单一事务导入。只使用可信来源的备份。用原账号登录，核对当前正文与历史、回收站、图片、原页 ID 和章节锚点，验证检索和跳转。索引随数据库还原。需要重建索引时可执行 `docker compose -p thinkflow-restore exec app thinkflow reindex`。
 
 同机演练时在主机本地打开 [http://localhost:18923](http://localhost:18923)。切换域名前先配置 HTTPS 来源、核对反代上游，再逐项复查。验证完成前保留原站与原卷。
 
 ## 5. 升级与排查
 
-### PostgreSQL 17.6 项目的日常更新
+### Thinkflow Go 版的日常更新
 
 先等待浏览器草稿同步，按第 3 节完成整站备份并导出。保留原项目名和四个本地目录或命名卷的映射。在原目录运行以下命令。在线配置的应用服务使用 `latest` 和 `pull_policy: always`，每次启动都检查应用更新，运行中的容器不会自行切换版本。离线安装需先导入配套镜像。
 
@@ -179,7 +181,7 @@ docker compose ps
 curl -fsS http://127.0.0.1:8923/api/health
 ```
 
-数据库使用独立的 `postgres-17.6` 标签。若要在保持 17.6 版本的前提下更新数据库镜像中的启动脚本，先运行 `docker compose pull postgres`。临时无法访问 Docker Hub 时，可用 `docker compose up -d --pull never` 启动已有本地镜像。需要固定应用和数据库镜像时，使用对应发布工作流生成的 `jiance-compose` 文件包。
+数据库使用独立的 `postgres-17.6` 标签。若要在保持 17.6 版本的前提下更新数据库镜像中的启动脚本，先运行 `docker compose pull postgres`。临时无法访问 Docker Hub 时，可用 `docker compose up -d --pull never` 启动已有本地镜像。需要固定应用和数据库镜像时，使用对应发布工作流生成的 `thinkflow-compose` 文件包。
 
 若日志提示主版本不兼容，停止该项目并确认挂载路径。若提示缺少数据库凭据，请核对原 `db-auth` 目录或卷。不要修改 `PG_VERSION` 或手动重置凭据。已有工作区意外出现创建管理员页面时，请先检查是否连接了空库。
 

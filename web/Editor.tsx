@@ -1,12 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { EditorContent, useEditor, useEditorState, type Editor as TiptapEditor } from '@tiptap/react'
 import { Fragment, type Node as PMNode } from '@tiptap/pm/model'
-import { uuid, type BlockEdit } from './data'
+import { uuid } from './data'
+import { blockEdit, type BlockEdit } from './editor/changes'
 import { closeHistory } from '@tiptap/pm/history'
 import { TextSelection } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { manuscriptExtensions, validHref } from './editor/schema'
-import { applyFold, blockOffset, chapters, duplicateFragment, editedTextBlock, moveRange, moveSection, pendingKey, type Chapter } from './editor/sections'
+import { applyFold, blockOffset, chapters, duplicateFragment, editedTextPath, headingAtLine, moveRange, moveSection, pendingKey, type Chapter } from './editor/sections'
 import { storedFiles, storeFile, type PendingFile } from './editor/files'
 import { pasteMedia, samePicture, type PasteFile } from './editor/clipboard'
 import Outline from './editor/Outline'
@@ -47,24 +48,13 @@ function Button({label, icon, onClick, pressed}: {label: string, icon: string, o
 function equalOutline(a: Chapter[], b: Chapter[]) {
   return a.length === b.length && a.every((s,i) => s.id === b[i].id && s.title === b[i].title && s.level === b[i].level && s.parent === b[i].parent)
 }
-// ProseMirror shares the unchanged nodes between document states. Use the
-// final state (including plugin-appended ID changes) for persistence.
-function changedBlocks(before: PMNode, after: PMNode) {
-  let from = 0, oldEnd = before.childCount, newEnd = after.childCount
-  while (from < oldEnd && from < newEnd && before.child(from) === after.child(from)) from++
-  while (oldEnd > from && newEnd > from && before.child(oldEnd - 1) === after.child(newEnd - 1)) {
-    oldEnd--
-    newEnd--
-  }
-  return { from, oldEnd, newEnd }
-}
 function currentBlock(view: EditorView) {
   const { $from } = view.state.selection
   const pos = $from.depth ? $from.before(1) : $from.pos
   return {pos, node: view.state.doc.nodeAt(pos)}
 }
 
-export default function Editor(props: Props) {
+function Editor(props: Props) {
   const propsRef = useRef(props)
   propsRef.current = props
   const shell = useRef<HTMLDivElement>(null)
@@ -101,9 +91,10 @@ export default function Editor(props: Props) {
   const dismissedSlash = useRef('')
   const alive = useRef(true)
   const composing = useRef(false)
+  const gutterFrame = useRef(0)
   const readOnly = !!props.readOnly
   const actions = useRef<{
-    update:(e:TiptapEditor)=>void, key:(e:KeyboardEvent, v:EditorView)=>boolean,
+    update:(view:EditorView)=>void, key:(e:KeyboardEvent, v:EditorView)=>boolean,
     fileDrop:(files:File[], pos:number)=>void, pasteFiles:(files:PasteFile[])=>void,
   }>({update:()=>{},key:()=>false,fileDrop:()=>{},pasteFiles:()=>{}})
   const editor = useEditor({
@@ -121,7 +112,12 @@ export default function Editor(props: Props) {
       handleKeyDown: (view, e) => actions.current.key(e,view),
       handleDOMEvents: {
         compositionstart: () => { composing.current = true; setMenu(null); setFloating(null); return false },
-        compositionend: () => { composing.current = false; return false },
+        compositionend: (view) => {
+          composing.current = false
+          // The commit can arrive before or after this DOM event.
+          requestAnimationFrame(() => { if (!view.isDestroyed) actions.current.update(view) })
+          return false
+        },
       },
       handlePaste(view,e) {
         if (propsRef.current.readOnly) return false
@@ -134,36 +130,33 @@ export default function Editor(props: Props) {
         return true
       },
     },
-    onFocus({editor}) { actions.current.update(editor) },
-    onTransaction({editor}) { actions.current.update(editor) },
+    onFocus({editor}) { actions.current.update(editor.view) },
+    onTransaction({editor, transaction}) {
+      if (transaction.selectionSet || transaction.docChanged) actions.current.update(editor.view)
+    },
     onUpdate({editor, transaction}) {
       const before = transaction.before, after = editor.state.doc
-      const local = transaction.doc === after ? editedTextBlock(transaction) : undefined
-      const {from, oldEnd, newEnd} = local === undefined
-        ? changedBlocks(before, after)
-        : {from:local, oldEnd:local + 1, newEnd:local + 1}
-      if (oldEnd === from && newEnd === from) return
-      const blocks = []
-      let headings = false
-      for (let i = from; i < oldEnd; i++) headings ||= before.child(i).type.name === 'heading'
-      for (let i = from; i < newEnd; i++) {
-        const block = after.child(i)
-        blocks.push(block.toJSON())
-        headings ||= block.type.name === 'heading'
-      }
-      if (headings) {
-        if (local !== undefined) {
-          const heading = after.child(local)
+      const path = transaction.doc === after ? editedTextPath(transaction) : undefined
+      const patch = blockEdit(before, after, path)
+      if (!patch) return
+      if (path) {
+        if (path.length === 1 && after.child(path[0]).type.name === 'heading') {
+          const heading = after.child(path[0])
           setOutline(old => old.map(c => c.id === heading.attrs.id
             ? {...c, title:heading.textContent || '未命名章节'} : c))
-        } else {
+        }
+      } else {
+        let headings = patch.blocks.some(block => block.type === 'heading')
+        for (let i = patch.from; !headings && i < patch.from + patch.removed; i++)
+          headings = before.child(i).type.name === 'heading'
+        if (headings) {
           const next = chapters(after)
           setOutline(old => equalOutline(old,next) ? old : next)
         }
       }
       // A desktop upload can finish in reading mode. Every accepted change
       // must reach the writer before the next position-based patch.
-      propsRef.current.onChange({from, removed: oldEnd - from, blocks}, before, after)
+      propsRef.current.onChange(patch, before, after)
     },
   })
   const format = useEditorState({
@@ -183,19 +176,22 @@ export default function Editor(props: Props) {
     const top = rect.top-shell.current.getBoundingClientRect().top + Math.min(8,Math.max(0,(rect.height-24)/2))
     setGutter(old => old && old.id === node.attrs.id && Math.abs(old.top-top)<1 ? old : {id:node.attrs.id,top})
   }
-  function refreshSelection(ed:TiptapEditor) {
-    if (ed.isDestroyed) return
-    const {view,state} = ed
-    if (readOnly || composing.current || view.composing) return
-    if (!view.hasFocus()) return
-    const {$from,from,to,empty} = state.selection
-    showGutter(view,currentBlock(view).pos)
+  function refreshSelection(view:EditorView) {
+    if (view.isDestroyed || readOnly || composing.current || view.composing || !view.hasFocus()) return
+    const {$from,from,to,empty} = view.state.selection
+    // Coalesce layout reads, but keep the slash menu current for the next key.
+    if (!gutterFrame.current) gutterFrame.current = requestAnimationFrame(() => {
+      gutterFrame.current = 0
+      if (!view.isDestroyed && view.hasFocus() && !composing.current && !propsRef.current.readOnly)
+        showGutter(view,currentBlock(view).pos)
+    })
     if (empty || !($from.parent.isTextblock)) setFloating(null)
     else {
       const at = view.coordsAtPos(from), end = view.coordsAtPos(to)
       setFloating({x: (at.left+end.left)/2-65,y:at.top-41})
     }
-    const typed = $from.parent.type.name === 'paragraph' && empty ? $from.parent.textBetween(0,$from.parentOffset) : ''
+    const typed = $from.parent.type.name === 'paragraph' && empty && $from.parentOffset <= 33
+      ? $from.parent.textBetween(0,$from.parentOffset,'','\n') : ''
     const signature = $from.start()+':'+typed
     if (/^\/[^/\s]{0,32}$/.test(typed) && dismissedSlash.current !== signature) {
       const rect = view.coordsAtPos(from), q = typed.slice(1), old = menuRef.current
@@ -206,7 +202,11 @@ export default function Editor(props: Props) {
   actions.current.update = refreshSelection
   useLayoutEffect(() => {
     alive.current = true
-    return () => { alive.current = false }
+    return () => {
+      alive.current = false
+      cancelAnimationFrame(gutterFrame.current)
+      gutterFrame.current = 0
+    }
   }, [editor])
   useEffect(() => {
     if (!editor) return
@@ -228,11 +228,11 @@ export default function Editor(props: Props) {
     drag.current = ''
     setLine(null)
   }, [editor, readOnly])
-  const saveFolds = (ids:Set<string>) => {
+  const saveFolds = useCallback((ids:Set<string>) => {
     setFolded(ids)
     if (editor) applyFold(editor.view,ids)
     try { localStorage.setItem('folds:'+pageKey(),JSON.stringify([...ids])) } catch { /* Folding remains available for this session. */ }
-  }
+  }, [editor])
   function jumpTo(id:string, writeHash:boolean, focus = true) {
     if (!editor || editor.isDestroyed) return
     const {view} = editor, pos = blockOffset(view.state.doc,id)
@@ -268,20 +268,24 @@ export default function Editor(props: Props) {
   useEffect(() => { if (editor && props.jump?.id) jumpFn.current(props.jump.id,true) },[editor,props.jump?.seq,props.jump?.id])
   useEffect(() => {
     if (!editor) return
-    const headings = Array.from(editor.view.dom.querySelectorAll<HTMLElement>(':scope > :is(h1,h2,h3,h4,h5,h6)[data-id]'))
+    const collect = () => Array.from(editor.view.dom.querySelectorAll<HTMLElement>(
+      ':scope > :is(h1,h2,h3,h4,h5,h6)[data-id]:not(.editor-fold-hidden)',
+    ))
+    let headings = collect()
     let frame = 0
     let scrollRoot:HTMLElement|null = editor.view.dom.parentElement
     while (scrollRoot && !/(auto|scroll)/.test(getComputedStyle(scrollRoot).overflowY)) scrollRoot=scrollRoot.parentElement
     const scan = () => {
       frame=0
+      if (editor.isDestroyed) return
       const line = (scrollRoot?.getBoundingClientRect().top ?? 0)+100
-      let id = ''
-      for (const h of headings) {
-        if (!h.isConnected || h.classList.contains('editor-fold-hidden')) continue
-        if (h.getBoundingClientRect().top > line) { if (!id) id=h.dataset.id||''; break }
-        id = h.dataset.id || ''
+      let heading = headingAtLine(headings, line)
+      if (headings.length && !heading?.isConnected) {
+        // The view may have replaced a heading without changing its title.
+        headings = collect()
+        heading = headingAtLine(headings, line)
       }
-      setActive(id)
+      setActive(heading?.dataset.id || '')
     }
     const scroll = (event:Event) => {
       if (event.target instanceof Element && event.target.closest('.editor-outline,.editor-popup')) return
@@ -302,14 +306,15 @@ export default function Editor(props: Props) {
     document.addEventListener('pointerdown',click)
     return ()=>document.removeEventListener('pointerdown',click)
   },[])
-  function fold(id:string) {
+  const jump = useCallback((id:string) => jumpFn.current(id,true), [])
+  const fold = useCallback((id:string) => {
     const ids = new Set(folded)
-    if (!ids.delete(id)) { jumpTo(id,false,false); ids.add(id) }
+    if (!ids.delete(id)) { jumpFn.current(id,false,false); ids.add(id) }
     saveFolds(ids)
-  }
-  function move(source:string,target:string,after:boolean) {
-    if (editor && moveSection(editor.view,source,target,after)) jumpTo(source,true)
-  }
+  }, [folded, saveFolds])
+  const move = useCallback((source:string,target:string,after:boolean) => {
+    if (editor && moveSection(editor.view,source,target,after)) jump(source)
+  }, [editor, jump])
   function openFiles(kind:'image'|'attachment',at:number) {
     fileKind.current=kind; uploadAt.current=at
     if (uploader.current) { uploader.current.accept = kind==='image' ? 'image/png,image/jpeg,image/webp,image/gif,image/avif' : ''; uploader.current.click() }
@@ -588,7 +593,7 @@ export default function Editor(props: Props) {
       </div>
     </div>
     <Outline items={outline} active={active} folded={folded} readOnly={readOnly} open={props.mobileOutline} moving={moving} setMoving={setMoving}
-      onClose={props.onCloseOutline} onJump={id=>jumpTo(id,true)} onMove={move} onFold={fold}/>
+      onClose={props.onCloseOutline} onJump={jump} onMove={move} onFold={fold}/>
     <input ref={uploader} type="file" hidden multiple aria-label="选择上传文件" onChange={e=>{const files=Array.from(e.target.files||[]);e.target.value='';void queueFiles(files,uploadAt.current??editor?.state.selection.from??1,fileKind.current)}}/>
     {blockMenu && <div role="menu" className="editor-popup editor-block-menu" style={place(blockMenu.x,blockMenu.y,isHeadingMenu?196:134,182)} onKeyDown={e=>{if (e.key==='Escape')setBlockMenu(null)}}>
       <button role="menuitem" onClick={()=>blockAction('copy')}>创建块副本</button><button role="menuitem" onClick={()=>blockAction('link')}>复制块链接</button>
@@ -618,3 +623,5 @@ export default function Editor(props: Props) {
       <div className="editor-modal-actions"><button type="button" onClick={()=>setLink(null)}>取消</button><button className="ws-primary">应用</button></div></form></div>}
   </div>
 }
+
+export default memo(Editor)

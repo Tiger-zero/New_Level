@@ -4,9 +4,9 @@ import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 
-const image = process.argv[2] || 'localhost/jiance:postgres-17.6'
+const image = process.argv[2] || 'localhost/thinkflow:postgres-17.6'
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', timeout: 90000 }).trim()
-const network = 'jiance-init-' + randomUUID()
+const network = 'thinkflow-init-' + randomUUID()
 const [type, ...probe] = JSON.parse(docker('image', 'inspect', image, '-f', '{{json .Config.Healthcheck.Test}}'))
 assert.equal(type, 'CMD')
 
@@ -19,18 +19,18 @@ function isolated(script, ...options) {
 // must stop before docker-entrypoint.sh can skip the incomplete initialization.
 isolated(`
   mkdir "$PGDATA/partial"
-  if timeout 10 jiance-postgres postgres >/tmp/partial.log 2>&1; then exit 1; fi
+  if timeout 10 thinkflow-postgres postgres >/tmp/partial.log 2>&1; then exit 1; fi
   grep -q '初始化中断' /tmp/partial.log
   test ! -e /run/doc-auth/db-password
   rmdir "$PGDATA/partial"
   sed -i '/CREATE ROLE longdoc/a SELECT 1/0;' /docker-entrypoint-initdb.d/10-longdoc.sql
-  if timeout 45 jiance-postgres postgres >/tmp/bootstrap.log 2>&1; then exit 1; fi
+  if timeout 45 thinkflow-postgres postgres >/tmp/bootstrap.log 2>&1; then exit 1; fi
   grep -q 'division by zero' /tmp/bootstrap.log
   test -s "$PGDATA/PG_VERSION"
-  test ! -e "$PGDATA/.jiance-ready"
+  test ! -e "$PGDATA/.thinkflow-ready"
   test "$(psql -XwAt -U postgres -d postgres -c "SELECT count(*) FROM pg_roles WHERE rolname='longdoc'")" = 0
   gosu postgres pg_ctl -D "$PGDATA" -m fast -w stop
-  if timeout 10 jiance-postgres postgres >/tmp/restart.log 2>&1; then exit 1; fi
+  if timeout 10 thinkflow-postgres postgres >/tmp/restart.log 2>&1; then exit 1; fi
   grep -q '初始化中断' /tmp/restart.log
 `)
 console.log('PASS initdb 未完成、业务 SQL 中断回滚、重启拒绝放行')
@@ -55,7 +55,7 @@ try {
   await health('healthy')
   assert.equal(sql('SHOW server_version_num'), '170006')
   sql('CREATE TABLE sentinel (n int); INSERT INTO sentinel VALUES (42)')
-  exec('cmp', '/run/doc-auth/.jiance-init', '/var/lib/postgresql/data/.jiance-ready')
+  exec('cmp', '/run/doc-auth/.thinkflow-init', '/var/lib/postgresql/data/.thinkflow-ready')
   docker('restart', id)
   await health('healthy')
   assert.equal(sql('SELECT n FROM sentinel'), '42')
@@ -66,7 +66,7 @@ try {
   isolated(`
     auth=/run/doc-auth
     refuse() {
-      if timeout 10 jiance-postgres postgres >/tmp/blocked.log 2>&1; then exit 1; fi
+      if timeout 10 thinkflow-postgres postgres >/tmp/blocked.log 2>&1; then exit 1; fi
       grep -q "$1" /tmp/blocked.log
     }
     for name in admin-password db-password; do
@@ -75,9 +75,9 @@ try {
       test ! -e "$auth/$name"
       mv "$auth/$name.saved" "$auth/$name"
     done
-    printf 'wrong-volume' > "$auth/.jiance-init"
+    printf 'wrong-volume' > "$auth/.thinkflow-init"
     refuse '不匹配'
-    rm "$auth/.jiance-init" "$PGDATA/.jiance-ready"
+    rm "$auth/.thinkflow-init" "$PGDATA/.thinkflow-ready"
   `, '--volumes-from', id)
   docker('start', id)
   await health('healthy')

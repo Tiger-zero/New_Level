@@ -1,4 +1,5 @@
-# Docker 命名卷版。已有项目请保留原项目名和卷，首次初始化码见 app 日志。
+# Thinkflow Go 版仅供新项目和空目录使用，请勿挂载旧版数据。
+# Docker 命名卷版。Go 版后续更新请保留项目名和卷，首次初始化码见 app 日志。
 # 执行 docker compose up -d 后访问 http://NAS地址:8923。
 services:
   app:

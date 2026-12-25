@@ -1,9 +1,11 @@
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type FormEvent,
 } from 'react'
 import BackupNotice from './BackupNotice'
@@ -64,12 +66,64 @@ function readIds(key: string) {
     return []
   }
 }
+async function upload(file: File) {
+  const data = new FormData()
+  data.append('file', file)
+  return api('assets', 'POST', data)
+}
+
+const noWriter = () => () => {}
+
+function SaveStatus({ writer, hasDrafts }: { writer: Writer; hasDrafts: boolean }) {
+  useSyncExternalStore(writer.subscribe, writer.getRevision)
+  const status = !writer.dirty && hasDrafts ? '有待找回的本机草稿' : writer.status
+  const warning = writer.error || writer.conflict || writer.storageError || hasDrafts
+  return (
+    <span
+      className={'ws-status' + (warning ? ' warn' : writer.saving ? ' saving' : '')}
+      role="status"
+      title={writer.storageError || writer.error || status}
+    >
+      <Icon name={warning ? 'warning' : writer.saving ? 'circle' : writer.dirty ? 'file' : 'saved'} size={17} />
+      <span>{status}</span>
+    </span>
+  )
+}
+
+function SaveAlerts({ writer, busy, downloadDraft, compare, saveCopy }: {
+  writer: Writer; busy: boolean; downloadDraft: () => void; compare: () => void; saveCopy: () => void
+}) {
+  useSyncExternalStore(writer.subscribe, writer.getRevision)
+  return <>
+    {writer.storageError && (
+      <div className="ws-notice" role="alert">
+        {writer.storageError}
+        <button onClick={downloadDraft}>下载草稿</button>
+      </div>
+    )}
+    {writer.error && (
+      <div className="ws-notice">
+        {writer.error}
+        <button onClick={() => writer.flush()}>重试保存</button>
+      </div>
+    )}
+    {writer.conflict && (
+      <div className="ws-notice">
+        {writer.instanceConflict
+          ? '站点已恢复或无法确认草稿来源。已保留本机草稿，请核对两个版本后再保存。'
+          : '另一个标签页已保存新版本，本机草稿已保留。'}
+        <button onClick={compare}>查看两个版本</button>
+        <button disabled={busy} onClick={saveCopy}>将草稿另存为新页</button>
+      </div>
+    )}
+  </>
+}
+
 export default function Workspace({ user, signout }: { user: User; signout: () => void }) {
   const [pages, setPages] = useState<Page[]>([]),
     [active, setActive] = useState<Writer>(),
     [restoring, setRestoring] = useState<Writer>(),
-    [reloadId, setReloadId] = useState<string>(),
-    [, setRevision] = useState(0)
+    [reloadId, setReloadId] = useState<string>()
   const [loading, setLoading] = useState(true),
     [error, setError] = useState(''),
     [modal, setModal] = useState<Modal>(),
@@ -95,7 +149,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     request = useRef(0)
   const searchRef = useRef<HTMLInputElement>(null)
   const scrollAnchor = useRef<{ element: Element; top: number } | null>(null)
-  function rememberReadingPosition() {
+  const rememberReadingPosition = useCallback(() => {
     const frame = document.querySelector('.ws-document')
     const article = frame?.querySelector('.tiptap')
     if (!frame || !article || frame.scrollTop < 32) return
@@ -104,7 +158,19 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     const point = document.elementFromPoint(paper.left + paper.width / 2, viewport.top + viewport.height / 3)
     const block = point?.closest('.tiptap [data-id]')
     if (block) scrollAnchor.current = { element: block, top: block.getBoundingClientRect().top }
-  }
+  }, [])
+  const closeOutline = useCallback(() => {
+    if (mobileRead) setMobileOutline(false)
+    else {
+      rememberReadingPosition()
+      setDesktopOutline(false)
+    }
+  }, [mobileRead, rememberReadingPosition])
+
+  // Ordinary edits update only the status and alerts. Dialogs read the live
+  // document, while a baseline swap must remount the editor immediately.
+  useSyncExternalStore(active?.subscribe ?? noWriter, () => modal ? active?.getRevision() : active?.initialKey)
+
   useLayoutEffect(() => {
     const anchor = scrollAnchor.current
     scrollAnchor.current = null
@@ -141,9 +207,6 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
       setPages(all)
       return all
     }
-  }
-  function repaint() {
-    setRevision((v) => v + 1)
   }
   async function open(
     id: string, block?: string, mode: 'push' | 'replace' | 'pop' = 'push',
@@ -198,8 +261,6 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
         w.initial = w.doc
         w.initialOutline = w.doc === w.page.doc ? w.page.outline : undefined
       }
-      if (activeRef.current) activeRef.current.onUpdate = () => {}
-      w.onUpdate = repaint
       activeRef.current = w
       setActive(w)
       setReloadId(undefined)
@@ -401,15 +462,9 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
           else history.replaceState({}, '', '/')
         } else {
           a.page = { ...a.page, ...latest, version: a.version }
-          repaint()
         }
       }
     })
-  }
-  async function upload(file: File) {
-    const data = new FormData()
-    data.append('file', file)
-    return api('assets', 'POST', data)
   }
   const livePages = useMemo(() => pages.filter((p) => !p.deletedAt), [pages])
   const current = livePages.find((p) => p.id === active?.page.id) || active?.page
@@ -494,8 +549,6 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     logout: '退出登录',
     exchange: '导入与导出',
   }
-  const status = active && !active.dirty && drafts.length ? '有待找回的本机草稿' : active?.status || ''
-  const warning = active && (active.error || active.conflict || active.storageError || drafts.length > 0)
   const parents = current ? ancestors(current) : []
   const parent = parents.at(-1)
   return (
@@ -566,16 +619,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
               </>
             )}
           </nav>
-          {active && (
-            <span
-              className={'ws-status' + (warning ? ' warn' : active.saving ? ' saving' : '')}
-              role="status"
-              title={active.storageError || active.error || status}
-            >
-              <Icon name={warning ? 'warning' : active.saving ? 'circle' : active.dirty ? 'file' : 'saved'} size={17} />
-              <span>{status}</span>
-            </span>
-          )}
+          {active && <SaveStatus writer={active} hasDrafts={drafts.length > 0} />}
           <div className="ws-top-tools">
             <Tool name="search" label="搜索" click={() => manage('search')} />
             {active && !mobileRead && (
@@ -641,29 +685,8 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
           </div>
         )}
         {!online && <div className="ws-notice">离线模式 · 可继续编辑已访问的页面</div>}
-        {active?.storageError && (
-          <div className="ws-notice" role="alert">
-            {active.storageError}
-            <button onClick={downloadDraft}>下载草稿</button>
-          </div>
-        )}
-        {active?.error && (
-          <div className="ws-notice">
-            {active.error}
-            <button onClick={() => active.flush()}>重试保存</button>
-          </div>
-        )}
-        {active?.conflict && (
-          <div className="ws-notice">
-            {active.instanceConflict
-              ? '站点已恢复或无法确认草稿来源。已保留本机草稿，请核对两个版本后再保存。'
-              : '另一个标签页已保存新版本，本机草稿已保留。'}
-            <button onClick={() => manage('compare')}>查看两个版本</button>
-            <button disabled={busy} onClick={() => actionable(() => saveConflictCopy(active))}>
-              将草稿另存为新页
-            </button>
-          </div>
-        )}
+        {active && <SaveAlerts writer={active} busy={busy} downloadDraft={downloadDraft}
+          compare={() => manage('compare')} saveCopy={() => actionable(() => saveConflictCopy(active))} />}
         {active && drafts.length > 0 && (
           <div className="ws-notice">
             此页还有其他编辑会话的草稿。<button onClick={() => manage('recover')}>找回其他草稿</button>
@@ -677,15 +700,9 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
               content={active.initial}
               desktopOutline={desktopOutline}
               mobileOutline={mobileOutline}
-              onCloseOutline={() => {
-                if (mobileRead) setMobileOutline(false)
-                else {
-                  rememberReadingPosition()
-                  setDesktopOutline(false)
-                }
-              }}
+              onCloseOutline={closeOutline}
               initialOutline={active.initialOutline}
-              onChange={(patch, before, after) => active.editBlocks(patch, before, after)}
+              onChange={active.editBlocks}
               onUpload={upload}
               readOnly={mobileRead || restoring === active}
               jump={jump}

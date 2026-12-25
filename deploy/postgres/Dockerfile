@@ -5,9 +5,9 @@ ENV POSTGRES_DB=longdoc \
     POSTGRES_INITDB_ARGS="--encoding=UTF8 --locale=C.utf8 --auth-host=scram-sha-256"
 COPY --chmod=0644 10-longdoc.sql /docker-entrypoint-initdb.d/
 COPY --chmod=0755 20-ready.sh /docker-entrypoint-initdb.d/
-COPY --chmod=0755 entrypoint.sh /usr/local/bin/jiance-postgres
-COPY --chmod=0755 healthcheck.sh /usr/local/bin/jiance-healthcheck
+COPY --chmod=0755 entrypoint.sh /usr/local/bin/thinkflow-postgres
+COPY --chmod=0755 healthcheck.sh /usr/local/bin/thinkflow-healthcheck
 HEALTHCHECK --interval=3s --timeout=3s --retries=30 \
-    CMD ["jiance-healthcheck"]
-ENTRYPOINT ["jiance-postgres"]
+    CMD ["thinkflow-healthcheck"]
+ENTRYPOINT ["thinkflow-postgres"]
 CMD ["postgres"]

@@ -5,7 +5,7 @@ if [[ $# -lt 1 || $# -gt 2 ]]; then
   echo "Usage: $0 IMAGE [POSTGRES_IMAGE]" >&2
   exit 2
 fi
-database=${2:-localhost/jiance:postgres-17.6}
+database=${2:-localhost/thinkflow:postgres-17.6}
 docker image inspect "$1" "$database" --format 'Testing {{.Id}} ({{.Os}}/{{.Architecture}})'
 root=$(cd "$(dirname "$0")/../.." && pwd)
 work=$(mktemp -d)
@@ -19,7 +19,7 @@ compose=(docker compose --env-file /dev/null -p "$project" -f "$work/docker-comp
 cleanup() {
   local status=$?
   if (( status != 0 )); then
-    "${compose[@]}" logs --tail=80 2>&1 | grep -v '简册首次初始化码' >&2 || true
+    "${compose[@]}" logs --tail=80 2>&1 | grep -v 'Thinkflow 首次初始化码' >&2 || true
   fi
   "${compose[@]}" down --volumes --remove-orphans || status=1
   rm -rf "$work"
@@ -31,7 +31,7 @@ trap cleanup EXIT
 "${compose[@]}" up --no-build --pull never --wait --wait-timeout 240 -d app
 "${compose[@]}" exec -T postgres psql -U longdoc -d longdoc -Atc \
   "SELECT current_setting('server_version_num'), rolsuper FROM pg_roles WHERE rolname = current_user" | grep -Fx '170006|f'
-"${compose[@]}" exec -T app sh -ec 'test -r /run/doc-auth/db-password && test ! -r /run/doc-auth/admin-password'
+"${compose[@]}" exec -T app sh -ec 'test "$(id -u)" = 1000 && ! command -v node && test -r /run/doc-auth/db-password && test ! -r /run/doc-auth/admin-password'
 for tool in pg_dump pg_restore; do
   "${compose[@]}" exec -T app "$tool" --version | grep -F '(PostgreSQL) 17.6 '
 done
@@ -40,13 +40,14 @@ http=(curl --fail --silent --show-error --max-time 20)
 "${http[@]}" "$base/api/health" | jq -e '.status == "ok"' >/dev/null
 "${http[@]}" "$base/api/setup" | jq -e '.required == true' >/dev/null
 "${http[@]}" "$base/" -o "$work/index.html"
+grep -Fq '<title>Thinkflow' "$work/index.html"
 grep -Fq '<div id="root">' "$work/index.html"
 script=$(sed -n 's/.*src="\(\/assets\/[^"]*\.js\)".*/\1/p' "$work/index.html" | head -n1)
 [[ -n "$script" ]]
 "${http[@]}" "$base$script" -o "$work/client.js"
 [[ -s "$work/client.js" ]]
 password=$(openssl rand -hex 24)
-printf '%s\n' "$password" | "${compose[@]}" exec -T app node server/cli.mjs init smoke
+printf '%s\n' "$password" | "${compose[@]}" exec -T app thinkflow init smoke
 "${http[@]}" "$base/api/setup" | jq -e '.required == false' >/dev/null
 printf '{"username":"smoke","password":"%s"}' "$password" |
   "${http[@]}" -c "$work/cookie" -H 'Content-Type: application/json' --data-binary @- "$base/api/login" |
@@ -56,7 +57,7 @@ page=$("${http[@]}" -b "$work/cookie" -H 'Content-Type: application/json' --data
 "${http[@]}" -b "$work/cookie" "$base/api/pages/$page" |
   jq -e '.version == 1 and .doc.content[0].content[0].text == "正文读写"' >/dev/null
 backup=$("${http[@]}" -b "$work/cookie" -X POST "$base/api/backups" | jq -er '.id')
-"${compose[@]}" exec -T app node server/backup.mjs verify "$backup"
+"${compose[@]}" exec -T app thinkflow verify "$backup"
 echo 'PASS PostgreSQL health, frontend JS, native password hashing, login, page creation and readback'
 if [[ -n "${CHROMIUM_PATH:-}" ]]; then
   export E2E_ORIGIN="$base" E2E_USER=smoke E2E_PASSWORD="$password"

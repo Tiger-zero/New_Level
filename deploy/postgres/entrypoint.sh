@@ -8,10 +8,10 @@ fi
 
 auth=/run/doc-auth
 version="$PGDATA/PG_VERSION"
-started="$auth/.jiance-init"
-finished="$PGDATA/.jiance-ready"
+started="$auth/.thinkflow-init"
+finished="$PGDATA/.thinkflow-ready"
 incomplete() {
-    echo '简册数据库初始化中断或 pgdata 与 db-auth 卷不匹配。请核对原卷和日志，保留现有数据。全新安装可使用独立项目和空卷。' >&2
+    echo 'Thinkflow数据库初始化中断或 pgdata 与 db-auth 卷不匹配。请核对原卷和日志，保留现有数据。全新安装可使用独立项目和空卷。' >&2
     exit 1
 }
 if [[ -f "$version" && $(<"$version") != "$PG_MAJOR" ]]; then
@@ -41,7 +41,7 @@ shopt -s nullglob dotglob
 existing=("$PGDATA"/* "$auth"/*)
 (( ${#existing[@]} == 0 )) || incomplete
 mkdir -p "$auth"
-for name in .jiance-init db-password admin-password; do
+for name in .thinkflow-init db-password admin-password; do
     tmp=$(mktemp "$auth/.$name.XXXXXX")
     trap 'rm -f "$tmp"' EXIT
     od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > "$tmp"

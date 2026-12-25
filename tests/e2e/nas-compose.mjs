@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { downCompose, runCompose, setupCode, writeTestCompose } from './compose-helper.mjs'
 
-const project = 'jiance-nas-' + randomUUID()
+const project = 'thinkflow-nas-' + randomUUID()
 const dir = await mkdtemp(join(tmpdir(), project + '-'))
 const compose = (...args) => runCompose(dir, project, args)
 const start = (...extra) => compose('up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '180', ...extra)

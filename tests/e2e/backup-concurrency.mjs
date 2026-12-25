@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { downCompose, runCompose, writeTestCompose } from './compose-helper.mjs'
 
-const project = 'jiance-concurrent-' + randomUUID()
+const project = 'thinkflow-concurrent-' + randomUUID()
 const dir = await mkdtemp(join(tmpdir(), project + '-'))
 const compose = (...args) => runCompose(dir, project, args)
 const psql = ['psql', '-XqAt', '-v', 'ON_ERROR_STOP=1', '-U', 'longdoc', '-d', 'longdoc']
@@ -31,7 +31,7 @@ try {
   compose('up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '180')
   const base = 'http://' + compose('port', 'app', '8080') + '/api/'
   const user = { username: 'writer', password: randomUUID() }
-  runCompose(dir, project, ['exec', '-T', 'app', 'node', 'server/cli.mjs', 'init', user.username], user.password + '\n')
+  runCompose(dir, project, ['exec', '-T', 'app', 'thinkflow', 'init', user.username], user.password + '\n')
   let cookie = ''
   async function api(path, method = 'GET', body, timeout = 60000) {
     const response = await fetch(base + path, {

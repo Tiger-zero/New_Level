@@ -1,0 +1,189 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"github.com/Tiger-zero/New_Level/migrations"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
+	"io/fs"
+	"log"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"sync"
+	"time"
+)
+
+type App struct {
+	db                                       *pgxpool.Pool
+	redis                                    *redis.Client
+	databaseURL, assetDir, backupDir, origin string
+	maxUpload                                int64
+	writes                                   chan struct{}
+	limits                                   rateLimits
+	passwords                                chan struct{}
+}
+
+type DBTX interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+func newApp(ctx context.Context, dsn string) (*App, error) {
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return nil, errors.New("数据库连接配置无效")
+	}
+	cfg.MaxConns = 10
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	return &App{db: pool, databaseURL: dsn, writes: make(chan struct{}, cfg.MaxConns-2), passwords: make(chan struct{}, 2), maxUpload: 50 << 20}, nil
+}
+
+func (a *App) write(ctx context.Context, fn func(pgx.Tx) error) error {
+	return a.transact(ctx, "SELECT pg_advisory_xact_lock_shared(792614)", fn)
+}
+func (a *App) maintenance(ctx context.Context, fn func(pgx.Tx) error) error {
+	return a.transact(ctx, "SELECT pg_advisory_xact_lock(792614)", fn)
+}
+func (a *App) transact(ctx context.Context, lock string, fn func(pgx.Tx) error) error {
+	// Queue before checkout. Even during a backup two connections remain for readers.
+	select {
+	case a.writes <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	defer func() { <-a.writes }()
+	return pgx.BeginFunc(ctx, a.db, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, lock); err != nil {
+			return err
+		}
+		return fn(tx)
+	})
+}
+func (a *App) migrate(ctx context.Context) error {
+	return a.maintenance(ctx, func(tx pgx.Tx) error {
+		var restoring bool
+		if err := tx.QueryRow(ctx, "SELECT to_regnamespace('jiance_restore_in_progress') IS NOT NULL").Scan(&restoring); err != nil {
+			return err
+		}
+		if restoring {
+			return errors.New("整站恢复未完成，已阻止启动。请检查恢复日志并使用全新数据卷重新恢复。")
+		}
+		if _, err := tx.Exec(ctx, "CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())"); err != nil {
+			return err
+		}
+		var legacy bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE name='001_core.sql')").Scan(&legacy); err != nil {
+			return err
+		}
+		if legacy {
+			return errors.New("检测到旧版数据库，Thinkflow 需要独立的新项目和空目录。原库未修改。")
+		}
+		names, err := fs.Glob(migrations.SQL, "*.sql")
+		if err != nil {
+			return err
+		}
+		for _, name := range names {
+			var done bool
+			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM schema_migrations WHERE name=$1)", name).Scan(&done); err != nil {
+				return err
+			}
+			if done {
+				continue
+			}
+			sql, err := migrations.SQL.ReadFile(name)
+			if err != nil {
+				return err
+			}
+			if _, err = tx.Exec(ctx, string(sql)); err != nil {
+				return fmt.Errorf("迁移 %s 失败: %w", name, err)
+			}
+			if _, err = tx.Exec(ctx, "INSERT INTO schema_migrations(name) VALUES ($1)", name); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+func env(name, def string) string {
+	if s := os.Getenv(name); s != "" {
+		return s
+	}
+	return def
+}
+
+func databaseDSN() (string, error) {
+	if raw := os.Getenv("DATABASE_URL"); raw != "" {
+		return raw, nil
+	}
+	b, err := os.ReadFile(env("DB_PASSWORD_FILE", "/run/doc-auth/db-password"))
+	if err != nil || len(strings.TrimSpace(string(b))) == 0 {
+		return "", errors.New("无法读取数据库密钥，请检查 db-auth 目录和权限")
+	}
+	u := url.URL{Scheme: "postgresql", Host: "postgres:5432", Path: "/longdoc", User: url.UserPassword("longdoc", strings.TrimSpace(string(b))), RawQuery: "sslmode=disable"}
+	return u.String(), nil
+}
+
+func (a *App) serve(ctx context.Context, web fs.FS) error {
+	if raw := os.Getenv("APP_ORIGIN"); raw != "" {
+		u, err := url.Parse(raw)
+		if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") {
+			return errors.New("APP_ORIGIN 无效")
+		}
+		a.origin = u.Scheme + "://" + u.Host
+	}
+	if raw := os.Getenv("REDIS_URL"); raw != "" {
+		cfg, err := redis.ParseURL(raw)
+		if err != nil {
+			return errors.New("REDIS_URL 无效")
+		}
+		cfg.MaxRetries = -1
+		cfg.DialTimeout = 250 * time.Millisecond
+		cfg.ReadTimeout = 150 * time.Millisecond
+		cfg.WriteTimeout = 150 * time.Millisecond
+		cfg.ContextTimeoutEnabled = true
+		a.redis = redis.NewClient(cfg)
+		defer a.redis.Close()
+	}
+	if err := a.initializeSetup(ctx); err != nil {
+		return err
+	}
+	tcp, err := net.Listen("tcp", net.JoinHostPort(env("BIND_HOST", "0.0.0.0"), env("PORT", "8923")))
+	if err != nil {
+		return err
+	}
+	app := &http.Server{Handler: a.routes(web), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second, ReadTimeout: 5 * time.Minute}
+	workers, cancel := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	wg.Go(func() { a.runRetention(workers) })
+	wg.Go(func() { a.runBackups(workers) })
+	done := make(chan error, 1)
+	go func() { done <- app.Serve(tcp) }()
+	log.Printf("Thinkflow Go 服务已启动 %s", tcp.Addr())
+	select {
+	case err = <-done:
+	case <-ctx.Done():
+		shutdown, stop := context.WithTimeout(context.Background(), 8*time.Second)
+		defer stop()
+		err = app.Shutdown(shutdown)
+		if err != nil {
+			_ = app.Close()
+		}
+	}
+	cancel()
+	wg.Wait()
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
+}

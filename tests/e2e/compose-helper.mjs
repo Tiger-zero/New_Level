@@ -24,10 +24,10 @@ export async function writeTestCompose(dir, { build = false, bind = false } = {}
     replace(/^    build: \.$/m, '    build: ' + JSON.stringify(root))
     replace(/^    build: \.\/deploy\/postgres$/m, '    build: ' + JSON.stringify(join(root, 'deploy/postgres')))
   } else {
-    const app = env.JIANCE_IMAGE || 'localhost/jiance:local'
-    const postgres = env.JIANCE_POSTGRES_IMAGE || 'localhost/jiance:postgres-17.6'
-    replace(bind ? /tiger2896\/new_level:latest/g : /localhost\/jiance:local/, app)
-    replace(bind ? /tiger2896\/new_level:postgres-17\.6/ : /localhost\/jiance:postgres-17\.6/, postgres)
+    const app = env.THINKFLOW_IMAGE || 'localhost/thinkflow:local'
+    const postgres = env.THINKFLOW_POSTGRES_IMAGE || 'localhost/thinkflow:postgres-17.6'
+    replace(bind ? /tiger2896\/new_level:latest/g : /localhost\/thinkflow:local/, app)
+    replace(bind ? /tiger2896\/new_level:postgres-17\.6/ : /localhost\/thinkflow:postgres-17\.6/, postgres)
   }
   await mkdir(dir, { recursive: true })
   await writeFile(join(dir, 'docker-compose.yml'), yaml, { flag: 'wx' })
@@ -54,5 +54,5 @@ export function downCompose(dir, project, { build = false } = {}) {
 }
 
 export function setupCode(logs) {
-  return /简册首次初始化码：([\w-]{32})(?![\w-])/.exec(logs)?.[1]
+  return /Thinkflow 首次初始化码：([\w-]{32})(?![\w-])/.exec(logs)?.[1]
 }

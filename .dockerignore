@@ -18,3 +18,5 @@ tests
 .github
 *.tar.gz
 *.zip
+
+thinkflow

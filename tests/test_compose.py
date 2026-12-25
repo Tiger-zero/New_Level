@@ -67,7 +67,7 @@ class ComposeTest(unittest.TestCase):
         self.reject(LOCAL, 'network_mode: none', 'network_mode: host', 'invalid prepare service')
 
     def test_prepare_command(self):
-        self.reject(LOCAL, 'deploy/prepare-data.mjs', 'server/main.mjs', 'invalid prepare service')
+        self.reject(LOCAL, 'prepare-data', 'serve', 'invalid prepare service')
 
     def test_preparation_must_succeed(self):
         self.reject(LOCAL, 'service_completed_successfully', 'service_started', 'wait for successful preparation')

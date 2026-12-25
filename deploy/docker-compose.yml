@@ -1,8 +1,9 @@
-# 简册 · 执行 docker compose up -d，首次初始化码见 app 日志。
+# Thinkflow Go 版仅供新项目和空目录使用，请勿挂载旧版数据。
+# Thinkflow · 执行 docker compose up -d，首次初始化码见 app 日志。
 # 访问 http://NAS地址:8923。首次安装 PostgreSQL 17.6 请使用新项目和空卷。
 services:
   app:
-    image: localhost/jiance:local
+    image: localhost/thinkflow:local
     restart: unless-stopped
     init: true
     depends_on:
@@ -16,7 +17,7 @@ services:
       - backups:/backups
     networks: [web, storage]
   postgres:
-    image: localhost/jiance:postgres-17.6
+    image: localhost/thinkflow:postgres-17.6
     restart: unless-stopped
     volumes:
       - pgdata:/var/lib/postgresql/data
