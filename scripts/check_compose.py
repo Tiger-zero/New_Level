@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import secrets
 import subprocess
 
 
@@ -15,20 +16,26 @@ IMAGES = {
     OFFLINE: {'app': 'localhost/thinkflow:local', 'postgres': 'localhost/thinkflow:postgres-18.7'},
 }
 MOUNTS = {
-    'app': {('db-auth', '/run/doc-auth', True), ('assets', '/data/assets', False), ('backups', '/backups', False)},
-    'postgres': {('db-auth', '/run/doc-auth', False), ('pgdata', '/var/lib/postgresql', False)},
+    'app': {('assets', '/data/assets', False), ('backups', '/backups', False)},
+    'postgres': {('pgdata', '/var/lib/postgresql', False)},
 }
+# Synthetic, unique inputs for rendering only. Never read production credentials.
+APP_DB_ENV = {'DB_NAME': 'check_database', 'DB_USER': 'check_owner', 'DB_PASSWORD': '@:/#' + secrets.token_hex()}
+POSTGRES_ENV = {**APP_DB_ENV, 'POSTGRES_PASSWORD': secrets.token_hex()}
 
 
-def render(root, file, cache=False, *, identity=None):
+def render(root, file, cache=False, *, identity=None, database=None):
     args = ['docker', 'compose', '--env-file', '/dev/null', '-p', 'thinkflow', '-f', file]
     if cache:
         args += ['-f', CACHE]
     # --env-file disables implicit .env loading, but exported values still win.
-    env = {k: v for k, v in os.environ.items() if k not in ('PUID', 'PGID') and not k.startswith('COMPOSE_')}
+    env = {k: v for k, v in os.environ.items() if k not in ('PUID', 'PGID')
+           and k not in POSTGRES_ENV and not k.startswith('COMPOSE_')}
+    env.update(POSTGRES_ENV if database is None else database)
     if identity:
         env.update(identity)
-    return json.loads(subprocess.check_output(args + ['config', '--format', 'json'], cwd=root, env=env))
+    return json.loads(subprocess.check_output(args + ['config', '--format', 'json'], cwd=root, env=env,
+                                              stderr=subprocess.PIPE))
 
 
 def check_local(config, data, reference, require):
@@ -45,7 +52,9 @@ def check_local(config, data, reference, require):
 
     # Go must be PID 1 so that no root init process survives the privilege drop.
     app = services['app']
-    require(app.pop('environment', None) == {'PUID': '1000', 'PGID': '1000'}, 'invalid NAS identity defaults')
+    app_env = app.get('environment', {})
+    require(app_env.pop('PUID', None) == '1000' and app_env.pop('PGID', None) == '1000',
+            'invalid NAS identity defaults')
     require('init' not in app and app.pop('user', None) == '0:0', 'invalid Go bootstrap process')
     require(app.pop('cap_drop', []) == ['ALL'] and
             set(app.pop('cap_add', [])) == {'CHOWN', 'SETGID', 'SETUID'} and
@@ -92,23 +101,23 @@ def check(root):
         cached_app = cached['services']['app']
         require(cached_app.get('environment', {}).pop('REDIS_URL', None) == 'redis://redis:6379',
                 'invalid Redis environment')
-        if not cached_app['environment']:
-            del cached_app['environment']
         require(cached == config, 'cache overlay changed the base deployment')
 
         # Validate differences before removing them from the comparison.
         if file == LOCAL:
             check_local(config, (root / file).parent / 'data', reference, require)
-        require(config['volumes'].keys() == {'db-auth', 'assets', 'backups', 'pgdata'}, 'unexpected named volumes')
+        require(config['volumes'].keys() == {'assets', 'backups', 'pgdata'}, 'unexpected named volumes')
         template = NAS if file == LOCAL else file
         for name, service in services.items():
-            require(all(service.get(key) is None for key in ('command', 'entrypoint', 'healthcheck', 'environment')),
+            expected_env = APP_DB_ENV if name == 'app' else POSTGRES_ENV
+            require(service.get('environment') == expected_env, f'incorrect {name} database environment')
+            require(all(service.get(key) is None for key in ('command', 'entrypoint', 'healthcheck')),
                     f'{name} must use image defaults')
             volumes = service.get('volumes', [])
             require(all(v['type'] == 'volume' for v in volumes) and
                     {(v['source'], v['target'], v.get('read_only', False)) for v in volumes} == MOUNTS[name],
                     f'incorrect {name} mounts or permissions')
-            policy = 'always' if template == NAS and name == 'app' else None
+            policy = 'always' if template == NAS else None
             require(service.pop('pull_policy', None) == policy, f'unexpected {name} pull_policy')
             if file == SOURCE:
                 context = root if name == 'app' else root / 'deploy/postgres'

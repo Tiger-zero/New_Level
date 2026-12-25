@@ -10,6 +10,9 @@ docker image inspect "$1" "$database" --format 'Testing {{.Id}} ({{.Os}}/{{.Arch
 root=$(cd "$(dirname "$0")/../.." && pwd)
 work=$(mktemp -d)
 project="newlevel-smoke-$(openssl rand -hex 8)"
+DB_PASSWORD="$(openssl rand -hex 24)@:/?#%"
+POSTGRES_PASSWORD="$(openssl rand -hex 24)@:/#"
+export DB_NAME=Smoke_notes DB_USER=smoke_writer DB_PASSWORD POSTGRES_PASSWORD
 # Exercise the public NAS file with the candidate images and an isolated port.
 sed -e "s#tiger2896/new_level:latest#$1#" -e "s#tiger2896/new_level:postgres-18\.7#$database#" \
   -e 's/"8923:8080"/"127.0.0.1:0:8080"/' \
@@ -19,7 +22,9 @@ compose=(docker compose --env-file /dev/null -p "$project" -f "$work/docker-comp
 cleanup() {
   local status=$?
   if (( status != 0 )); then
-    "${compose[@]}" logs --tail=80 2>&1 | grep -v 'Thinkflow 首次初始化码' >&2 || true
+    "${compose[@]}" logs --tail=80 2>&1 | awk '
+      !/Thinkflow 首次初始化码/ && !index($0, ENVIRON["DB_PASSWORD"]) && !index($0, ENVIRON["POSTGRES_PASSWORD"])
+    ' >&2 || true
   fi
   "${compose[@]}" down --volumes --remove-orphans || status=1
   rm -rf "$work"
@@ -28,12 +33,15 @@ cleanup() {
 trap cleanup EXIT
 "${compose[@]}" config --format json | jq -e --arg app "$1" --arg db "$database" \
   '.services.app.image == $app and .services.postgres.image == $db and .services.app.pull_policy == "always"
+   and .services.app.environment.DB_PASSWORD == env.DB_PASSWORD
+   and .services.postgres.environment.DB_PASSWORD == env.DB_PASSWORD
+   and .services.postgres.environment.POSTGRES_PASSWORD == env.POSTGRES_PASSWORD
    and any(.services.postgres.volumes[]; .target == "/var/lib/postgresql")' >/dev/null
 "${compose[@]}" up --no-build --pull never --wait --wait-timeout 240 -d app
 "${compose[@]}" exec -T postgres sh -ec 'test "$PGDATA" = /var/lib/postgresql/18/docker && test "$(cat "$PGDATA/PG_VERSION")" = 18'
-"${compose[@]}" exec -T postgres psql -U longdoc -d longdoc -Atc \
+"${compose[@]}" exec -T postgres psql -U "$DB_USER" -d "$DB_NAME" -Atc \
   "SELECT current_setting('server_version_num'), rolsuper FROM pg_roles WHERE rolname = current_user" | grep -Fx '180007|f'
-"${compose[@]}" exec -T app sh -ec 'test "$(id -u)" = 1000 && ! command -v node && test -r /run/doc-auth/db-password && test ! -r /run/doc-auth/admin-password'
+"${compose[@]}" exec -T app sh -ec 'test "$(id -u)" = 1000 && ! command -v node && test -n "$DB_PASSWORD" && test -z "${POSTGRES_PASSWORD+x}" && test ! -e /run/doc-auth'
 for tool in pg_dump pg_restore; do
   "${compose[@]}" exec -T app "$tool" --version | grep -F '(PostgreSQL) 18.7 '
 done
@@ -60,6 +68,10 @@ page=$("${http[@]}" -b "$work/cookie" -H 'Content-Type: application/json' --data
   jq -e '.version == 1 and .doc.content[0].content[0].text == "正文读写"' >/dev/null
 backup=$("${http[@]}" -b "$work/cookie" -X POST "$base/api/backups" | jq -er '.id')
 "${compose[@]}" exec -T app thinkflow verify "$backup"
+"${compose[@]}" logs --no-color | awk '
+  index($0, ENVIRON["DB_PASSWORD"]) || index($0, ENVIRON["POSTGRES_PASSWORD"]) { leaked = 1 }
+  END { if (leaked) { print "Database password found in container logs"; exit 1 } }
+'
 echo 'PASS PostgreSQL health, frontend JS, native password hashing, login, page creation and readback'
 if [[ -n "${CHROMIUM_PATH:-}" ]]; then
   export E2E_ORIGIN="$base" E2E_USER=smoke E2E_PASSWORD="$password"

@@ -22,7 +22,7 @@ async function checkSite() {
   const status = inspect('cat', '/proc/1/status')
   assert.match(status, /^Uid:\s+1026\s+1026\s+1026\s+1026$/m)
   assert.match(status, /^Gid:\s+100\s+100\s+100\s+100$/m)
-  assert.match(status, /^Groups:[ \t]+1000[ \t]*$/m)
+  assert.match(status, /^Groups:[ \t]*$/m)
   assert.match(status, /^CapEff:\s+0+$/m)
   assert.match(status, /^NoNewPrivs:\s+1$/m)
   assert.equal(inspect('stat', '-c', '%u:%g %a', '/data/assets', '/backups'), '1026:100 700\n1026:100 700')
@@ -35,17 +35,20 @@ async function checkSite() {
 try {
   await writeTestCompose(dir, { bind: true })
   // Supply the IDs through the Compose environment, without rewriting the template.
-  assert.deepEqual(JSON.parse(compose('config', '--format', 'json')).services.app.environment, identity)
+  const { PUID, PGID } = JSON.parse(compose('config', '--format', 'json')).services.app.environment
+  assert.deepEqual({ PUID, PGID }, identity)
   start('postgres')
   // Check the diagnostic itself, not the echoed command line that also contains PUID.
-  for (const uid of [0, 999]) {
+  for (const uid of [0, -1]) {
     assert.throws(() => compose('run', '--rm', '--no-deps', '--pull', 'never', '-T', '-e', 'PUID=' + uid,
       'app', 'thinkflow', 'init', 'invalid'), error => /PUID/.test(error.stderr + error.stdout))
   }
-  console.log('PASS 拒绝使用 root 和数据库账号的 UID')
+  console.log('PASS 拒绝使用 root 和负数 UID')
 
   start()
   const base = await checkSite()
+  // No database credential mount or extra group requires reserving UID 999.
+  compose('exec', '-T', '-e', 'PUID=999', 'app', 'thinkflow', 'health')
   const user = { username: 'writer', password: randomUUID() }
   runCompose(dir, project, ['exec', '-T', 'app', 'thinkflow', 'init', user.username], user.password + '\n', identity)
   const login = await fetch(base + '/api/login', {

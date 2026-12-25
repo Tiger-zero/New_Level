@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
-import { downCompose, runCompose, setupCode, writeTestCompose } from './compose-helper.mjs'
+import { downCompose, psqlArgs, runCompose, setupCode, writeTestCompose } from './compose-helper.mjs'
 
 const project = 'thinkflow-nas-' + randomUUID()
 const dir = await mkdtemp(join(tmpdir(), project + '-'))
@@ -83,7 +83,7 @@ try {
     await api(route + '/content', 'PUT', { key: randomUUID(), baseVersion: n - 1, baseInstanceId, doc: doc(n) })
   }
   // This isolated database contains only the test page. Avoid clock-boundary dependent buckets.
-  compose('exec', '-T', 'postgres', 'psql', '-v', 'ON_ERROR_STOP=1', '-U', 'longdoc', '-d', 'longdoc', '-c', `
+  compose('exec', '-T', 'postgres', ...psqlArgs(project), '-c', `
     SET TIME ZONE 'UTC';
     UPDATE page_versions SET created_at = CASE
       WHEN version <= 3 THEN date_trunc('day', now()) - interval '40 days' + version * interval '1 hour'
@@ -165,7 +165,7 @@ try {
   await page.keyboard.insertText('，本机待确认的修订')
   await button('重试保存').waitFor()
   await api(route + '/content', 'PUT', {key: randomUUID(), baseVersion: 10, baseInstanceId, doc: doc(11)})
-  compose('exec', '-T', 'postgres', 'psql', '-v', 'ON_ERROR_STOP=1', '-U', 'longdoc', '-d', 'longdoc', '-c', `
+  compose('exec', '-T', 'postgres', ...psqlArgs(project), '-c', `
     UPDATE page_versions SET created_at = date_trunc('hour', now()) - interval '2 days' + version * interval '1 minute'
     WHERE version IN (10,11);`)
   assert.ok((await api('retention/run', 'POST', { confirm: true })).count >= 1)

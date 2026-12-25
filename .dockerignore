@@ -1,5 +1,5 @@
 .git
-.env
+**/.env
 node_modules
 dist
 coverage
@@ -10,7 +10,7 @@ data
 nas/local/data
 backups
 backup-export
-.env.*
+**/.env.*
 .testdata
 docs
 tests

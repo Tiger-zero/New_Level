@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { chromium } from 'playwright-core'
 import { diagram } from './manual.mjs'
-import { downCompose, runCompose, setupCode, writeTestCompose } from './compose-helper.mjs'
+import { downCompose, psqlArgs, runCompose, setupCode, writeTestCompose } from './compose-helper.mjs'
 
 const prefix = 'thinkflow-drill-' + randomUUID()
 const dir = await mkdtemp(join(resolve(process.env.E2E_NAS_TMPDIR || tmpdir()), prefix + '-'))
@@ -43,7 +43,7 @@ function checkSite(site) {
   checkProcess(utility(site, 'cat', '/proc/1/status'))
   const modes = utility(site, 'stat', '-c', '%u:%g %a', '/data/assets', '/backups')
   assert.equal(modes, '1000:1000 700\n1000:1000 700')
-  utility(site, 'sh', '-ec', 'test -r /run/doc-auth/db-password && test ! -r /run/doc-auth/admin-password')
+  utility(site, 'sh', '-ec', 'test -n "$DB_PASSWORD" && test -z "${POSTGRES_PASSWORD+x}" && test ! -e /run/doc-auth')
 }
 
 async function api(page, route, method = 'GET', data) {
@@ -172,7 +172,8 @@ try {
   assert.equal(item.assets, 1)
   assert(item.bytes > image.length)
   assert(first.last.ok && first.last.id === manual)
-  for (const name of ['pgdata', 'db-auth', 'app/assets', 'app/backups']) assert((await stat(join(dir, source, 'data', name))).isDirectory())
+  for (const name of ['pgdata', 'app/assets', 'app/backups']) assert((await stat(join(dir, source, 'data', name))).isDirectory())
+  await assert.rejects(stat(join(dir, source, 'data/db-auth')), { code: 'ENOENT' })
   assert.deepEqual(await click('校验备份 ' + manual, 'POST', '/api/backups/' + manual + '/verify'),
     { id: manual, assets: 1, bytes: item.bytes })
   await page.getByRole('status').filter({ hasText: '校验通过' }).waitFor()
@@ -182,7 +183,7 @@ try {
   await page.locator('code').filter({ hasText: 'thinkflow restore ' + manual }).waitFor()
   await screenshot(page, '05-restore')
   await button('返回备份列表').click()
-  console.log('PASS NAS 单文件自动准备四个本地目录、非特权账号运行、手动备份、列表、网页和 CLI 校验')
+  console.log('PASS NAS 单文件自动准备三个本地目录、非特权账号运行、手动备份、列表、网页和 CLI 校验')
 
   // Change a byte without changing size. Corrupt only this drill's backup copy.
   const copy = '/backups/' + manual + '/assets/' + blob
@@ -259,7 +260,7 @@ try {
   const assetMetadata = () => utility(target, 'stat', '-c', '%z', '/data/assets', live)
   const beforeRestart = assetMetadata()
   compose(target, 'stop', 'app')
-  const psql = ['psql', '-XqAt', '-v', 'ON_ERROR_STOP=1', '-U', 'longdoc', '-d', 'longdoc']
+  const psql = psqlArgs(prefix + '-' + target)
   const sql = text => compose(target, 'exec', '-T', 'postgres', ...psql, '-c', text)
   sql("UPDATE backup_settings SET enabled=true,scheduled_time='00:00',attempted_on=NULL")
   const blocker = spawn('docker', ['exec', '-i', compose(target, 'ps', '-q', 'postgres'), ...psql], {

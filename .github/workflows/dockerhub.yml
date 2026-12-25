@@ -187,7 +187,9 @@ jobs:
           file="$RUNNER_TEMP/docker-compose.yml"
           sed -e "s#localhost/thinkflow:local#$image#" -e "s#localhost/thinkflow:postgres-18\.7#$database#" \
             deploy/docker-compose.yml > "$file"
-          docker compose -p thinkflow --env-file /dev/null -f "$file" config --format json |
+          # Render only for validation. Upload the template with unexpanded placeholders.
+          DB_NAME=release_check DB_USER=check_writer DB_PASSWORD="$(openssl rand -hex 24)" POSTGRES_PASSWORD="$(openssl rand -hex 24)" \
+            docker compose -p thinkflow --env-file /dev/null -f "$file" config --format json |
             jq -e --arg app "$image" --arg db "$database" '.services.app.image == $app and .services.postgres.image == $db'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

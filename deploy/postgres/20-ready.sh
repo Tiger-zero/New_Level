@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# The official entrypoint reaches this file only after 10-longdoc.sql commits.
-cp /run/doc-auth/.thinkflow-init "$PGDATA/.thinkflow-ready.tmp"
+# This runs only after 10-application.sql commits. Never persist a password here.
+printf '%s\n%s\n' "$DB_NAME" "$DB_USER" > "$PGDATA/.thinkflow-ready.tmp"
 mv "$PGDATA/.thinkflow-ready.tmp" "$PGDATA/.thinkflow-ready"

@@ -1,25 +1,33 @@
 # PostgreSQL 18.7 仅支持全新安装，请使用独立项目和空目录或空卷。
+# 启动前在项目环境中设置下列三项和独立的管理员密码 POSTGRES_PASSWORD。
+x-database: &database
+  DB_NAME: "${DB_NAME:?请填写 DB_NAME}"
+  DB_USER: "${DB_USER:?请填写 DB_USER}"
+  DB_PASSWORD: "${DB_PASSWORD:?请填写 DB_PASSWORD}"
+
 services:
   app:
     build: .
     restart: unless-stopped
     init: true
+    environment: *database
     depends_on:
       postgres:
         condition: service_healthy
     ports:
       - "8923:8080"
     volumes:
-      - db-auth:/run/doc-auth:ro
       - assets:/data/assets
       - backups:/backups
     networks: [web, storage]
   postgres:
     build: ./deploy/postgres
+    environment:
+      <<: *database
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?请填写独立的 POSTGRES_PASSWORD}"
     restart: unless-stopped
     volumes:
       - pgdata:/var/lib/postgresql
-      - db-auth:/run/doc-auth
     networks: [storage]
 networks:
   web: {}
@@ -27,6 +35,5 @@ networks:
     internal: true
 volumes:
   pgdata: {}
-  db-auth: {}
   assets: {}
   backups: {}

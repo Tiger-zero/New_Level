@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -12,6 +13,27 @@ delete env.COMPOSE_PROFILES
 // Local NAS templates interpolate these. Do not inherit the developer's IDs.
 delete env.PUID
 delete env.PGID
+
+// Keep credentials stable across restarts, but restore into a different role
+// and database. Exercise password characters with meaning in SQL and URIs.
+const databases = new Map()
+function database(project) {
+  if (!databases.has(project)) {
+    const suffix = randomBytes(6).toString('hex')
+    databases.set(project, {
+      DB_NAME: 'Notes-' + suffix,
+      DB_USER: 'Writer_' + suffix,
+      DB_PASSWORD: randomBytes(24).toString('hex') + "@:/?#$%' +",
+      POSTGRES_PASSWORD: randomBytes(24).toString('hex') + '@:/#',
+    })
+  }
+  return databases.get(project)
+}
+
+export function psqlArgs(project) {
+  const { DB_USER, DB_NAME } = database(project)
+  return ['psql', '-XqwAt', '-v', 'ON_ERROR_STOP=1', '-U', DB_USER, '-d', DB_NAME]
+}
 
 // Keep test changes confined to a temporary copy of the deployment file.
 export async function writeTestCompose(dir, { build = false, bind = false } = {}) {
@@ -39,11 +61,11 @@ export async function writeTestCompose(dir, { build = false, bind = false } = {}
 export function runCompose(dir, project, args, input, identity = {}) {
   try {
     return execFileSync('docker', ['compose', '--env-file', '/dev/null', '-p', project, '-f', 'docker-compose.yml', ...args], {
-      env: { ...env, ...identity }, cwd: dir, encoding: 'utf8', input, maxBuffer: 4 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...env, ...database(project), ...identity }, cwd: dir, encoding: 'utf8', input, maxBuffer: 4 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'],
     }).trim()
   } catch (error) {
-    // A failed log read may include the one-time setup code in its captured output.
-    if (args[0] === 'logs') throw Error('无法读取初始化日志')
+    // A failed read may include the setup code or rendered database passwords.
+    if (args[0] === 'logs' || args[0] === 'config') throw Error('无法读取 Compose ' + args[0])
     throw error
   }
 }

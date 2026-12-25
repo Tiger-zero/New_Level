@@ -1,6 +1,7 @@
 """Mutate disposable copies and validate them with Docker Compose itself."""
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -8,7 +9,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from scripts.check_compose import CACHE, LOCAL, NAS, OFFLINE, SOURCE, check, render
+from scripts.check_compose import APP_DB_ENV, CACHE, LOCAL, NAS, OFFLINE, POSTGRES_ENV, SOURCE, check, render
 
 
 class ComposeTest(unittest.TestCase):
@@ -44,6 +45,9 @@ class ComposeTest(unittest.TestCase):
     def test_pull_policy(self):
         self.reject(NAS, 'pull_policy: always', 'pull_policy: missing', 'app pull_policy')
 
+    def test_postgres_pull_policy(self):
+        self.reject(LOCAL, 'postgres-18.7\n    pull_policy: always', 'postgres-18.7', 'postgres pull_policy')
+
     def test_app_port(self):
         self.reject(NAS, '8923:8080', '8080:8080', '8923:8080')
 
@@ -51,8 +55,29 @@ class ComposeTest(unittest.TestCase):
         self.reject(NAS, '    networks: [storage]', '    networks: [storage]\n    ports: ["5432:5432"]',
                     'postgres must not publish ports')
 
-    def test_writable_credentials(self):
-        self.reject(NAS, '/run/doc-auth:ro', '/run/doc-auth:rw', 'app mounts')
+    def test_database_settings_required(self):
+        # Exported variables and implicit .env files must not hide a missing input.
+        with patch.dict(os.environ, POSTGRES_ENV):
+            for name in (SOURCE, OFFLINE, NAS, LOCAL):
+                (self.root / name).with_name('.env').write_text(''.join(f'{k}=ignore\n' for k in POSTGRES_ENV))
+                for key in POSTGRES_ENV:
+                    for value in (None, ''):
+                        with self.subTest(name=name, key=key, value=value):
+                            settings = POSTGRES_ENV.copy()
+                            if value is None:
+                                del settings[key]
+                            else:
+                                settings[key] = value
+                            with self.assertRaises(subprocess.CalledProcessError) as raised:
+                                render(self.root, name, database=settings)
+                            self.assertIn(key, raised.exception.stderr.decode())
+
+    def test_admin_password_isolated(self):
+        self.reject(LOCAL, '      PUID:', '      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}"\n      PUID:',
+                    'app database environment')
+
+    def test_admin_password_independent(self):
+        self.reject(NAS, '${POSTGRES_PASSWORD:', '${DB_PASSWORD:', 'postgres database environment')
 
     def test_cache_isolation(self):
         self.reject(CACHE, '[storage]', '[web]', 'Redis image or network')
@@ -63,11 +88,11 @@ class ComposeTest(unittest.TestCase):
     def test_local_database_path(self):
         self.reject(LOCAL, './data/pgdata:', './data/assets:', 'postgres mounts')
 
-    def test_local_credential_path(self):
-        self.reject(LOCAL, './data/db-auth:/run/doc-auth:ro', './data/other:/run/doc-auth:ro', 'app mounts')
+    def test_no_credential_mount(self):
+        self.reject(LOCAL, '    volumes:', '    volumes:\n      - ./data/db-auth:/run/doc-auth:ro', 'app mounts')
 
-    def test_local_writable_credentials(self):
-        self.reject(LOCAL, '/run/doc-auth:ro', '/run/doc-auth:rw', 'app mounts')
+    def test_app_password_supplied(self):
+        self.reject(SOURCE, '${DB_PASSWORD:?请填写 DB_PASSWORD}', 'fixed', 'app database environment')
 
     def test_local_services(self):
         self.reject(LOCAL, 'services:', 'services:\n  prepare:\n    image: busybox', 'unexpected services')
@@ -91,7 +116,7 @@ class ComposeTest(unittest.TestCase):
                 with self.subTest(identity=identity):
                     config = render(self.root, LOCAL, identity=identity)
                     self.assertEqual(config['services']['app']['environment'],
-                                     {'PUID': '1000', 'PGID': '1000', **identity})
+                                     {**APP_DB_ENV, 'PUID': '1000', 'PGID': '1000', **identity})
 
     def test_cache_cannot_change_identity(self):
         self.reject(CACHE, '      REDIS_URL:', '      PGID: "0"\n      REDIS_URL:', 'cache overlay changed')

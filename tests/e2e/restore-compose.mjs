@@ -7,7 +7,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { downCompose, runCompose, writeTestCompose } from './compose-helper.mjs'
+import { downCompose, psqlArgs, runCompose, writeTestCompose } from './compose-helper.mjs'
 
 const prefix = 'longdoc-drill-' + randomUUID()
 const dir = await mkdtemp(join(tmpdir(), prefix + '-'))
@@ -19,7 +19,7 @@ function compose(project, args, input) {
   return runCompose(join(dir, project), project, args, input)
 }
 function checkPostgres(project) {
-  const version = compose(project, ['exec','-T','postgres','psql','-U','longdoc','-d','longdoc','-Atc','SHOW server_version_num'])
+  const version = compose(project, ['exec','-T','postgres',...psqlArgs(project),'-c','SHOW server_version_num'])
   assert.equal(version, '180007', '恢复演练需使用 PostgreSQL 18.7')
 }
 async function login(project) {

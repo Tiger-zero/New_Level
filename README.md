@@ -6,11 +6,20 @@
 
 ## 在 NAS 上开始使用
 
-需要 Docker Engine 和 Compose v2。只开放 **8923** 端口。数据库连接密钥自动生成，无需填写密码、创建 `.env` 或另配脚本。
+需要 Docker Engine 和 Compose v2。只开放 **8923** 端口。数据库账号和密码由你在 NAS 的 Compose 项目环境中设置，镜像和模板均不提供默认密码。
 
 ### 单文件部署
 
-**首次安装**，将[本地目录版 docker-compose.yml](nas/local/docker-compose.yml) 保存到 NAS 的私有空目录，例如 `/volume1/docker/thinkflow/`。如需指定应用账号，首次启动前请在 [NAS 项目的环境变量](docs/deploy.md#nas-账号映射)中填写 `PUID` 和 `PGID`。未设置的项默认取 `1000`。进入该目录执行一条命令即可。
+**首次安装**，将[本地目录版 docker-compose.yml](nas/local/docker-compose.yml) 保存到 NAS 的私有空目录，例如 `/volume1/docker/thinkflow/`。在 NAS 的 **项目环境变量** 中填写以下四项。每项只填一次，应用和数据库会共用前三项。
+
+| 必填变量 | 用途 |
+| --- | --- |
+| `DB_NAME` | 数据库名，例如 `thinkflow` |
+| `DB_USER` | 普通业务用户名，例如 `thinkflow_app`，不能使用 `postgres` |
+| `DB_PASSWORD` | 自行设置的业务连接密码 |
+| `POSTGRES_PASSWORD` | 独立的数据库管理员密码，仅传给 PostgreSQL |
+
+两个密码必须不同。命令行部署可用同目录的 `.env`，详见[数据库环境变量](docs/deploy.md#数据库环境变量)。目录版可另填 [`PUID` 和 `PGID`](docs/deploy.md#nas-账号映射) 指定文件归属，未设置的项默认取 `1000`。在项目目录中启动服务。
 
 ```sh
 docker compose up -d
@@ -18,7 +27,7 @@ docker compose up -d
 
 在 NAS 管理器的 **app** 日志中查看“Thinkflow 首次初始化码”，或执行 `docker compose logs app`。打开 `http://NAS的局域网IP:8923`，输入初始化码、账号和至少 12 个字符的密码即可创建管理员。请在可信网络中使用，跨公网访问应先[配置 HTTPS](docs/deploy.md#网络与存储)。
 
-默认只创建 `app` 和 `postgres` 两个容器。目录版由 Go 应用在启动时自动设置空目录权限，随后以非 root 账号运行。附件和备份分别存放在 `./data/app/assets` 和 `./data/app/backups`，数据库和密钥存放在 `./data/pgdata` 和 `./data/db-auth`。请勿公开共享 `data/`。如需更改备份位置或核对进程权限，见[目录与权限](docs/deploy.md#nas-目录与权限)。
+默认只创建 `app` 和 `postgres` 两个容器。目录版由 Go 应用在启动时自动设置空目录权限，随后以非 root 账号运行。附件和备份分别存放在 `./data/app/assets` 和 `./data/app/backups`，数据库存放在 `./data/pgdata`。请单独保存环境变量，整站备份不包含连接密码。请勿公开共享 `data/`。如需更改备份位置或核对进程权限，见[目录与权限](docs/deploy.md#nas-目录与权限)。
 
 也可选择 [Docker 命名卷版](nas/docker-compose.yml)。两种配置都使用 Docker Hub 的 [latest](https://hub.docker.com/r/tiger2896/new_level) 与 [postgres-18.7](https://hub.docker.com/r/tiger2896/new_level/tags?name=postgres-18.7) 镜像。容器内的数据库挂载点为 `/var/lib/postgresql`，请保留配置中的路径。
 
@@ -26,7 +35,7 @@ docker compose up -d
 
 ### 从源码构建
 
-在未部署过旧站的仓库目录执行以下命令。首次启动时 Compose 会自动构建应用和数据库镜像，之后按上方步骤访问和建号。
+在未部署过旧站的仓库目录设置上文的四项数据库环境变量，再执行以下命令。首次启动时 Compose 会自动构建应用和数据库镜像，之后按上方步骤访问和建号。
 
 ```sh
 docker compose up -d
@@ -52,7 +61,7 @@ docker compose up -d
 
 应用的首个版本标签为 `0.00`，后续依次为 `0.0.1`、`0.0.2` 等。Git 标签 `v0.00`、`v0.0.1` 等指向对应源码。新提交发布成功时，固定版本、`sha-<完整提交 SHA>` 和 `latest` 指向同一个 amd64/arm64 镜像清单。中断后可在该次运行中选择 **Re-run failed jobs**，工作流会核对已有镜像摘要并补齐标签。较旧提交重跑时保留新版 `latest`。版本与重试规则可用 `python3 tests/test_publish_image.py` 验证。
 
-数据库发布使用 `postgres-18.7` 和 `postgres-18.7-sha-<完整提交 SHA>` 两个标签。NAS 在线配置仅让应用跟随 `latest`。在确认新版支持当前 18.7 站点、完成[备份](docs/deploy.md#3-创建第一次整站备份)后，在原项目目录执行 `docker compose up -d` 即可检查并拉取最新应用镜像。需要固定到某次提交时，可使用对应发布工作流生成的 `thinkflow-compose` 下载包。
+数据库发布使用 `postgres-18.7` 和 `postgres-18.7-sha-<完整提交 SHA>` 两个标签。NAS 在线配置使用 `latest` 和固定的 `postgres-18.7` 标签，每次部署检查两个镜像的更新。在确认新版支持当前 18.7 站点、完成[备份](docs/deploy.md#3-创建第一次整站备份)后，在原项目目录执行 `docker compose up -d` 即可拉取配套镜像。需要固定到某次提交时，可使用对应发布工作流生成的 `thinkflow-compose` 下载包。
 
 ## 编辑与数据
 
@@ -81,7 +90,7 @@ docker compose up -d
 | --- | --- | --- |
 | 编辑与保存 | 上传期间切换窄屏、分批上传重试、历史恢复后读取失败、冲突另存期间继续输入、旧回执重试 | `node tests/e2e/save-safety.mjs` 和 `node tests/e2e/upload-queue.mjs`。在 x86-64 镜像发布前自动运行。用本地镜像复测可执行 `CHROMIUM_PATH=/usr/bin/chromium .github/scripts/smoke.sh localhost/thinkflow:local localhost/thinkflow:postgres-18.7`，脚本会创建并清理独立测试项目。 |
 | 整站恢复与草稿 | 同一地址切换到恢复站、旧登录失效、同号版本冲突、旧草稿人工合并 | `node tests/e2e/restored-draft.mjs`，使用独立的源站与恢复站 |
-| 数据库初始化 | 中途退出、新站重启、凭据缺失、数据库与业务账号校验 | `node tests/e2e/postgres-init.mjs localhost/thinkflow:postgres-18.7`，仅使用临时卷 |
+| 数据库初始化 | 缺失配置、特殊字符密码、中途退出、新站重启、普通账号与管理员认证 | `node tests/e2e/postgres-init.mjs localhost/thinkflow:postgres-18.7`，仅使用临时卷 |
 | NAS 部署 | 空目录单文件启动、网页建号、手动与定时清理、重建容器、恢复重要版本和离线重试保护 | 预先加载两个本地镜像后执行 `E2E_WAIT_RETENTION=1 node tests/e2e/nas-compose.mjs`，脚本自行管理独立项目和账号 |
 | NAS 目录权限 | 空目录初始化、非 root 运行、环境变量传入、上传附件与备份归属、权限异常 | `node tests/e2e/nas-permissions.mjs`，使用本地镜像，可用 `THINKFLOW_IMAGE` 和 `THINKFLOW_POSTGRES_IMAGE` 指定测试镜像 |
 | 备份期间并发访问 | 真实备份、16 个排队的写请求、正文读取和健康检查 | `node tests/e2e/backup-concurrency.mjs`，脚本会启动并清理独立项目 |

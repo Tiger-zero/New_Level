@@ -1,19 +1,25 @@
 # 仅限全新安装。在 NAS 私有空目录执行 docker compose up -d。
 # 访问 http://NAS地址:8923，首次初始化码见 docker compose logs app。
+# 启动前在项目环境中设置下列三项和独立的管理员密码 POSTGRES_PASSWORD。
+x-database: &database
+  DB_NAME: "${DB_NAME:?请填写 DB_NAME}"
+  DB_USER: "${DB_USER:?请填写 DB_USER}"
+  DB_PASSWORD: "${DB_PASSWORD:?请填写 DB_PASSWORD}"
+
 services:
   app:
     image: tiger2896/new_level:latest
     restart: unless-stopped
     pull_policy: always
     ports: ["8923:8080"]
-    # 使用 NAS 项目的环境变量，仅未设置的项默认取 1000。
     environment:
+      <<: *database
+      # NAS 账号可选，仅未设置的项默认取 1000。
       PUID: "${PUID-1000}"
       PGID: "${PGID-1000}"
     volumes:
       - ./data/app/assets:/data/assets
       - ./data/app/backups:/backups
-      - ./data/db-auth:/run/doc-auth:ro
     # 保留启动身份。Go 准备好空目录后会切换到上述普通账号。
     user: "0:0"
     cap_drop: [ALL]
@@ -24,10 +30,13 @@ services:
 
   postgres:
     image: tiger2896/new_level:postgres-18.7
+    pull_policy: always
+    environment:
+      <<: *database
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?请填写独立的 POSTGRES_PASSWORD}"
     restart: unless-stopped
     volumes:
       - ./data/pgdata:/var/lib/postgresql
-      - ./data/db-auth:/run/doc-auth
     networks: [storage]
 
 networks:

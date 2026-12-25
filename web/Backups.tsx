@@ -96,6 +96,7 @@ function Guide({ id, close }: { id: string; close: () => void }) {
       <h3>2. 在新项目恢复</h3>
       <p><strong>禁止覆盖原库。</strong>在独立空目录中放入同版本的默认 Compose 文件和 backup-export。
         确认项目 <code>{project}</code> 从未使用。目录版使用全新的空数据目录，命名卷版使用全新的卷。不要挂载原站目录。</p>
+      <p>先在目标项目设置 DB_NAME、DB_USER、DB_PASSWORD 和 POSTGRES_PASSWORD。两组密码须不同，备份不包含这些设置。</p>
       <p>目标主机默认使用 8923 端口。若在同一主机演练，先将新文件的端口映射改为 <code>127.0.0.1:18923:8080</code>。</p>
       <p>仅使用可信备份，确保应用账号（默认 UID 1000）可读取。先启动数据库，导入成功后再启动应用。</p>
       <Command label="复制恢复命令" text={restore} />

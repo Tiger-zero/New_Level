@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -141,15 +142,35 @@ func env(name, def string) string {
 	return def
 }
 
+// Keep the Compose name rules in sync with the PostgreSQL entrypoint.
+var databaseIdentifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]{0,62}$`)
+
+func validDatabaseIdentifier(value string) bool {
+	lower := strings.ToLower(value)
+	return databaseIdentifier.MatchString(value) && !strings.HasPrefix(lower, "pg_") &&
+		lower != "postgres" && lower != "template0" && lower != "template1"
+}
+
 func databaseDSN() (string, error) {
+	// Standalone development can supply a full URI. Compose supplies separate fields.
 	if raw := os.Getenv("DATABASE_URL"); raw != "" {
 		return raw, nil
 	}
-	b, err := os.ReadFile(env("DB_PASSWORD_FILE", "/run/doc-auth/db-password"))
-	if err != nil || len(strings.TrimSpace(string(b))) == 0 {
-		return "", errors.New("无法读取数据库密钥，请检查 db-auth 目录和权限")
+	name, user, password := os.Getenv("DB_NAME"), os.Getenv("DB_USER"), os.Getenv("DB_PASSWORD")
+	if !validDatabaseIdentifier(name) {
+		return "", errors.New("请设置有效的 DB_NAME")
 	}
-	u := url.URL{Scheme: "postgresql", Host: "postgres:5432", Path: "/longdoc", User: url.UserPassword("longdoc", strings.TrimSpace(string(b))), RawQuery: "sslmode=disable"}
+	if !validDatabaseIdentifier(user) || strings.EqualFold(user, "public") || strings.EqualFold(user, "none") {
+		return "", errors.New("请将 DB_USER 设为普通业务账号")
+	}
+	if strings.TrimSpace(password) == "" || strings.ContainsAny(password, "\r\n") {
+		return "", errors.New("请设置非空的单行 DB_PASSWORD")
+	}
+	// Quote the original password once for pgx and the backup tools.
+	u := url.URL{
+		Scheme: "postgresql", Host: "postgres:5432", Path: "/" + name,
+		User: url.UserPassword(user, password), RawQuery: "sslmode=disable",
+	}
 	return u.String(), nil
 }
 

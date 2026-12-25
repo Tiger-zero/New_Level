@@ -1,24 +1,35 @@
 # PostgreSQL 18.7 仅支持全新安装，请使用独立项目和空目录或空卷。
 # Docker 命名卷版。首次初始化码见 app 日志。
 # 执行 docker compose up -d 后访问 http://NAS地址:8923。
+# 启动前在项目环境中设置下列三项和独立的管理员密码 POSTGRES_PASSWORD。
+x-database: &database
+  DB_NAME: "${DB_NAME:?请填写 DB_NAME}"
+  DB_USER: "${DB_USER:?请填写 DB_USER}"
+  DB_PASSWORD: "${DB_PASSWORD:?请填写 DB_PASSWORD}"
+
 services:
   app:
     image: tiger2896/new_level:latest
     ports: ["8923:8080"]
-    volumes: ["db-auth:/run/doc-auth:ro", "assets:/data/assets", "backups:/backups"]
+    volumes: ["assets:/data/assets", "backups:/backups"]
     depends_on: {postgres: {condition: service_healthy}}
     init: true
+    environment: *database
     pull_policy: always
     restart: unless-stopped
     networks: [web, storage]
 
   postgres:
     image: tiger2896/new_level:postgres-18.7
-    volumes: ["pgdata:/var/lib/postgresql", "db-auth:/run/doc-auth"]
+    pull_policy: always
+    environment:
+      <<: *database
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?请填写独立的 POSTGRES_PASSWORD}"
+    volumes: ["pgdata:/var/lib/postgresql"]
     restart: unless-stopped
     networks: [storage]
 
 networks:
   web: {}
   storage: {internal: true}
-volumes: {pgdata: {}, db-auth: {}, assets: {}, backups: {}}
+volumes: {pgdata: {}, assets: {}, backups: {}}

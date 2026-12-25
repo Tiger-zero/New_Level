@@ -14,9 +14,6 @@ import (
 const (
 	assetMount  = "/data/assets"
 	backupMount = "/backups"
-	// The PostgreSQL companion installs db-password as postgres:1000, mode 0440.
-	credentialGroup = 1000
-	adminPassword   = "/run/doc-auth/admin-password"
 )
 
 func appID(key string, fallback int) (int, error) {
@@ -68,12 +65,8 @@ func prepareMount(dir string, uid, gid int) error {
 }
 
 func dropPrivileges(uid, gid int) error {
-	var groups []int
-	if gid != credentialGroup {
-		groups = []int{credentialGroup}
-	}
 	// syscall.Setgroups (unlike a raw setgroups syscall) updates all Go threads.
-	if err := syscall.Setgroups(groups); err != nil {
+	if err := syscall.Setgroups(nil); err != nil {
 		return err
 	}
 	if err := syscall.Setgid(gid); err != nil {
@@ -102,14 +95,6 @@ func startAsApp(command, assets, backups string) error {
 	}
 
 	if os.Geteuid() == 0 {
-		var st unix.Stat_t
-		if err := unix.Stat(adminPassword, &st); err == nil {
-			if int(st.Uid) == uid {
-				return errors.New("PUID 不得与 PostgreSQL 管理员密钥的文件所有者相同")
-			}
-		} else if !os.IsNotExist(err) {
-			return fmt.Errorf("检查 db-auth 目录失败: %w", err)
-		}
 		for _, dir := range writable {
 			// Only prepare the image's fixed mount points, never arbitrary env paths.
 			if dir == assetMount || dir == backupMount {
@@ -124,8 +109,8 @@ func startAsApp(command, assets, backups string) error {
 	} else if (os.Getenv("PUID") != "" && uid != os.Geteuid()) || (os.Getenv("PGID") != "" && gid != os.Getegid()) {
 		return errors.New("PUID/PGID 与当前非 root 账号不一致，请检查容器的用户设置")
 	}
-	if os.Geteuid() == 0 || unix.Access(adminPassword, unix.R_OK) == nil {
-		return errors.New("应用账号权限过高，请检查 PUID/PGID 和 db-auth 目录权限")
+	if os.Geteuid() == 0 {
+		return errors.New("应用不得以 root 身份运行，请检查 PUID/PGID")
 	}
 	for _, dir := range writable {
 		if err := checkDirectory(dir); err != nil {

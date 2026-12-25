@@ -8,12 +8,12 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { downCompose, runCompose, writeTestCompose } from './compose-helper.mjs'
+import { downCompose, psqlArgs, runCompose, writeTestCompose } from './compose-helper.mjs'
 
 const project = 'thinkflow-concurrent-' + randomUUID()
 const dir = await mkdtemp(join(tmpdir(), project + '-'))
 const compose = (...args) => runCompose(dir, project, args)
-const psql = ['psql', '-XqAt', '-v', 'ON_ERROR_STOP=1', '-U', 'longdoc', '-d', 'longdoc']
+const psql = psqlArgs(project)
 const locks = where => Number(compose('exec', '-T', 'postgres', ...psql, '-c',
   'SELECT count(*) FROM pg_locks WHERE database=(SELECT oid FROM pg_database WHERE datname=current_database()) AND ' + where))
 async function waitForLock(where, min = 1) {
