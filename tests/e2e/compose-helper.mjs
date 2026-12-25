@@ -24,6 +24,7 @@ function database(project) {
       DB_USER: 'Writer_' + suffix,
       DB_PASSWORD: randomBytes(24).toString('hex') + "@:/?#$%' +",
       POSTGRES_PASSWORD: randomBytes(24).toString('hex') + '@:/#',
+      COLLAB_SECRET: randomBytes(32).toString('hex'),
     })
   }
   return databases.get(project)
@@ -55,12 +56,14 @@ export async function writeTestCompose(dir, project, { build = false, bind = fal
     yaml += '\nvolumes: {assets: {}, backups: {}, pgdata: {}}\n'
   }
   if (build) {
-    // Both build contexts must refer back to the checkout.
+    // All build contexts must refer back to the checkout.
     replace(/image: tiger2896\/new_level:latest/, 'build: ' + JSON.stringify(root))
+    replace(/image: tiger2896\/new_level:collaboration/, 'build: ' + JSON.stringify(join(root, 'collaboration')))
     replace(/image: tiger2896\/new_level:postgres-18\.7/, 'build: ' + JSON.stringify(join(root, 'deploy/postgres')))
     replace(/^    pull_policy: always\n/gm, '')
   } else {
     replace(/tiger2896\/new_level:latest/, env.THINKFLOW_IMAGE || 'localhost/thinkflow:local')
+    replace(/tiger2896\/new_level:collaboration/, env.THINKFLOW_COLLABORATION_IMAGE || 'localhost/thinkflow:collaboration')
     replace(/tiger2896\/new_level:postgres-18\.7/, env.THINKFLOW_POSTGRES_IMAGE || 'localhost/thinkflow:postgres-18.7')
     replace(/pull_policy: always/g, 'pull_policy: never')
   }

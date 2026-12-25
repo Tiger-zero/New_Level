@@ -1,0 +1,215 @@
+import { fileURLToPath } from 'node:url'
+import { timingSafeEqual } from 'node:crypto'
+import { MessageType, Server } from '@hocuspocus/server'
+import { createDecoder, readVarString, readVarUint } from 'lib0/decoding'
+import { initialState, limit, prepareUpdate, safeCursor } from './document.mjs'
+
+const secret = process.env.COLLAB_SECRET ?? ''
+if (Buffer.byteLength(secret) < 32 || secret.trim() !== secret || /[\r\n]/.test(secret)) {
+  throw new Error('Set COLLAB_SECRET to a random key of at least 32 bytes')
+}
+const endpoint = new URL('/api/live/internal', process.env.APP_URL || 'http://app:8080')
+const authorization = 'Bearer ' + secret
+const colors = ['#1466bc', '#b84b22', '#7b48bf', '#00836b', '#ba3470', '#806313', '#405ac0', '#257984']
+const rooms = new WeakMap()
+
+async function call(action, context, data) {
+  const res = await fetch(endpoint, {
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
+    headers: { Authorization: authorization, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action, room: context.room, ticket: context.ticket, ...data }),
+  })
+  if (!res.ok) {
+    await res.body?.cancel()
+    throw Object.assign(new Error('Collaboration request failed'), { status: res.status })
+  }
+  return res.json()
+}
+
+function stop(connection, reason) {
+  connection.sendStateless(JSON.stringify({ reason }))
+  connection.close()
+}
+
+function invalidate(document, retry = false) {
+  if (!document) return
+  const room = rooms.get(document)
+  room.closed = true
+  clearTimeout(room.timer)
+  for (const connection of document.getConnections()) {
+    if (retry) connection.webSocket.close(1012, 'Reload document')
+    else stop(connection, 'expired')
+  }
+}
+
+// A room's lock spans the Go compare-and-set *and* the subsequent Hocuspocus
+// apply/ack. Two sockets must never validate against the same previous state.
+async function acquire(room) {
+  const previous = room.queue
+  let release
+  room.queue = new Promise(resolve => { release = resolve })
+  await previous
+  return release
+}
+
+async function checkpoint(document, context) {
+  const room = rooms.get(document)
+  const release = await acquire(room)
+  try {
+    if (!room.since || room.closed) return
+    const result = await call('checkpoint', context, { seq: room.seq })
+    room.since = 0
+    clearTimeout(room.timer)
+    room.version = result.version
+    document.broadcastStateless(JSON.stringify({ version: result.version }))
+  } catch (error) {
+    // The edits are durable. A subsequent check or the next join can retry
+    // history compaction even after loss of the last socket.
+    if (error.status === 409) invalidate(document, true)
+  } finally {
+    release()
+  }
+}
+
+function schedule(document, context) {
+  const room = rooms.get(document)
+  room.since ||= Date.now()
+  clearTimeout(room.timer)
+  room.timer = setTimeout(() => checkpoint(document, context), Math.min(1500, room.since + 20000 - Date.now()))
+}
+
+async function verify(connection) {
+  const { document, context } = connection
+  const room = rooms.get(document)
+  if (context.checking || room.closed) return
+  context.checking = true
+  try {
+    const result = await call('check', context)
+    if (result.seq > room.seq) {
+      const release = await acquire(room)
+      try {
+        if (result.seq > room.seq) invalidate(document, true)
+      } finally { release() }
+    }
+    if (room.since && Date.now() - room.since > 20000) await checkpoint(document, context)
+  } catch (error) {
+    if (error.status === 403 || error.status === 404) stop(connection, 'expired')
+    else connection.webSocket.close(1012, 'Reconnect')
+  } finally {
+    context.checking = false
+  }
+}
+
+export const server = new Server({
+  port: 1234, address: process.env.BIND_HOST || '0.0.0.0', quiet: true,
+  websocketOptions: { maxPayload: limit + 1024, perMessageDeflate: false },
+  authenticationTimeout: 10000, maxPendingDocuments: 1, maxUnauthenticatedQueueSize: 65536,
+  async onRequest({ request, response, instance }) {
+    let status = 404
+    if (request.url === '/health' && request.method === 'GET') status = 200
+    if (request.url === '/invalidate' && request.method === 'POST') {
+      status = 403
+      const header = Buffer.from(request.headers.authorization || '')
+      if (header.length === Buffer.byteLength(authorization) && timingSafeEqual(header, Buffer.from(authorization))) {
+        try {
+          let body = ''
+          for await (const chunk of request) {
+            body += chunk
+            if (body.length > 256) throw new Error('Invalid request')
+          }
+          invalidate(instance.documents.get(JSON.parse(body).room))
+          status = 204
+        } catch { status = 400 }
+      }
+    }
+    response.writeHead(status, { 'Cache-Control': 'no-store' }).end()
+    // Hocuspocus uses an empty rejection to suppress its default response.
+    throw null
+  },
+  async onAuthenticate({ token, documentName: room }) {
+    if (!/^[\da-f-]{36}:[\da-f-]{36}$/.test(room) || !/^[\w-]{43}$/.test(token)) throw new Error('Invalid ticket')
+    const join = await call('join', { room, ticket: token })
+    return { room, ticket: join.permit, guest: join.guest, join }
+  },
+  async onLoadDocument({ document, context }) {
+    const { seq, version } = context.join
+    const state = initialState(context.join)
+    rooms.set(document, { state, seq, version, queue: Promise.resolve(), since: context.join.dirty ? Date.now() - 20000 : 0 })
+    return state
+  },
+  async connected({ connection, context }) {
+    const { document } = connection
+    const room = rooms.get(document)
+    if (room.closed) return connection.webSocket.close(1012, 'Reload document')
+    // Discard the potentially large bootstrap snapshot once the room is loaded.
+    delete context.join
+    const occupied = new Set(document.getConnections().map(c => c.context.number))
+    let number = 1
+    while (occupied.has(number)) number++
+    context.number = number
+    const name = context.guest ? '访客 ' + number : '作者' + (number === 1 ? '' : ' ' + number)
+    context.user = { name, color: colors[(number - 1) % colors.length] }
+    connection.sendStateless(JSON.stringify({ user: context.user, version: room.version }))
+    context.checkTimer = setInterval(() => verify(connection), 4000)
+  },
+  async beforeHandleMessage({ update, document, connection }) {
+    const input = createDecoder(update)
+    readVarString(input)
+    const type = readVarUint(input)
+    // Only the server may send identity, permission and saved-version events.
+    if (rooms.get(document).closed || !document.hasConnection(connection) ||
+        ![MessageType.Sync, MessageType.SyncReply, MessageType.QueryAwareness, MessageType.Awareness, MessageType.CLOSE].includes(type) ||
+        (type === MessageType.Awareness && update.length > 4096)) {
+      throw new Error('Unsupported message')
+    }
+  },
+  async beforeHandleAwareness({ context, awareness, states, removedClients }) {
+    if (!context) return
+    for (const [id, state] of states) {
+      if (context.client == null && !awareness.getStates().has(id)) context.client = id
+      if (id !== context.client) states.delete(id)
+      else states.set(id, { user: context.user, cursor: safeCursor(state.cursor) })
+    }
+    for (const id of removedClients) if (id !== context.client) removedClients.delete(id)
+  },
+  async beforeSync({ document, context, connection, type, payload }) {
+    if (type === 0) return
+    if (type !== 1 && type !== 2) throw new Error('Invalid sync message')
+    const room = rooms.get(document)
+    context.release = await acquire(room)
+    if (room.closed) throw new Error('Closed room')
+    let candidate
+    try {
+      candidate = prepareUpdate(room.state, payload)
+    } catch {
+      stop(connection, 'invalid')
+      throw new Error('Invalid edit')
+    }
+    if (!candidate) return
+    try {
+      const result = await call('commit', context, {
+        seq: room.seq, state: Buffer.from(candidate.state).toString('base64'), doc: candidate.doc,
+      })
+      room.seq = result.seq
+      room.state = candidate.state
+      if (!room.closed) schedule(document, context)
+    } catch (error) {
+      if ([403, 404, 401].includes(error.status)) stop(connection, 'expired')
+      else if ([400, 413, 422].includes(error.status)) stop(connection, 'invalid')
+      // Go may have committed even if its reply was lost. Disconnect the
+      // entire room, reload PG and let state-vector sync replay missing items.
+      else invalidate(document, true)
+      throw new Error('Edit not acknowledged')
+    }
+  },
+  async afterHandleMessage({ context }) {
+    context.release?.()
+    delete context.release
+  },
+  async onDisconnect({ document, context }) {
+    clearInterval(context.checkTimer)
+    await checkpoint(document, context)
+  },
+})
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) await server.listen()

@@ -1,5 +1,7 @@
-# Thinkflow · 全新安装请将此文件复制到 NAS 私有空目录，填好密码后执行 docker compose up -d。
-# 两个服务的 DB_NAME、DB_USER、DB_PASSWORD 必须一致。请勿提交或分享填写后的文件。
+# Thinkflow · 全新安装请将此文件复制到 NAS 私有空目录，填好密码和协作密钥后执行 docker compose up -d。
+# app 和 postgres 的 DB_NAME、DB_USER、DB_PASSWORD 必须一致。
+# app 和 collaboration 的 COLLAB_SECRET 必须一致。可用 openssl rand -hex 32 单独生成。
+# 请勿提交或分享填写后的文件。
 # 访问 http://NAS地址:8923，首次初始化码见 docker compose logs app。
 services:
   app:
@@ -11,6 +13,8 @@ services:
       DB_NAME: "thinkflow"
       DB_USER: "thinkflow_app"
       DB_PASSWORD: ""  # 必填，与下方 postgres 的 DB_PASSWORD 相同
+      COLLAB_URL: "http://collaboration:1234"
+      COLLAB_SECRET: ""  # 必填，至少 32 个随机字符，勿复用数据库密码
       # NAS 账号可选，仅未设置的项默认取 1000。
       PUID: "${PUID-1000}"
       PGID: "${PGID-1000}"
@@ -22,7 +26,18 @@ services:
     cap_drop: [ALL]
     cap_add: [CHOWN, SETGID, SETUID]
     security_opt: ["no-new-privileges:true"]
-    depends_on: {postgres: {condition: service_healthy}}
+    depends_on:
+      postgres: {condition: service_healthy}
+      collaboration: {condition: service_healthy}
+
+  collaboration:
+    image: tiger2896/new_level:collaboration
+    restart: unless-stopped
+    pull_policy: always
+    environment:
+      COLLAB_SECRET: ""  # 必填，与上方 app 的 COLLAB_SECRET 相同
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
 
   postgres:
     image: tiger2896/new_level:postgres-18.7

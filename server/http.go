@@ -116,6 +116,8 @@ func (a *App) routes(web fs.FS) http.Handler {
 	}))
 	a.registerAuth(api)
 	a.registerPages(api)
+	a.registerShares(api)
+	a.registerLive(api)
 	a.registerAssets(api)
 	a.registerRetention(api)
 	a.registerBackups(api)
@@ -128,10 +130,24 @@ func (a *App) routes(web fs.FS) http.Handler {
 				writeError(w, fail(403, "仅允许从当前站点提交"))
 				return
 			}
+			if strings.HasPrefix(r.URL.Path, "/api/share/") {
+				if !a.limits.allow(r, "guest-write", 60) {
+					writeError(w, fail(429, "访客提交过于频繁，请稍后重试"))
+					return
+				}
+				// Reject invalid and read-only links before reading a potentially
+				// large body. Revalidate under a row lock before any change.
+				if _, _, err := a.checkShare(r, true); err != nil {
+					writeError(w, err)
+					return
+				}
+			}
 			limit := int64(16 << 20)
 			switch r.URL.Path {
 			case "/api/setup", "/api/login":
 				limit = 8192
+			case "/api/live/internal":
+				limit = 40 << 20 // JSON document plus a base64-encoded Yjs snapshot
 			case "/api/assets":
 				limit = a.maxUpload + (1 << 20)
 			}
@@ -147,7 +163,12 @@ func (a *App) routes(web fs.FS) http.Handler {
 				return
 			}
 			p := r.URL.Path
-			if p == "/" || p == "/index.html" || strings.HasPrefix(p, "/p/") && validUUID(strings.TrimSuffix(p[3:], "/")) {
+			if p == "/share" {
+				w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+				w.Header().Set("Referrer-Policy", "no-referrer")
+				w.Header().Set("X-Frame-Options", "DENY")
+			}
+			if p == "/" || p == "/index.html" || p == "/share" || strings.HasPrefix(p, "/p/") && validUUID(strings.TrimSuffix(p[3:], "/")) {
 				w.Header().Set("Cache-Control", "no-cache")
 				r.URL.Path = "/"
 			} else if info, err := fs.Stat(web, strings.TrimPrefix(p, "/")); err != nil || !info.Mode().IsRegular() {

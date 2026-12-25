@@ -12,7 +12,8 @@ export type Page = {
   deletedAt: string | null
   position: number
 }
-export type Snapshot = Page & { instanceId: string; doc: Doc; outline?: { id: string; level: number; text: string }[] }
+export type Snapshot = Page & { instanceId: string; doc: Doc; live?: boolean; outline?: { id: string; level: number; text: string }[] }
+export type RoomState = { dirty: boolean; lost: boolean; ready: boolean; version: number; currentDoc: () => Doc }
 export type User = { id: string; username: string }
 export const emptyDoc = (): Doc => ({ type: 'doc', content: [{ type: 'paragraph' }] })
 export class HttpError extends Error {
@@ -160,6 +161,22 @@ export interface Draft {
 }
 type Conflict = Pick<Snapshot, 'doc' | 'version' | 'instanceId'>
 export class Writer {
+  room?: RoomState
+  private liveShare = false
+  get paused() { return this.liveShare && !this.page.live }
+  setLiveShare(enabled: boolean) {
+    if (this.liveShare === enabled) return
+    this.liveShare = enabled
+    if (enabled) clearTimeout(this.timer)
+    else this.schedule()
+    this.notify()
+  }
+  observeRoom = (room: RoomState) => {
+    if (this.stopped) return
+    this.room = room
+    this.version = Math.max(this.version, room.version)
+    this.notify()
+  }
   initialKey = uuid()
   doc: Doc
   initialOutline?: Snapshot['outline']
@@ -191,6 +208,12 @@ export class Writer {
     for (const listener of this.listeners) listener()
   }
   static async open(user: User, page: Snapshot, selected?: string): Promise<Writer> {
+    // A room owns the document baseline. Never adopt a pre-existing local
+    // draft into it. The recovery dialog still lists drafts for separate copies.
+    if (page.live) {
+      if (selected) throw new Error('此页正在实时协作，请将本机草稿另存为新页。')
+      return new Writer(user, page, undefined, uuid(), () => {})
+    }
     const prefix = 'thinkflow/' + user.id + '/draft/' + page.id + '/'
     // A window opened from another tab can inherit its sessionStorage. Without
     // exclusive locks, only a reload can safely reuse that window's selection.
@@ -301,7 +324,7 @@ export class Writer {
     this.edit(applyEdit(this.doc, patch), patch)
   }
   edit(doc: Doc, patch?: BlockEdit) {
-    if (this.stopped) return
+    if (this.stopped || this.page.live) return
     const base = !this.dirty ? this.draft() : undefined
     this.doc = doc
     this.seq++
@@ -341,7 +364,7 @@ export class Writer {
   }
   schedule(delay = 650) {
     clearTimeout(this.timer)
-    if (!this.stopped && this.dirty && !this.conflict) this.timer = setTimeout(() => void this.flush(), delay)
+    if (!this.stopped && !this.page.live && !this.paused && this.dirty && !this.conflict) this.timer = setTimeout(() => void this.flush(), delay)
   }
   private get unknownBaseline() {
     return !this.baseInstanceId || this.baseInstanceId !== this.page.instanceId ||
@@ -359,7 +382,7 @@ export class Writer {
   }
   async flush() {
     clearTimeout(this.timer)
-    if (!this.dirty || this.saving || this.stopped || this.conflict) return
+    if (!this.dirty || this.saving || this.stopped || this.conflict || this.page.live || this.paused) return
     if (!navigator.onLine) {
       const seq = this.seq
       await this.writes
@@ -385,6 +408,7 @@ export class Writer {
         seq: this.seq,
       })
       await this.write([[this.key, this.draft()]])
+      if (this.paused || this.stopped) return
       this.status = '正在保存'
       this.notify()
       const path = 'pages/' + this.page.id
@@ -422,7 +446,9 @@ export class Writer {
         [this.key, this.dirty ? this.draft() : undefined],
       ])
     } catch (e) {
-      if (e instanceof HttpError && e.status === 409 && e.data.doc) {
+      if (e instanceof HttpError && e.status === 409 && e.data.live) {
+        this.setLiveShare(true)
+      } else if (e instanceof HttpError && e.status === 409 && e.data.doc) {
         this.compare(e.data)
       } else {
         if (e instanceof HttpError && [400, 413, 422].includes(e.status)) {

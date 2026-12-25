@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Start the locally loaded application image with a disposable PostgreSQL.
+# Start the three locally loaded images with disposable data.
 set -euo pipefail
-if [[ $# -lt 1 || $# -gt 2 ]]; then
-  echo "Usage: $0 IMAGE [POSTGRES_IMAGE]" >&2
+if [[ $# -lt 1 || $# -gt 3 ]]; then
+  echo "Usage: $0 IMAGE [POSTGRES_IMAGE [COLLABORATION_IMAGE]]" >&2
   exit 2
 fi
 database=${2:-localhost/thinkflow:postgres-18.7}
-docker image inspect "$1" "$database" --format 'Testing {{.Id}} ({{.Os}}/{{.Architecture}})'
+collaboration=${3:-localhost/thinkflow:collaboration}
+docker image inspect "$1" "$database" "$collaboration" --format 'Testing {{.Id}} ({{.Os}}/{{.Architecture}})'
 root=$(cd "$(dirname "$0")/../.." && pwd)
 umask 077
 work=$(mktemp -d)
@@ -14,12 +15,14 @@ unset PUID PGID
 project="newlevel-smoke-$(openssl rand -hex 8)"
 DB_PASSWORD="$(openssl rand -hex 24)@:/?#%"
 POSTGRES_PASSWORD="$(openssl rand -hex 24)@:/#"
-export DB_NAME=Smoke_notes DB_USER=smoke_writer DB_PASSWORD POSTGRES_PASSWORD
+COLLAB_SECRET="$(openssl rand -hex 32)"
+export DB_NAME=Smoke_notes DB_USER=smoke_writer DB_PASSWORD POSTGRES_PASSWORD COLLAB_SECRET
 # Exercise the public NAS file with the candidate images and an isolated port.
 sed -e "s#tiger2896/new_level:latest#$1#" -e "s#tiger2896/new_level:postgres-18\.7#$database#" \
+  -e "s#tiger2896/new_level:collaboration#$collaboration#" \
   -e 's/"8923:8080"/"127.0.0.1:0:8080"/' \
   "$root/compose.yaml" | awk '
-    $1 == "DB_NAME:" || $1 == "DB_USER:" || $1 == "DB_PASSWORD:" || $1 == "POSTGRES_PASSWORD:" {
+    $1 == "DB_NAME:" || $1 == "DB_USER:" || $1 == "DB_PASSWORD:" || $1 == "POSTGRES_PASSWORD:" || $1 == "COLLAB_SECRET:" {
       key = substr($1, 1, length($1)-1)
       sub(/"[^"]*"/, "\"" ENVIRON[key] "\"")
     }
@@ -31,7 +34,7 @@ cleanup() {
   local status=$?
   if (( status != 0 )); then
     "${compose[@]}" logs --tail=80 2>&1 | awk '
-      !/Thinkflow 首次初始化码/ && !index($0, ENVIRON["DB_PASSWORD"]) && !index($0, ENVIRON["POSTGRES_PASSWORD"])
+      !/Thinkflow 首次初始化码/ && !index($0, ENVIRON["DB_PASSWORD"]) && !index($0, ENVIRON["POSTGRES_PASSWORD"]) && !index($0, ENVIRON["COLLAB_SECRET"])
     ' >&2 || true
   fi
   "${compose[@]}" down --volumes --remove-orphans || status=1
@@ -44,15 +47,30 @@ cleanup() {
   exit "$status"
 }
 trap cleanup EXIT
-"${compose[@]}" config --format json | jq -e --arg app "$1" --arg db "$database" \
+"${compose[@]}" config --format json | jq -e --arg app "$1" --arg db "$database" --arg collab "$collaboration" \
   '.services.app.image == $app and .services.postgres.image == $db and .services.app.pull_policy == "always"
-   and (.services | keys == ["app","postgres"])
+   and (.services | keys == ["app","collaboration","postgres"])
+   and .services.collaboration.image == $collab
+   and .services.app.environment.COLLAB_SECRET == env.COLLAB_SECRET
+   and .services.collaboration.environment == {"COLLAB_SECRET":env.COLLAB_SECRET}
    and (.services.app.environment | has("POSTGRES_PASSWORD") | not)
    and .services.app.environment.DB_PASSWORD == env.DB_PASSWORD
    and .services.postgres.environment.DB_PASSWORD == env.DB_PASSWORD
    and .services.postgres.environment.POSTGRES_PASSWORD == env.POSTGRES_PASSWORD
    and any(.services.postgres.volumes[]; .target == "/var/lib/postgresql")' >/dev/null
 "${compose[@]}" up --no-build --pull never --wait --wait-timeout 240 -d app
+"${compose[@]}" exec -T collaboration node --input-type=module -e '
+  import assert from "node:assert/strict"
+  assert.notEqual(process.getuid(), 0)
+  assert(process.env.COLLAB_SECRET.length >= 32)
+  assert.equal(process.env.DB_PASSWORD, undefined)
+  assert.equal(process.env.POSTGRES_PASSWORD, undefined)
+  for (const url of ["http://app:8080/api/live/internal", "http://127.0.0.1:1234/invalidate"]) {
+    const response = await fetch(url, { method: "POST", signal: AbortSignal.timeout(5000) })
+    assert.equal(response.status, 403, url)
+  }
+'
+echo 'PASS internal collaboration endpoints reject unauthenticated requests'
 "${compose[@]}" exec -T postgres sh -ec 'test "$PGDATA" = /var/lib/postgresql/18/docker && test "$(cat "$PGDATA/PG_VERSION")" = 18'
 "${compose[@]}" exec -T postgres psql -U "$DB_USER" -d "$DB_NAME" -Atc \
   "SELECT current_setting('server_version_num'), rolsuper FROM pg_roles WHERE rolname = current_user" | grep -Fx '180007|f'
@@ -83,14 +101,14 @@ page=$("${http[@]}" -b "$work/cookie" -H 'Content-Type: application/json' --data
   jq -e '.version == 1 and .doc.content[0].content[0].text == "正文读写"' >/dev/null
 backup=$("${http[@]}" -b "$work/cookie" -X POST "$base/api/backups" | jq -er '.id')
 "${compose[@]}" exec -T app thinkflow verify "$backup"
-"${compose[@]}" logs --no-color | awk '
-  index($0, ENVIRON["DB_PASSWORD"]) || index($0, ENVIRON["POSTGRES_PASSWORD"]) { leaked = 1 }
-  END { if (leaked) { print "Database password found in container logs"; exit 1 } }
-'
 echo 'PASS PostgreSQL health, frontend JS, native password hashing, login, page creation and readback'
 if [[ -n "${CHROMIUM_PATH:-}" ]]; then
   export E2E_ORIGIN="$base" E2E_USER=smoke E2E_PASSWORD="$password"
-  for suite in save-safety upload-queue workspace exchange contents templates outline-ui previews reading daily; do
+  for suite in save-safety upload-queue workspace exchange contents templates outline-ui previews reading daily realtime; do
     node "$root/tests/e2e/$suite.mjs"
   done
 fi
+"${compose[@]}" logs --no-color | awk '
+  index($0, ENVIRON["DB_PASSWORD"]) || index($0, ENVIRON["POSTGRES_PASSWORD"]) || index($0, ENVIRON["COLLAB_SECRET"]) { leaked = 1 }
+  END { if (leaked) { print "Secret found in container logs"; exit 1 } }
+'

@@ -13,6 +13,7 @@ on:
       - 'vite.config.*'
       - 'index.html'
       - 'web/**'
+      - 'collaboration/**'
       - 'public/**'
       - '*.go'
       - 'go.mod'
@@ -57,6 +58,8 @@ jobs:
           go-version: '1.26.x'
           check-latest: true
       - run: npm ci
+      - run: npm ci --prefix collaboration
+      - run: npm test --prefix collaboration
       - name: Use matching PostgreSQL tools for backup and restore tests
         run: |
           # Reuse the production clients and their matching libpq, even on
@@ -89,6 +92,7 @@ jobs:
           export CHROMIUM_PATH="$(command -v google-chrome)"
           node tests/e2e/backup-ui.mjs
           node tests/e2e/editor-input.mjs
+          node tests/e2e/writing-tools.mjs
 
   image:
     needs: test
@@ -124,12 +128,14 @@ jobs:
         run: |
           docker buildx build --platform "$PLATFORM" --load -t new-level:smoke .
           docker buildx build --platform "$PLATFORM" --load -t new-level:postgres-smoke deploy/postgres
-          .github/scripts/smoke.sh new-level:smoke new-level:postgres-smoke
+          docker buildx build --platform "$PLATFORM" --load -t new-level:collaboration-smoke collaboration
+          .github/scripts/smoke.sh new-level:smoke new-level:postgres-smoke new-level:collaboration-smoke
       - name: Check database initialization, restored drafts and backups under load
         if: matrix.platform == 'linux/amd64'
         env:
           THINKFLOW_IMAGE: new-level:smoke
           THINKFLOW_POSTGRES_IMAGE: new-level:postgres-smoke
+          THINKFLOW_COLLABORATION_IMAGE: new-level:collaboration-smoke
         run: |
           node tests/e2e/postgres-init.mjs "$THINKFLOW_POSTGRES_IMAGE"
           node tests/e2e/restored-draft.mjs
@@ -184,12 +190,17 @@ jobs:
         run: |
           image="$DOCKERHUB_IMAGE:sha-$GITHUB_SHA"
           database="$DOCKERHUB_IMAGE:postgres-18.7-sha-$GITHUB_SHA"
+          collaboration="$DOCKERHUB_IMAGE:collaboration-sha-$GITHUB_SHA"
           file="$RUNNER_TEMP/docker-compose.yml"
           sed -e "s#tiger2896/new_level:latest#$image#" -e "s#tiger2896/new_level:postgres-18\.7#$database#" \
+            -e "s#tiger2896/new_level:collaboration#$collaboration#" \
             compose.yaml > "$file"
           docker compose -p thinkflow --env-file /dev/null -f "$file" config --format json |
-            jq -e --arg app "$image" --arg db "$database" '
+            jq -e --arg app "$image" --arg db "$database" --arg collab "$collaboration" '
               .services.app.image == $app and .services.postgres.image == $db
+              and .services.collaboration.image == $collab
+              and .services.app.environment.COLLAB_SECRET == ""
+              and .services.collaboration.environment.COLLAB_SECRET == ""
               and .services.app.environment.DB_PASSWORD == ""
               and .services.postgres.environment.DB_PASSWORD == ""
               and .services.postgres.environment.POSTGRES_PASSWORD == ""'

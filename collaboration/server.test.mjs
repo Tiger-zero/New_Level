@@ -1,0 +1,78 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+import { randomBytes, randomUUID } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
+import { HocuspocusProvider } from '@hocuspocus/provider'
+
+// Simulate a reply lost *after* PostgreSQL committed. All tabs must resync
+// from the database. Replaying the author's edit must not duplicate text.
+test('ambiguous commit reloads every peer and replays once', { timeout: 15000 }, async t => {
+  const room = randomUUID() + ':' + randomUUID()
+  const ticket = () => randomBytes(32).toString('base64url')
+  const secret = ticket()
+  let seq = 0, joins = 0, state = ''
+  let doc = { type: 'doc', content: [
+    { type: 'paragraph', attrs: { id: randomUUID() }, content: [{ type:'text', text:'起点' }] },
+  ] }
+  const app = createServer(async (request, response) => {
+    let body = ''
+    for await (const chunk of request) body += chunk
+    const req = JSON.parse(body)
+    assert.equal(req.room,room)
+    assert.equal(request.headers.authorization,'Bearer ' + secret)
+    if (req.action === 'join') joins++
+    if (req.action === 'commit') {
+      assert.equal(req.seq,seq)
+      seq++
+      doc = req.doc
+      state = req.state
+      if (seq === 1) return response.writeHead(503).end()
+    }
+    response.end(JSON.stringify({ seq, version: 1, doc, state, permit: ticket() }))
+  })
+  app.listen(0, '127.0.0.1')
+  await once(app,'listening')
+  process.env.APP_URL = 'http://127.0.0.1:' + app.address().port
+  process.env.BIND_HOST = '127.0.0.1'
+  process.env.COLLAB_SECRET = secret
+  const { server } = await import('./server.mjs')
+  server.configuration.port = 0
+  await server.listen()
+  const clients = []
+  t.after(async () => {
+    for (const client of clients) {
+      client.destroy()
+      client.document.destroy()
+    }
+    await server.destroy()
+    app.close()
+  })
+  const open = () => {
+    const client = new HocuspocusProvider({
+      url: 'ws://127.0.0.1:' + server.address.port, name: room,
+      token: ticket, delay: 200, minDelay: 200, maxDelay: 500,
+    })
+    clients.push(client)
+    return client
+  }
+  const a = open(), b = open()
+  const done = c => c.synced && !c.hasUnsyncedChanges
+  const text = c => c.document.getXmlFragment('default').get(0).get(0)
+  async function until(condition) {
+    for (let i = 0; i < 200; i++) {
+      if (condition()) return
+      await delay(30)
+    }
+    assert.fail('Timed out waiting for sync, joins=' + joins + ', seq=' + seq)
+  }
+  await until(() => clients.every(done))
+  text(a).insert(0,'甲')
+  await until(() => joins >= 4 && clients.every(done) && text(b).toString() === '甲起点')
+  assert.equal(seq,1)
+  text(b).insert(0,'乙')
+  await until(() => clients.every(done) && text(a).toString() === '乙甲起点')
+  assert.equal(seq,2)
+  assert.equal(doc.content[0].content[0].text,'乙甲起点')
+})

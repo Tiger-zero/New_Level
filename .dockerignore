@@ -1,6 +1,7 @@
 .git
 **/.env
 node_modules
+collaboration
 dist
 coverage
 test-results

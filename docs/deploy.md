@@ -2,7 +2,7 @@
 
 需要 Docker Engine、Docker Compose v2 和可用的 TCP 端口 **8923**。本文以 Linux x86-64 为例，在线、离线与源码部署均使用仓库根目录的 [compose.yaml](../compose.yaml)。
 
-**本版固定使用 PostgreSQL 18.7，只支持全新安装。** 使用未用过的 Compose 项目名和独立空目录，切勿挂载旧版数据库、密钥、附件或备份。下文的更新和恢复步骤仅适用于本版创建的站点。
+**本版固定使用 PostgreSQL 18.7。** 全新安装请使用未用过的 Compose 项目名和独立空目录，切勿直接挂载其他版本的数据库、密钥、附件或备份。已有 Thinkflow 18.7 站点请先读[升级与排查](#5-升级与排查)，保留原项目和数据。
 
 ## 1. 初始化
 
@@ -10,13 +10,19 @@
 
 把 [compose.yaml](../compose.yaml) 复制到仓库之外的私有空目录，例如 `/volume1/docker/thinkflow/compose.yaml`。在该目录启动项目，或将 NAS 容器管理器的项目路径设为该目录。子目录会自动创建。应用的文件系统账号默认为 `1000:1000`，如需调整，启动前请先查看 [NAS 账号映射](#nas-账号映射)。
 
-默认从 Docker Hub 拉取 `tiger2896/new_level:latest` 和 `tiger2896/new_level:postgres-18.7`。每次执行 `docker compose up -d` 都会检查这两个标签的更新。
+每次执行 `docker compose up -d` 都会从 Docker Hub 检查以下三个镜像的更新。只对外开放应用端口，保留三个服务的原名。
+
+| 服务 | 镜像 | 职责 |
+| --- | --- | --- |
+| `app` | `tiger2896/new_level:latest` | 网页、账号和分享权限、WebSocket 入口、读写数据库 |
+| `collaboration` | `tiger2896/new_level:collaboration` | 同步正文编辑和多人光标，通过应用加载和保存文档 |
+| `postgres` | `tiger2896/new_level:postgres-18.7` | 保存页面、历史版本及协作数据 |
 
 ### 数据库配置
 
 在私有目录执行 `chmod 600 compose.yaml`，然后直接编辑该文件。数据库配置无需 `.env`，NAS 项目中的同名变量不会覆盖文件中的值。
 
-**两个服务的前三项配置必须逐项一致。** 在私有终端运行两次 `openssl rand -hex 32`，将生成的两个不同密码按下表填写，并用密码管理器单独保存。
+**应用和数据库的前三项配置必须逐项一致。** 在私有终端运行两次 `openssl rand -hex 32`，将生成的两个不同密码按下表填写，并用密码管理器单独保存。
 
 | 字段 | `services.app.environment` | `services.postgres.environment` |
 | --- | --- | --- |
@@ -29,7 +35,11 @@
 
 库名和业务用户名使用 1 至 63 个英文字母、数字、下划线或短横线，以字母或下划线开头。避开 `postgres`、`template0`、`template1`、`pg_` 前缀以及角色名 `public` 和 `none`。应用通过 Compose 自动创建的项目默认网络连接 `postgres:5432`。网页管理员在首次打开站点时单独创建。
 
-私有副本含明文密码，切勿提交到 Git、打包发布或发给他人。请限制 Docker 管理权限，管理员可通过 `docker inspect` 等命令查看容器环境变量。用 `docker compose config --quiet` 检查配置格式可避免打印密码，密码有效性由数据库启动时检查。
+### 协作密钥
+
+再单独运行一次 `openssl rand -hex 32`。把这次生成的同一串字符填入文件中两处 `COLLAB_SECRET: ""` 的引号内，一处在 `app.environment`，另一处在 `collaboration.environment`。**密钥至少 32 个随机字符，请勿复用数据库密码。** 保留 `COLLAB_URL` 的默认值 `http://collaboration:1234`。如需轮换密钥，先等各端保存完成，再同时更新两处并执行 `docker compose up -d --wait`。
+
+私有副本含明文密码和密钥，切勿提交到 Git、打包发布或发给他人。请限制 Docker 管理权限，管理员可通过 `docker inspect` 等命令查看容器环境变量。用 `docker compose config --quiet` 检查配置格式可避免打印密码，密码有效性由数据库启动时检查。
 
 在项目目录启动服务。
 
@@ -39,7 +49,7 @@ docker compose up -d --wait
 docker compose ps -a
 ```
 
-确认 `postgres` 和 `app` 两个容器都显示 `healthy` 后，按[首个管理员](#首个管理员)的说明在网页建号。
+确认 `postgres`、`collaboration` 和 `app` 三个容器都显示 `healthy` 后，按[首个管理员](#首个管理员)的说明在网页建号。
 
 ### 离线制作与导入
 
@@ -48,14 +58,15 @@ docker compose ps -a
 ```sh
 docker build -t localhost/thinkflow:local .
 docker build -t localhost/thinkflow:postgres-18.7 ./deploy/postgres
-docker image save localhost/thinkflow:local localhost/thinkflow:postgres-18.7 | gzip > thinkflow-linux-amd64.tar.gz
+docker build -t localhost/thinkflow:collaboration ./collaboration
+docker image save localhost/thinkflow:local localhost/thinkflow:postgres-18.7 localhost/thinkflow:collaboration | gzip > thinkflow-linux-amd64.tar.gz
 ```
 
 将镜像包与仓库根目录的 `compose.yaml` 复制到 NAS 的独立私有目录。若有配套的 `SHA256SUMS`，先执行 `sha256sum -c SHA256SUMS`。按以下步骤导入并启动。
 
 1. 执行 `docker load -i thinkflow-linux-amd64.tar.gz`。
-2. 将私有副本中 `app` 和 `postgres` 的 `image` 分别改为 `localhost/thinkflow:local` 和 `localhost/thinkflow:postgres-18.7`，将两处 `pull_policy` 都改为 `never`。
-3. 按上节填写[数据库配置](#数据库配置)并启动。
+2. 将私有副本中 `app`、`postgres`、`collaboration` 的 `image` 分别改为 `localhost/thinkflow:local`、`localhost/thinkflow:postgres-18.7`、`localhost/thinkflow:collaboration`，将三处 `pull_policy` 都改为 `never`。
+3. 填写[数据库配置](#数据库配置)和[协作密钥](#协作密钥)并启动。
 
 直接从源码启动见 [README](../README.md#从源码构建)。如构建网络使用自有 HTTPS 代理 CA，可运行 `docker build -t localhost/thinkflow:local --secret id=npm_ca,src=/etc/ssl/certs/ca-certificates.crt .`，将路径改成已信任的 CA 文件。
 
@@ -128,16 +139,27 @@ PostgreSQL 仅在首次使用空目录时按 `compose.yaml` 中的配置创建�
 
 ### 网络与存储
 
-- 映射 `8923:8080` 在主机所有接口监听。容器内部仍使用 8080。PostgreSQL 不向宿主机发布 5432 端口。默认网络允许容器主动访问外网。不要将明文 HTTP 端口直接映射到公网。防火墙请仅放行可信网段。
+- 映射 `8923:8080` 在主机所有接口监听。容器内部仍使用 8080。端口 5432 和 1234 仅供容器内部通信，宿主机无需映射。默认网络允许容器主动访问外网。不要将明文 HTTP 端口直接映射到公网。防火墙请仅放行可信网段。
 - 局域网 HTTP 可登录、写作和保存。浏览器离线刷新和图文 ZIP 校验需要 HTTPS 或 localhost。请勿通过不可信网络传输初始化码、密码和文档。
 - 同机 HTTPS 反代可将映射改为 `127.0.0.1:8923:8080`，转发到 `http://127.0.0.1:8923`，保留 Host 并按附件大小配置请求上限。为让应用匹配 HTTPS 来源并设置安全 Cookie，在 `app.environment` 下追加一行 `APP_ORIGIN: "https://docs.example.com"`，保留已有的数据库配置和 `PUID`、`PGID`。域名换成实际值，再运行 `docker compose up -d`。仅反代部署需要此项。
-- 容器化反代可接入项目的 `web` 网络并转发到 `app:8080`。不要将反代接入存储网络。
+- 反代需支持 WebSocket 升级。请将普通请求和 `/api/live/socket` 一起转发到应用端口，保留 `Host`、`Origin`，使用 HTTP/1.1 并转发 `Upgrade`、`Connection` 请求头。HTTPS 站点使用同一域名的 WSS。请勿直接把反代指向 `collaboration:1234`。
+- 每个 Compose 项目运行一个协作服务实例。它通过项目内的 `http://app:8080` 回调应用，独立于数据库凭据，无需设置额外数据目录。
 
 ## 2. 首次写作
 
 新建页面并输入两段正文，等待界面提示已保存。执行 `docker compose up -d --force-recreate --no-deps app`，重新登录并打开原页，核对正文和标题。
 
 大纲直接从正文生成。浏览器按需加载编辑器、导入导出、版本和备份面板。在 HTTPS 或 localhost 环境下，登录后会后台缓存离线用的静态模块。首次使用请在线打开要编辑的文档并等待缓存完成。
+
+### 核对多人编辑
+
+1. 新建测试页，分享时先选择「仅可阅读」并创建链接。使用无痕窗口打开链接，确认访客不能修改正文。
+2. 在原窗口选择「允许读写」→「更换链接」→「确认更换」。旧链接随即失效。复制新链接并在无痕窗口打开，访客无需登录。
+3. 两边分别在正文的不同位置输入，观察对方的光标和逐字更新。保存后刷新两端，确认正文一致。测试结束请关闭分享。
+
+权限范围、同步机制与使用限制见[实时协作说明](realtime.md)。
+
+如果页面能打开却看不到实时更新，检查两处 `COLLAB_SECRET` 是否一致、`docker compose ps` 中三个服务是否健康，以及反代是否允许 WebSocket。可在浏览器开发者工具的网络面板检查 WebSocket 握手是否返回 HTTP 101。切勿把带分享链接、票据、初始化码或密钥的日志发到公开渠道。
 
 ### 历史版本保留
 
@@ -172,7 +194,7 @@ PostgreSQL 仅在首次使用空目录时按 `compose.yaml` 中的配置创建�
 
 ### 命令行与导出
 
-先让需要保留的浏览器草稿同步到服务器。确认备份盘有足够空间容纳数据库导出、全部独立附件。下列命令输出的最后一行是备份目录名。
+先让需要保留的浏览器草稿同步到服务器，并让协作者暂停输入、等待修改保存。确认备份盘有足够空间容纳数据库导出、全部独立附件。下列命令输出的最后一行是备份目录名。
 
 ```sh
 docker compose exec -T app thinkflow backup
@@ -199,9 +221,9 @@ docker compose cp app:/backups/实际备份目录名 ./backup-export/
 
 切回原站点地址后，如果浏览器提示核对草稿，请点“查看两个版本”。左侧保留本机草稿，右侧是恢复站的正文。可编辑右侧后选择“采用合并稿并保存”，或将草稿另存为新页。即使两个站点的页号和版本号相同，也不会自动提交旧草稿。
 
-在目标主机的独立空目录准备与来源匹配的应用镜像、PostgreSQL 18.7 镜像和私有 `compose.yaml`，放入含完整备份的 `backup-export` 目录。**检查目标项目名从未使用。请使用全新空目录和默认相对路径。仅更改项目名不会隔离本地绑定目录，切勿沿用指向原站的绝对路径。** 若原项目仍在同一主机运行，先将目标文件的映射从 `8923:8080` 改为 `127.0.0.1:18923:8080`，避免端口冲突。
+在目标主机的独立空目录准备与来源匹配的应用、协作服务和 PostgreSQL 18.7 三个镜像，以及私有 `compose.yaml`，放入含完整备份的 `backup-export` 目录。**检查目标项目名从未使用。请使用全新空目录和默认相对路径。仅更改项目名不会隔离本地绑定目录，切勿沿用指向原站的绝对路径。** 若原项目仍在同一主机运行，先将目标文件的映射从 `8923:8080` 改为 `127.0.0.1:18923:8080`，避免端口冲突。
 
-先在目标项目的 `compose.yaml` 中填写[数据库配置](#数据库配置)。备份中不包含连接密码，目标库名、业务账号和密码可与源站不同。先单独启动数据库。不要提前启动应用服务，否则自动迁移会导致目标库非空。执行 `thinkflow restore` 时只初始化目标附件目录，备份源以只读方式挂载。以下示例使用独立项目 `thinkflow-restore`。请把“实际备份目录名”换成第 3 节导出的完整目录名。
+先在目标项目的 `compose.yaml` 中填写[数据库配置](#数据库配置)和新生成的[协作密钥](#协作密钥)。备份中不包含连接密码，目标库名、业务账号和密码可与源站不同。先单独启动数据库。不要提前启动应用服务，否则自动迁移会导致目标库非空。执行 `thinkflow restore` 时只初始化目标附件目录，备份源以只读方式挂载。以下示例使用独立项目 `thinkflow-restore`。请把“实际备份目录名”换成第 3 节导出的完整目录名。
 
 ```sh
 docker compose -p thinkflow-restore up -d --wait postgres
@@ -224,7 +246,13 @@ docker compose -p thinkflow-restore up -d --wait
 
 ### PostgreSQL 18.7 新站的日常更新
 
-先确认目标应用版本支持当前站点，等待浏览器草稿同步，按第 3 节完成整站备份并导出。保留原项目名、`compose.yaml` 内的数据库配置和三个本地目录或命名卷的映射。在原目录运行以下命令。在线配置的两个服务都使用 `pull_policy: always`，每次部署都检查镜像更新，运行中的容器不会自行切换版本。离线安装需先导入配套镜像。
+先确认目标应用版本支持当前站点，等待浏览器草稿同步，按第 3 节完成整站备份并导出。保留原项目名、`compose.yaml` 内的数据库配置和三个本地目录或命名卷的映射。首次从两容器部署升级时，请对照新版 [compose.yaml](../compose.yaml) 更新私有副本。
+
+1. 将 `services.collaboration` 整段复制到与 `app` 同一级别。
+2. 在 `app.environment` 增加模板里的 `COLLAB_URL` 和 `COLLAB_SECRET`，并用模板里的 `app.depends_on` 整段替换原来的依赖声明。
+3. 按[协作密钥](#协作密钥)填写两处相同的新密钥。保留原数据库密码、账号、项目端口、NAS 目录和权限设置。若使用了固定版本，请将三个镜像更新为同一提交对应的标签。
+
+在原目录运行以下命令。在线配置的三个服务都使用 `pull_policy: always`，每次部署都检查镜像更新，运行中的容器不会自行切换版本。离线安装需先导入配套镜像。
 
 ```sh
 docker compose up -d --wait
@@ -232,14 +260,14 @@ docker compose ps
 curl -fsS http://127.0.0.1:8923/api/health
 ```
 
-数据库使用独立的 `postgres-18.7` 标签。临时无法访问 Docker Hub 时，可用 `docker compose up -d --pull never` 启动已有本地镜像。需要固定应用和数据库镜像时，从对应发布工作流生成的 `thinkflow-compose` 文件包读取两个镜像标签，仅更新私有副本中对应的 `image` 字段，保留原配置和数据路径。
+数据库和协作服务分别使用 `postgres-18.7`、`collaboration` 标签。临时无法访问 Docker Hub 时，可用 `docker compose up -d --pull never` 启动已有本地镜像。需要固定版本时，从对应发布工作流生成的 `thinkflow-compose` 文件包读取三个镜像标签，仅更新私有副本中对应的 `image` 字段，保留原配置和数据路径。
 
 若日志提示版本不匹配，停止该项目并确认镜像标签和挂载路径。若提示数据库认证失败，请核对 `compose.yaml` 中的数据库配置与首次启动时的凭据。不要修改 `PG_VERSION` 或手动重置凭据。已有工作区意外出现创建管理员页面时，请先检查是否连接了空库。
 
-源码部署在检出新版本后按 [README](../README.md#从源码构建) 重新构建两个镜像，在私有部署目录执行 `docker compose up -d --wait`。应用启动时按顺序应用尚未登记的数据库迁移。用原账号登录，复查已有页面、历史版本和图片。若需回退，用旧镜像与升级前的备份恢复到新项目，核对后切换反代。
+源码部署在检出新版本后按 [README](../README.md#从源码构建) 重新构建三个镜像，在私有部署目录执行 `docker compose up -d --wait`。应用启动时按顺序应用尚未登记的数据库迁移。用原账号登录，复查已有页面、历史版本和图片。若需回退，用旧镜像与升级前的备份恢复到新项目，核对后切换反代。
 
 升级后请刷新已打开的编辑器。自行调用 API 的客户端应在创建或读取页面时保存返回的 `instanceId`，提交正文及恢复历史时将当时的值作为 `baseInstanceId` 与 `baseVersion`、`key` 一起发送。标识缺失或不匹配会返回 HTTP 409。应先对照服务器正文，不可直接将新标识填入旧请求重试。幂等重试成功时，`version` 对应这次请求最初提交的版本，`headVersion` 表示当前服务器版本。若后者更高，请重新读取当前正文并保留尚未同步的编辑。
 
-**日常更新请勿执行 `docker compose down -v`，该命令会删除项目命名卷。** 备份期间写入可能延迟。遇到保存失败请保留本地草稿，检查 `docker compose ps`、`docker compose logs --tail=100 app postgres`、磁盘和反代状态。若显示端口占用，请先检查主机上的 8923 端口。
+**日常更新请勿执行 `docker compose down -v`，该命令会删除项目命名卷。** 备份期间写入可能延迟。遇到保存失败请保留本地草稿，检查 `docker compose ps`、`docker compose logs --tail=100 app collaboration postgres`、磁盘和反代状态。若显示端口占用，请先检查主机上的 8923 端口。
 
 开发者可在有 Docker、Node、仓库依赖和 Chromium 的 Linux 主机运行 `node tests/e2e/restore-compose.mjs`。该演练在两个独立临时项目间恢复合成的 5 万字、100 个标题和 30 张图片，验证旧书签跳转后清理测试项目。

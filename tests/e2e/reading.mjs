@@ -33,12 +33,15 @@ try {
   const title = '同名笔记' + token
   const first = (await api('pages',{title:'旅行'+token})).id
   const other = (await api('pages',{title:'读书'+token})).id
-  await api('pages',{title,parentId:other})
+  const scopeTerm = '限范围测试' + token
+  const sample = {type:'doc', content:[paragraph(scopeTerm)]}
+  await api('pages',{title,parentId:other,doc:sample})
   const {id} = await api('pages',{title,parentId:first,doc:{type:'doc',content:[
     {type:'tableOfContents'}, heading('计划'), paragraph('准备'),
     ...Array.from({length:28},(_,i)=>paragraph('段落'+i)),
     heading('回顾'), paragraph(once), {type:'paragraph'},
   ]}})
+  const child = await api('pages',{title:'子页'+token,parentId:id,doc:sample})
   const initial = await api('pages/'+id)
   await page.goto('/p/'+id)
   await editor.waitFor()
@@ -56,7 +59,31 @@ try {
   const paths = page.locator('.ws-results .ws-hit-path')
   assert.deepEqual((await paths.allTextContents()).sort(),['旅行'+token,'读书'+token].sort())
   await page.getByText('已显示 2 条结果').waitFor()
+  await page.getByLabel('本页及子页').check()
+  await page.getByText('已显示 1 条结果').waitFor()
+  assert.deepEqual(await paths.allTextContents(),['旅行'+token])
   await page.getByLabel('仅搜索标题').uncheck()
+  await q.fill(scopeTerm)
+  const scopedHit = page.getByRole('option').filter({hasText:scopeTerm})
+  await scopedHit.waitFor()
+  for (const click of [{modifiers:['Control']}, {button:'middle'}]) {
+    const [tab] = await Promise.all([page.context().waitForEvent('page',{timeout:9000}), scopedHit.click(click)])
+    tab.setDefaultTimeout(9000)
+    await tab.waitForURL('**/p/'+child.id+'#b-*')
+    await tab.locator('.ws-document .tiptap').getByText(scopeTerm).waitFor()
+    await tab.close()
+    await page.bringToFront()
+    assert(await q.isVisible())
+  }
+  await page.route('**/api/search?*', route => route.abort('internetdisconnected'))
+  await q.fill(once)
+  await page.getByText('离线搜索仅包含本机已访问的页面').waitFor()
+  await page.getByRole('option').filter({hasText:once}).waitFor()
+  await page.unroute('**/api/search?*')
+  await page.getByLabel('本页及子页').uncheck()
+  await q.fill(scopeTerm)
+  await page.getByText('已显示 2 条结果').waitFor()
+  console.log('PASS 当前页面及子页搜索覆盖标题、正文和离线内容，Ctrl 点击或中键在新标签页定位原文')
   await q.fill(once)
   await page.getByRole('option').filter({hasText:once}).waitFor()
   await q.press('Enter')
@@ -117,15 +144,28 @@ try {
   await page.emulateMedia({reducedMotion:'no-preference'})
   await editor.locator(':scope > h2').first().hover()
   await page.locator('.editor-gutter button[title*="拖动整章"]').waitFor()
-  await editor.locator(':scope > p').last().click()
+  // The outline jump and viewport changes can still be scrolling the document.
+  // Put the caret in the empty last paragraph before sending a slash command.
+  const last = editor.locator(':scope > p').last()
+  await last.evaluate(el => {
+    el.scrollIntoView({block:'center', behavior:'instant'})
+    el.closest('[contenteditable=true]').focus()
+    window.getSelection().collapse(el,0)
+  })
+  await page.waitForFunction(() => Array.from(document.querySelectorAll('.ws-document .tiptap > p'))
+    .at(-1)?.contains(window.getSelection()?.anchorNode))
   await page.evaluate(()=>{
     window.appearances=0
     document.addEventListener('animationstart',e=>{if(e.target.matches('.editor-palette'))window.appearances++})
   })
-  await page.keyboard.type('/h')
-  await page.keyboard.press('ArrowDown')
-  await page.keyboard.type('1')
+  await page.keyboard.type('/')
+  await page.locator('.editor-palette').waitFor()
   await page.waitForFunction(()=>window.appearances>0)
+  await page.keyboard.type('h')
+  await page.keyboard.press('ArrowDown')
+  await page.locator('#editor-command-1[aria-selected=true]').waitFor()
+  await page.keyboard.type('1')
+  await page.locator('.editor-palette').getByText('匹配「h1」',{exact:true}).waitFor()
   await page.keyboard.press('Enter')
   await editor.locator(':scope > h1').waitFor()
   assert.equal(await page.evaluate(()=>window.appearances),1)

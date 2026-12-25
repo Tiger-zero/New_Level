@@ -31,12 +31,17 @@ func positiveVersion(raw string) (int, error) {
 	return int(n), nil
 }
 
-func insertVersion(ctx context.Context, tx pgx.Tx, owner, id string, version int, doc document, key, hash *string) error {
+type versionRequest struct {
+	key, hash string
+	guest     bool
+}
+
+func insertVersion(ctx context.Context, tx pgx.Tx, owner, id string, version int, doc document, request versionRequest) error {
 	if err := indexDocument(ctx, tx, id, owner, doc); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO page_versions(page_id,version,doc,request_key,request_hash)
-        VALUES($1,$2,$3,$4,$5)`, id, version, doc.raw, key, hash); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO page_versions(page_id,version,doc,request_key,request_hash,guest)
+        VALUES($1,$2,$3,NULLIF($4,''),NULLIF($5,''),$6)`, id, version, doc.raw, request.key, request.hash, request.guest); err != nil {
 		return err
 	}
 	if len(doc.assets) > 0 {
@@ -48,6 +53,14 @@ func insertVersion(ctx context.Context, tx pgx.Tx, owner, id string, version int
 }
 
 func (a *App) savePage(w http.ResponseWriter, r *http.Request) error {
+	return a.writePage(w, r, false)
+}
+
+func (a *App) saveSharedPage(w http.ResponseWriter, r *http.Request) error {
+	return a.writePage(w, r, true)
+}
+
+func (a *App) writePage(w http.ResponseWriter, r *http.Request, guest bool) error {
 	var body pageWrite
 	if err := decode(r, &body); err != nil {
 		return err
@@ -56,7 +69,7 @@ func (a *App) savePage(w http.ResponseWriter, r *http.Request) error {
 		return fail(400, "缺少基线版本或有效的请求键")
 	}
 	restore := 0
-	if raw := r.PathValue("version"); raw != "" {
+	if raw := r.PathValue("version"); !guest && raw != "" {
 		version, err := positiveVersion(raw)
 		if err != nil {
 			return err
@@ -72,25 +85,50 @@ func (a *App) savePage(w http.ResponseWriter, r *http.Request) error {
 	}
 	digest := sha256.Sum256(input)
 	hash := hex.EncodeToString(digest[:])
-	ctx, id, owner := r.Context(), r.PathValue("id"), ownerID(r)
+	ctx := r.Context()
+	if guest {
+		// A visitor's retry key cannot collide with an owner's or an earlier
+		// share's key. The raw bearer token never appears in the version log.
+		body.Key = "guest:" + sessionDigest(shareDigest(r)+":"+body.Key)
+	}
 	status := http.StatusOK
 	var reply M
+	var rooms []string
 	err = a.write(ctx, func(tx pgx.Tx) error {
 		var head int
-		var instance string
-		err := tx.QueryRow(ctx, `SELECT head_version,`+instanceField+` FROM pages
-            WHERE id=$1 AND owner_id=$2 AND deleted_at IS NULL FOR UPDATE`, id, owner).Scan(&head, &instance)
-		if err != nil {
-			return pageError(err)
+		var instance, owner string
+		editable := guest
+		id := r.PathValue("id")
+		if guest {
+			var err error
+			id, _, err = shareAccess(ctx, tx, r, true)
+			if err != nil {
+				return err
+			}
+			err = tx.QueryRow(ctx, `SELECT head_version,owner_id,share_instance_id FROM pages WHERE id=$1`, id).Scan(&head, &owner, &instance)
+			if err != nil {
+				return err
+			}
+		} else {
+			owner = ownerID(r)
+			err := tx.QueryRow(ctx, `SELECT head_version,`+instanceField+","+editableShare+` FROM pages p
+                WHERE id=$1 AND owner_id=$2 AND deleted_at IS NULL FOR UPDATE`, id, owner).Scan(&head, &instance, &editable)
+			if err != nil {
+				return pageError(err)
+			}
 		}
+		live := a.live != nil && editable
 		conflict := func(message string) error {
 			var current json.RawMessage
-			if err := tx.QueryRow(ctx, "SELECT doc FROM page_versions WHERE page_id=$1 AND version=$2", id, head).Scan(&current); err != nil {
+			if err := tx.QueryRow(ctx, "SELECT COALESCE(d.pending,v.doc)"+currentPage+"WHERE p.id=$1", id).Scan(&current); err != nil {
 				return err
 			}
 			status = http.StatusConflict
-			reply = M{"message": message, "version": head, "instanceId": instance, "doc": current}
+			reply = M{"message": message, "version": head, "instanceId": instance, "doc": current, "live": live}
 			return nil
+		}
+		if live && restore == 0 {
+			return conflict("此页面已开启实时协作，请保留本地草稿并刷新页面")
 		}
 		// A restored database may reuse both version and request key. Check
 		// the installation first so an old draft can never be acknowledged.
@@ -124,12 +162,32 @@ func (a *App) savePage(w http.ResponseWriter, r *http.Request) error {
 			if err != nil {
 				return versionError(err)
 			}
+			// Keep any uncheckpointed edits in history and rotate the room
+			// atomically with the restore. A request replay took the earlier
+			// idempotent path and must not close a subsequently opened room.
+			rooms, err = retireRooms(ctx, tx, []string{id})
+			if err != nil {
+				return err
+			}
+			if len(rooms) > 0 {
+				if err = tx.QueryRow(ctx, "SELECT head_version FROM pages WHERE id=$1", id).Scan(&head); err != nil {
+					return err
+				}
+			}
 		}
 		doc, err := inspectDocument(raw, true)
 		if err != nil {
 			return err
 		}
-		if err := insertVersion(ctx, tx, owner, id, head+1, doc, &body.Key, &hash); err != nil {
+		if guest {
+			if err := validateSharedDocument(doc.raw); err != nil {
+				return err
+			}
+			if err := checkSharedAssets(ctx, tx, id, doc.assets); err != nil {
+				return err
+			}
+		}
+		if err := insertVersion(ctx, tx, owner, id, head+1, doc, versionRequest{key: body.Key, hash: hash, guest: guest}); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, "UPDATE pages SET head_version=$2,updated_at=now() WHERE id=$1", id, head+1); err != nil {
@@ -141,6 +199,7 @@ func (a *App) savePage(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	a.invalidateRooms(rooms)
 	return respond(w, status, reply)
 }
 
@@ -155,6 +214,7 @@ type versionSummary struct {
 	Version   int       `json:"version"`
 	CreatedAt time.Time `json:"createdAt"`
 	Pinned    bool      `json:"pinned"`
+	Guest     bool      `json:"guest"`
 }
 
 const versionsForPage = ` FROM page_versions v JOIN pages p ON p.id=v.page_id
@@ -182,7 +242,7 @@ func (a *App) listHistory(w http.ResponseWriter, r *http.Request) error {
 		}
 		limit = &n
 	}
-	rows, err := a.db.Query(r.Context(), `SELECT v.version,v.created_at,v.pinned`+versionsForPage+`
+	rows, err := a.db.Query(r.Context(), `SELECT v.version,v.created_at,v.pinned,v.guest`+versionsForPage+`
         AND ($3::int IS NULL OR v.version < $3)
         ORDER BY v.version DESC LIMIT $4`, r.PathValue("id"), ownerID(r), cursor, limit)
 	if err != nil {
@@ -204,8 +264,8 @@ func (a *App) getVersion(w http.ResponseWriter, r *http.Request) error {
 		versionSummary
 		Doc json.RawMessage `json:"doc"`
 	}
-	err = a.db.QueryRow(r.Context(), `SELECT v.version,v.created_at,v.pinned,v.doc`+versionsForPage+` AND v.version=$3`, r.PathValue("id"), ownerID(r), v).
-		Scan(&data.Version, &data.CreatedAt, &data.Pinned, &data.Doc)
+	err = a.db.QueryRow(r.Context(), `SELECT v.version,v.created_at,v.pinned,v.guest,v.doc`+versionsForPage+` AND v.version=$3`, r.PathValue("id"), ownerID(r), v).
+		Scan(&data.Version, &data.CreatedAt, &data.Pinned, &data.Guest, &data.Doc)
 	if err != nil {
 		return versionError(err)
 	}

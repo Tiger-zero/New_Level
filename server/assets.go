@@ -103,9 +103,14 @@ func (a *App) uploadAsset(w http.ResponseWriter, r *http.Request) error {
 	return respond(w, 201, M{"id": id, "name": name, "mime": kind})
 }
 func (a *App) getAsset(w http.ResponseWriter, r *http.Request) error {
+	row := a.db.QueryRow(r.Context(), "SELECT name,mime,sha256,size FROM assets WHERE id=$1 AND owner_id=$2", r.PathValue("id"), ownerID(r))
+	return a.serveAsset(w, r, row)
+}
+
+func (a *App) serveAsset(w http.ResponseWriter, r *http.Request, row pgx.Row) error {
 	var name, kind, sha string
 	var size int64
-	err := a.db.QueryRow(r.Context(), "SELECT name,mime,sha256,size FROM assets WHERE id=$1 AND owner_id=$2", r.PathValue("id"), ownerID(r)).Scan(&name, &kind, &sha, &size)
+	err := row.Scan(&name, &kind, &sha, &size)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return fail(404, "附件不存在")
 	}

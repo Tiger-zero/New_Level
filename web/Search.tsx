@@ -4,9 +4,10 @@ import { Icon } from './icons'
 import { highlight } from './Sidebar'
 
 type Hit = { pageId: string; title: string; blockId: string | null; text: string }
-type Response = { query: string; hits: Hit[]; offline?: boolean; error?: string }
+type Response = { query: string; root?: string; hits: Hit[]; offline?: boolean; error?: string }
 type Props = {
   initialQuery: string
+  currentId?: string
   userId: string
   pages: Page[]
   ancestors: (page: Page) => Page[]
@@ -33,9 +34,25 @@ function titleHit(page: Page): Hit {
   return { pageId: page.id, title: page.title, blockId: null, text: page.title }
 }
 
-async function searchWorkspace(userId: string, pages: Page[], query: string): Promise<Response> {
+// Use only live descendants for recent, title-only and offline results.
+function subtree(pages: Page[], root: string) {
+  const children = new Map<string, string[]>()
+  for (const page of pages) {
+    if (!page.parentId || page.deletedAt) continue
+    const ids = children.get(page.parentId) ?? []
+    ids.push(page.id)
+    children.set(page.parentId, ids)
+  }
+  if (!pages.some(page => page.id === root && !page.deletedAt)) return []
+  const included = new Set([root])
+  for (const id of included) for (const child of children.get(id) ?? []) included.add(child)
+  return pages.filter(page => included.has(page.id))
+}
+
+async function searchWorkspace(userId: string, pages: Page[], query: string, root?: string): Promise<Response> {
   try {
-    return { query, hits: await api<Hit[]>('search?q=' + encodeURIComponent(query)) }
+    const scope = root ? '&root=' + encodeURIComponent(root) : ''
+    return { query, root, hits: await api<Hit[]>('search?q=' + encodeURIComponent(query) + scope) }
   } catch (e) {
     if (!(e instanceof TypeError)) throw e
   }
@@ -58,12 +75,15 @@ async function searchWorkspace(userId: string, pages: Page[], query: string): Pr
       })
     }
   }
-  return { query, hits, offline: true }
+  return { query, root, hits, offline: true }
 }
 
-export default function Search({ initialQuery, userId, pages, recent, onOpen, ancestors }: Props) {
+export default function Search({ initialQuery, currentId, userId, pages: allPages, recent, onOpen, ancestors }: Props) {
   const [text, setText] = useState(initialQuery)
   const [titlesOnly, setTitlesOnly] = useState(false)
+  const [scoped, setScoped] = useState(false)
+  const root = scoped ? currentId : undefined
+  const pages = useMemo(() => root ? subtree(allPages, root) : allPages, [root, allPages])
   const [response, setResponse] = useState<Response>()
   const [active, setActive] = useState(0)
   const [waiting, setWaiting] = useState(false)
@@ -71,7 +91,7 @@ export default function Search({ initialQuery, userId, pages, recent, onOpen, an
   const selected = useRef<HTMLButtonElement>(null)
   const query = text.trim()
   const fullText = !titlesOnly && !!query
-  const result = fullText && response?.query === query ? response : undefined
+  const result = fullText && response?.query === query && response.root === root ? response : undefined
   const hits = useMemo(() => {
     if (!query) return recent.flatMap(id => {
       const page = pages.find(p => p.id === id)
@@ -104,27 +124,31 @@ export default function Search({ initialQuery, userId, pages, recent, onOpen, an
     if (!fullText || result) return
     const timer = setTimeout(() => setWaiting(true), 340)
     return () => clearTimeout(timer)
-  }, [fullText, query, result])
+  }, [fullText, query, root, result])
   useEffect(() => {
     if (!fullText) return
     let valid = true
     const timer = setTimeout(async () => {
       try {
-        const next = await searchWorkspace(userId, pages, query)
+        const next = await searchWorkspace(userId, pages, query, root)
         if (valid) setResponse(next)
       } catch (e) {
-        if (valid) setResponse({ query, hits: [], error: e instanceof Error ? e.message : String(e) })
+        if (valid) setResponse({ query, root, hits: [], error: e instanceof Error ? e.message : String(e) })
       }
     }, 160)
     return () => {
       valid = false
       clearTimeout(timer)
     }
-  }, [fullText, query, userId, pages])
+  }, [fullText, query, root, userId, pages])
   useLayoutEffect(() => {
     selected.current?.scrollIntoView({ block: 'nearest' })
   }, [active, hits])
-  const choose = (hit: Hit) => onOpen(hit.pageId, hit.blockId || undefined)
+  function choose(hit: Hit, newTab = false) {
+    if (!newTab) return onOpen(hit.pageId, hit.blockId || undefined)
+    const anchor = hit.blockId ? '#b-' + encodeURIComponent(hit.blockId) : ''
+    window.open('/p/' + encodeURIComponent(hit.pageId) + anchor, '_blank', 'noopener,noreferrer')
+  }
   return <>
     <input
       ref={input}
@@ -147,7 +171,7 @@ export default function Search({ initialQuery, userId, pages, recent, onOpen, an
           setActive(i => (i + step + hits.length) % hits.length)
         } else if (e.key === 'Enter' && hits[active]) {
           e.preventDefault()
-          choose(hits[active])
+          choose(hits[active], e.ctrlKey || e.metaKey)
         }
       }}
     />
@@ -161,7 +185,16 @@ export default function Search({ initialQuery, userId, pages, recent, onOpen, an
         }} />
         仅搜索标题
       </label>
-      <span><kbd>↑</kbd> <kbd>↓</kbd> 选择　<kbd>Enter</kbd> 打开</span>
+      {currentId && <label>
+        <input type="checkbox" checked={scoped} onChange={e => {
+          setScoped(e.target.checked)
+          setActive(0)
+          setResponse(undefined)
+          input.current?.focus()
+        }} />
+        本页及子页
+      </label>}
+      <span><kbd>↑</kbd> <kbd>↓</kbd> 选择　<kbd>Enter</kbd> 打开　<kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'} + 点击</kbd> 新标签页</span>
     </div>
     {!query && <h3 className="ws-search-caption">最近访问</h3>}
     {query && hits.length > 0 && <p role="status" className="ws-search-caption">已显示 {hits.length} 条结果</p>}
@@ -174,7 +207,12 @@ export default function Search({ initialQuery, userId, pages, recent, onOpen, an
         <button key={index} type="button" title={paths.get(hit.pageId) ? paths.get(hit.pageId) + ' / ' + hit.title : hit.title}
           ref={active === index ? selected : undefined}
           id={'ws-hit-' + index} role="option" aria-selected={index === active} tabIndex={-1}
-          onClick={() => choose(hit)}>
+          onClick={e => choose(hit, e.ctrlKey || e.metaKey)}
+          onAuxClick={e => {
+            if (e.button !== 1) return
+            e.preventDefault()
+            choose(hit, true)
+          }}>
           <Icon name={query ? 'file' : 'clock'} />
           <strong>{highlight(hit.title, query)}</strong>
           {paths.get(hit.pageId) && <span className="ws-hit-path" title={paths.get(hit.pageId)}><bdi>{paths.get(hit.pageId)}</bdi></span>}

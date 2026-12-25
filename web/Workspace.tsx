@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -42,8 +43,10 @@ const VersionHistory = feature('版本历史', () => import('./VersionHistory'))
 const VersionPreview = feature('版本预览', () => import('./VersionPreview'))
 const Retention = feature('历史版本保留', () => import('./Retention'))
 const Backups = feature('备份与恢复', () => import('./Backups'))
+const SharePanel = feature('分享与协作', () => import('./SharePanel'))
 
 type OpenOptions = {
+  refresh?: boolean
   selectedDraft?: string
   afterRestore?: boolean
   canSwitch?: () => boolean
@@ -66,7 +69,7 @@ const noWriter = () => () => {}
 
 function SaveStatus({ writer, hasDrafts }: { writer: Writer; hasDrafts: boolean }) {
   useSyncExternalStore(writer.subscribe, writer.getRevision)
-  const status = !writer.dirty && hasDrafts ? '有待找回的本机草稿' : writer.status
+  const status = writer.paused ? '已暂停整页保存' : !writer.dirty && hasDrafts ? '有待找回的本机草稿' : writer.status
   const warning = writer.error || writer.conflict || writer.storageError || hasDrafts
   return (
     <span
@@ -91,13 +94,18 @@ function SaveAlerts({ writer, busy, downloadDraft, compare, saveCopy }: {
         <button onClick={downloadDraft}>下载草稿</button>
       </div>
     )}
-    {writer.error && (
+    {writer.paused && writer.dirty && <div className="ws-notice" role="alert">
+      其他窗口已开启实时协作。为避免覆盖共享正文，请将本机草稿另存为新页。
+      <button onClick={downloadDraft}>下载草稿</button>
+      <button disabled={busy} onClick={saveCopy}>将草稿另存为新页</button>
+    </div>}
+    {!writer.paused && writer.error && (
       <div className="ws-notice">
         {writer.error}
         <button onClick={() => writer.flush()}>重试保存</button>
       </div>
     )}
-    {writer.conflict && (
+    {!writer.paused && writer.conflict && (
       <div className="ws-notice">
         {writer.instanceConflict
           ? '站点已恢复或无法确认草稿来源。已保留本机草稿，请核对两个版本后再保存。'
@@ -127,6 +135,8 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     [desktopOutline, setDesktopOutline] = useState(true),
     [focus, setFocus] = useState(false),
     [pinned, setPinned] = useState(localStorage.getItem('thinkflow-toolbar') === 'true'),
+    [font, setFont] = useState(localStorage.getItem('thinkflow-type-size') || 'normal'),
+    [showBlocks, setShowBlocks] = useState(false),
     [wide, setWide] = useState(localStorage.getItem('thinkflow-wide') === 'true')
   const [recent, setRecent] = useState<string[]>(() => readIds('thinkflow/' + user.id + '/recent'))
   const [jump, setJump] = useState<{ id: string; seq: number }>()
@@ -159,7 +169,8 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
 
   // Ordinary edits update only the status and alerts. Dialogs read the live
   // document, while a baseline swap must remount the editor immediately.
-  useSyncExternalStore(active?.subscribe ?? noWriter, () => modal ? active?.getRevision() : active?.initialKey)
+  useSyncExternalStore(active?.subscribe ?? noWriter, () =>
+    modal || active?.page.live || active?.paused ? active?.getRevision() : active?.initialKey)
 
   useLayoutEffect(() => {
     const anchor = scrollAnchor.current
@@ -186,10 +197,41 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
   }
   const manage = useCallback((type: Modal['type'], page?: Page, parentId?: string) => {
     setMenu('')
-    setModal({ type, page, parentId, query: type === 'search' ? selectedText() : undefined })
+    setModal({ type, page, parentId, query: type === 'search' ? selectedText() :
+      type === 'share' ? Array.from(selectedText()).slice(0, 160).join('') : undefined })
     setError('')
   }, [])
   const showHelp = useCallback(() => manage('help'), [manage])
+  function toggleTree() {
+    if (mobileRead) setMobileNav(v => !v)
+    else {
+      rememberReadingPosition()
+      setLeftClosed(!focus && !leftClosed)
+      setFocus(false)
+    }
+  }
+  function toggleOutline() {
+    if (mobileRead || focus) setOutlineDrawerOpen(v => !v)
+    else {
+      rememberReadingPosition()
+      setDesktopOutline(v => !v)
+    }
+  }
+  const navigationKeys = useEffectEvent((e: KeyboardEvent) => {
+    if (e.repeat || modal || e.getModifierState('AltGraph') ||
+        document.querySelector('.editor-shade,dialog[open],.editor-palette') ||
+        (e.target instanceof HTMLElement && e.target.closest('input,textarea,select'))) return
+    const key = e.code
+    if (e.altKey && !e.shiftKey && key === 'KeyN') manage('new')
+    else if (e.altKey) return
+    else if (!e.shiftKey && e.ctrlKey && (key === 'Backquote' || key === 'Comma')) openToday()
+    else if (!e.shiftKey && key === 'Backslash' && !outlineDrawerOpen) toggleTree()
+    else if (active && e.shiftKey && key === 'KeyL' && !mobile) toggleOutline()
+    else if (active && e.shiftKey && key === 'KeyU') setShowBlocks(v => !v)
+    else return
+    e.preventDefault()
+    setMenu('')
+  })
   async function pagesList() {
     const key = user.id + '/pages'
     try {
@@ -206,8 +248,19 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
   }
   const open = useCallback(async function open(
     id: string, block?: string, mode: 'push' | 'replace' | 'pop' = 'push',
-    { selectedDraft, afterRestore, canSwitch }: OpenOptions = {},
+    { selectedDraft, afterRestore, canSwitch, refresh }: OpenOptions = {},
   ) {
+    const canLeave = () => {
+      const previous = activeRef.current
+      if (!previous?.room?.dirty || (id === previous.page.id && !refresh && !selectedDraft)) return true
+      if (previous.room.lost) {
+        if (window.confirm('连接已失效，本窗口还有未同步的修改。确定放弃这些修改并离开？')) return true
+      } else setError('当前页有未同步的修改，请等待同步完成后再切换。')
+      if (mode === 'pop') history.replaceState({}, '', pageUrl(previous.page.id))
+      return false
+    }
+    if (!canLeave()) return
+    const confirmed = activeRef.current?.room?.lost && activeRef.current.room.dirty
     void Editor.preload()
     const counter = ++request.current
     setLoading(true)
@@ -219,7 +272,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     try {
       let w = writers.current.get(id)
       // Clean documents are reloaded when revisited so another tab's saves are visible.
-      if (!w || selectedDraft || (!w.dirty && activeRef.current !== w)) {
+      if (!w || selectedDraft || refresh || (!w.dirty && activeRef.current !== w)) {
         const key = user.id + '/page/' + id
         let page: Snapshot | undefined
         // After a committed restore the cached snapshot is known to be stale.
@@ -228,7 +281,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
           page = await api<Snapshot>('pages/' + id)
           await store([[key, page]]).catch(() => {})
         } catch (e) {
-          if (afterRestore || !(e instanceof TypeError)) throw e
+          if (afterRestore || refresh || !(e instanceof TypeError)) throw e
           page = await read<Snapshot>(key)
           fromCache = true
         }
@@ -236,7 +289,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
         if (counter !== request.current) return
         const next = await Writer.open(user, page, selectedDraft)
         if (!fromCache) next.checkBaseline()
-        if (counter !== request.current || (canSwitch && !canSwitch())) {
+        if (counter !== request.current || (canSwitch && !canSwitch()) || (!confirmed && !canLeave())) {
           next.stop()
           return
         }
@@ -249,11 +302,18 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
         }
         w?.stop()
         w = next
-        w.rememberSession()
+        if (!w.page.live) w.rememberSession()
         writers.current.set(id, w)
       }
       if (counter !== request.current) return
       if (activeRef.current !== w) {
+        const previous = activeRef.current
+        // The room observer closes over an editor view. Do not retain it in
+        // the offline-writer cache after leaving a shared page.
+        if (previous?.page.live && previous.page.id !== w.page.id) {
+          previous.stop()
+          writers.current.delete(previous.page.id)
+        }
         w.initial = w.doc
         w.initialOutline = w.doc === w.page.doc ? w.page.outline : undefined
       }
@@ -312,6 +372,11 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
       setOnline(navigator.onLine)
       if (navigator.onLine) writers.current.forEach((w) => w.schedule(0))
     }
+    const warn = (e: BeforeUnloadEvent) => {
+      if (!activeRef.current?.room?.dirty) return
+      e.preventDefault()
+      e.returnValue = true
+    }
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing) return
       const shortcut = e.ctrlKey || e.metaKey ? e.key.toLowerCase() : ''
@@ -320,6 +385,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
         if (!document.querySelector('dialog[open], .editor-shade')) manage(shortcut === 'k' ? 'search' : 'help')
         return
       }
+      if (shortcut) navigationKeys(e)
       if (e.key !== 'F8' && e.key !== 'Escape') return
       if (document.querySelector('dialog[open], .editor-shade')) return
       if (e.key === 'F8') {
@@ -342,6 +408,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
         setOutlineDrawerOpen(false)
       }
     addEventListener('popstate', move)
+    addEventListener('beforeunload', warn)
     addEventListener('online', connection)
     addEventListener('offline', connection)
     addEventListener('keydown', key)
@@ -351,6 +418,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
       request.current++
       writers.current.forEach((w) => w.stop())
       removeEventListener('popstate', move)
+      removeEventListener('beforeunload', warn)
       removeEventListener('online', connection)
       removeEventListener('offline', connection)
       removeEventListener('keydown', key)
@@ -401,7 +469,10 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
         return
       }
       if (!p) return
-      if (modal?.type === 'delete') await api('pages/' + p.id, 'DELETE')
+      if (modal?.type === 'delete') {
+        if (activeRef.current?.room?.dirty) throw new Error('请等待本页同步完成后再移入回收站。')
+        await api('pages/' + p.id, 'DELETE')
+      }
       if (modal?.type === 'rename' || modal?.type === 'move') {
         if (modal.type === 'rename' && !title) throw new Error('请输入页面名称')
         await api(
@@ -431,6 +502,53 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
   }
   const livePages = useMemo(() => pages.filter((p) => !p.deletedAt), [pages])
   const current = livePages.find((p) => p.id === active?.page.id) || active?.page
+  const [remoteVersion, setRemoteVersion] = useState(0)
+  const managingShare = modal?.type === 'share'
+  const syncMode = useCallback((writer: Writer, enabled: boolean, reset = false) => {
+    if (activeRef.current !== writer) return
+    writer.setLiveShare(enabled)
+    if (!reset && enabled === !!writer.page.live) return
+    const canSwitch = () => activeRef.current === writer && !writer.dirty && !writer.saving && !writer.room?.dirty
+    if (canSwitch()) void open(writer.page.id, undefined, 'replace', {refresh:true, canSwitch})
+  },[open])
+  const lastLoss = useRef('')
+  useEffect(() => {
+    if (active?.room?.ready && !active.room.lost) lastLoss.current = ''
+    if (active?.room?.lost && restoring !== active && lastLoss.current !== active.page.id) {
+      lastLoss.current = active.page.id
+      syncMode(active, !!active.page.live, true)
+    }
+  },[active,active?.room?.lost,active?.room?.ready,restoring,syncMode])
+  const observeSharing = useEffectEvent((writer: Writer, enabled: boolean) => {
+    if (!loading) syncMode(writer,enabled)
+  })
+  useEffect(() => {
+    setRemoteVersion(0)
+    if (!active || managingShare) return
+    let live = true, checking = false, timer: number
+    const check = async () => {
+      if (checking || !live || document.hidden || !navigator.onLine) return
+      checking = true
+      clearTimeout(timer)
+      try {
+        const result = await api<{version:number; live?:boolean}>('pages/' + active.page.id + '/share')
+        if (!live) return
+        observeSharing(active, !!result.live)
+        setRemoteVersion(result.version)
+      } catch { /* A failed check must never interrupt writing. */ }
+      finally { checking = false }
+      if (live) timer = window.setTimeout(check, 15000)
+    }
+    void check()
+    window.addEventListener('focus',check)
+    window.addEventListener('online',check)
+    return () => {
+      live = false
+      clearTimeout(timer)
+      window.removeEventListener('focus',check)
+      window.removeEventListener('online',check)
+    }
+  },[active,managingShare])
   const subpages = useMemo(() => livePages
     .filter(p => p.parentId === current?.id)
     .map(({ id, title }) => ({ id, title })), [livePages, current?.id])
@@ -477,7 +595,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     await w.discard()
   }
   async function restoreVersion(w: Writer, version: number, key: string) {
-    if (w.dirty || w.saving) throw new Error('请先处理未同步草稿。')
+    if (w.dirty || w.saving || w.room?.dirty || w.paused) throw new Error('请先处理未同步草稿。')
     const id = w.page.id
     setRestoring(w)
     try {
@@ -488,7 +606,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
       close()
       // A pending upload may have finished while the server was restoring.
       // Let that writer resolve the version conflict instead of discarding it.
-      if (w.dirty || w.saving) return
+      if (w.dirty || w.saving || w.room?.dirty) return
       activeRef.current = undefined
       setActive(undefined)
       writers.current.delete(id)
@@ -502,7 +620,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
   function downloadDraft() {
     if (!active) return
     const url = URL.createObjectURL(
-      new Blob([JSON.stringify({ title: active.page.title, doc: active.doc })], { type: 'application/json' }),
+      new Blob([JSON.stringify({ title: active.page.title, doc: active.room?.currentDoc() ?? active.doc })], { type: 'application/json' }),
     )
     const a = document.createElement('a')
     a.download = active.page.title + '.草稿.json'
@@ -512,6 +630,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
   }
   const titleOf: Record<Modal['type'], string> = {
     help: '快捷输入帮助',
+    share: '分享与协作',
     new: '新建页面',
     rename: '重命名页面',
     move: '移动页面',
@@ -532,6 +651,8 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
   return (
     <div
       ref={workspaceRef}
+      data-type-size={font}
+      data-blocks={showBlocks || undefined}
       className={
         'ws-app ' +
         (focus ? 'focus-mode ' : '') +
@@ -556,14 +677,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
           <Tool
             name="tree"
             label="切换页面树"
-            click={() => {
-              if (mobileRead) setMobileNav((v) => !v)
-              else {
-                rememberReadingPosition()
-                setLeftClosed(!focus && !leftClosed)
-                setFocus(false)
-              }
-            }}
+            click={toggleTree}
           />
           <nav className="ws-crumb" aria-label="页面路径">
             {!current && <span>工作区</span>}
@@ -604,7 +718,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
               </>
             )}
           </nav>
-          {active && <SaveStatus writer={active} hasDrafts={drafts.length > 0} />}
+          {active && !active.page.live && <SaveStatus writer={active} hasDrafts={drafts.length > 0} />}
           <div className="ws-top-tools">
             <Tool name="search" label="搜索" click={() => manage('search')} />
             {active && !mobileRead && (
@@ -618,13 +732,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
               </>
             )}
             {active && (focus || mobileRead || !desktopOutline) && (
-              <Tool name="outline" label="显示大纲" expanded={outlineDrawerOpen} click={() => {
-                if (mobileRead || focus) setOutlineDrawerOpen(true)
-                else {
-                  rememberReadingPosition()
-                  setDesktopOutline(true)
-                }
-              }} />
+              <Tool name="outline" label="显示大纲" expanded={outlineDrawerOpen} click={toggleOutline} />
             )}
             <Tool
               name="focus"
@@ -643,6 +751,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
                   <button disabled={busy} onClick={openToday}><Icon name="today" />今日速记</button>
                   {current && (
                     <>
+                      <button onClick={() => manage('share', current)}><Icon name="share" />分享与协作</button>
                       <button onClick={() => manage('rename', current)}><Icon name="newPage" />重命名</button>
                       {mobileRead && <button onClick={() => manage('history')}><Icon name="history" />版本历史</button>}
                       <button onClick={() => manage('exchange')}><Icon name="exchange" />导入与导出</button>
@@ -670,7 +779,20 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
             <Tool name="close" label="关闭提示" click={() => setError('')} />
           </div>
         )}
-        {!online && <div className="ws-notice">离线模式 · 可继续编辑已访问的页面</div>}
+        {!online && !active?.page.live && <div className="ws-notice">离线模式 · 可继续编辑已访问的页面</div>}
+        {active?.room?.lost && <div className="ws-notice" role="alert">
+          实时协作已变更。{active.room.dirty && <>本窗口有未同步的修改。<button onClick={downloadDraft}>下载草稿</button></>}
+          <button disabled={loading} onClick={() => void open(active.page.id, undefined, 'replace', {refresh:true})}>重新载入</button>
+        </div>}
+        {active && !active.page.live && !active.paused && remoteVersion > active.version && <div className="ws-notice" role="status">
+          本页有新版本 v{remoteVersion}
+          <button onClick={() => {
+            if (active.dirty || active.saving) return manage('history')
+            const revision = active.version
+            void open(active.page.id, undefined, 'replace', {refresh:true,
+              canSwitch: () => !active.dirty && !active.saving && active.version === revision})
+          }}>查看更新</button>
+        </div>}
         {active && <SaveAlerts writer={active} busy={busy} downloadDraft={downloadDraft}
           compare={() => manage('compare')} saveCopy={() => actionable(() => saveConflictCopy(active))} />}
         {active && drafts.length > 0 && (
@@ -693,9 +815,10 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
               outlineDrawerOpen={outlineDrawerOpen}
               onCloseOutline={closeOutline}
               initialOutline={active.initialOutline}
+              onRoom={active.page.live ? active.observeRoom : undefined}
               onChange={active.editBlocks}
               onUpload={upload}
-              readOnly={mobileRead || restoring === active}
+              readOnly={mobileRead || restoring === active || active.paused}
               jump={jump}
             />
           </main>
@@ -780,6 +903,10 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
             </form>
           )}
           {modal.type === 'help' && <CommandHelp />}
+          {modal.type === 'share' && modal.page && active && <SharePanel key={modal.page.id}
+            pageId={modal.page.id} title={modal.page.title} quote={modal.query}
+            onModeChange={enabled => syncMode(active, enabled)} liveDirty={!!active.room?.dirty}
+            unsaved={active.dirty || active.saving || !!active.room?.dirty}/>}
           {modal.type === 'trash' && (
             <div className="ws-list">
               {pages.some((p) => p.deletedAt) ? (
@@ -807,7 +934,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
             </div>
           )}
           {modal.type === 'search' && (
-            <Search initialQuery={modal.query || ''} userId={user.id} pages={livePages} recent={recent} ancestors={ancestors}
+            <Search currentId={current?.id} initialQuery={modal.query || ''} userId={user.id} pages={livePages} recent={recent} ancestors={ancestors}
               onOpen={(id, block) => {
                 close()
                 void open(id, block)
@@ -815,7 +942,8 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
           )}
           {modal.type === 'history' && active && (
             <VersionHistory key={active.page.id + '/' + active.version} pageId={active.page.id} version={active.version}
-              unsaved={active.dirty || active.saving} busy={busy} onSettings={() => manage('retention')}
+              live={active.page.live} unsaved={active.dirty || active.saving || active.paused || !!active.room?.dirty}
+              busy={busy} onSettings={() => manage('retention')}
               onRestore={(version, key) => actionable(() => restoreVersion(active, version, key))}
             />
           )}
@@ -857,7 +985,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
                     <small>{plain(d.doc).slice(-160)}</small>
                   </span>
                   <button
-                    disabled={busy || active.dirty || active.saving}
+                    disabled={busy || active.dirty || active.saving || active.page.live || active.paused}
                     onClick={() => actionable(async () => {
                       await open(active.page.id, undefined, 'replace', { selectedDraft: d.session })
                     })}
@@ -897,6 +1025,22 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
                 />
               </div>
               <div>
+                <span>正文字号</span>
+                <select aria-label="正文字号" value={font} onChange={e => {
+                  setFont(e.target.value)
+                  localStorage.setItem('thinkflow-type-size',e.target.value)
+                }}>
+                  <option value="small">小</option>
+                  <option value="normal">标准</option>
+                  <option value="large">大</option>
+                  <option value="xl">特大</option>
+                </select>
+              </div>
+              <div>
+                <span>显示内容块边界</span>
+                <input type="checkbox" aria-label="显示内容块边界" checked={showBlocks} onChange={e => setShowBlocks(e.target.checked)}/>
+              </div>
+              <div>
                 <span>专注模式快捷键</span>
                 <kbd>F8</kbd>
               </div>
@@ -911,12 +1055,12 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
           )}
           {modal.type === 'logout' && (
             <>
-              <p>尚未同步的草稿会保留在此浏览器，再次登录同一账号后可以找回。</p>
+              <p>{active?.room?.dirty ? '本页有未同步的实时修改，请等待同步完成后再退出。' : '尚未同步的本机草稿会保留在此浏览器，再次登录同一账号后可以找回。'}</p>
               <footer>
                 <button onClick={close}>取消</button>
                 <button
                   className="ws-primary"
-                  disabled={busy}
+                  disabled={busy || !!active?.room?.dirty}
                   onClick={() =>
                     actionable(async () => {
                       await api('logout', 'POST')
@@ -933,7 +1077,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
           {modal.type === 'exchange' && (
             <Exchange
               pageId={active?.page.id}
-              doc={active?.doc}
+              doc={active?.room?.currentDoc() ?? active?.doc}
               title={active?.page.title || '我的文档'}
               onImport={(doc, title) => create(title, doc)}
             />

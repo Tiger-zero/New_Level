@@ -1,0 +1,53 @@
+.live-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  min-height: 30px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  color: var(--ws-muted);
+}
+.live-bar [role=status] { display: inline-flex; align-items: center; gap: 6px }
+.live-bar [role=status]::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #c5852c;
+}
+.live-bar[data-saved=true] [role=status]::before { background: #25986e }
+.live-people { display: flex; align-items: center; flex-wrap: wrap; gap: 4px }
+.live-people > * {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  width: 26px;
+  height: 26px;
+  font-size: 12px;
+  font-weight: 600;
+  color: white;
+}
+.live-people button:hover { outline: 1px solid var(--ws-muted); outline-offset: 1px }
+.live-caret {
+  position: relative;
+  pointer-events: none;
+  margin-inline: -1px;
+  border-left: 2px solid var(--cursor);
+  overflow-wrap: normal;
+}
+.live-caret::after {
+  content: attr(data-name);
+  position: absolute;
+  bottom: 100%;
+  left: -2px;
+  z-index: 2;
+  padding: 1px 5px;
+  border-radius: 4px 4px 4px 0;
+  color: white;
+  background: var(--cursor);
+  font: 500 11px/1.45 system-ui, sans-serif;
+  white-space: nowrap;
+  user-select: none;
+}
+.live-selection { border-radius: 2px }

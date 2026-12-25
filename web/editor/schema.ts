@@ -29,7 +29,7 @@ export function hostedImage(src: string | null): string | null {
     return url.origin === location.origin ? assetPath.exec(url.pathname)?.[1] ?? null : null
   } catch { return null }
 }
-const ManuscriptImage = Image.extend({
+export const ManuscriptImage = Image.extend({
   addAttributes() {
     return {
       ...this.parent?.(),
@@ -40,7 +40,7 @@ const ManuscriptImage = Image.extend({
   parseHTML() { return [{ tag: 'img[src]', getAttrs: el => hostedImage(el.getAttribute('src')) ? {} : false }] },
 }).configure({ HTMLAttributes: { loading: 'lazy', decoding: 'async' } })
 
-const Attachment = Node.create({
+export const Attachment = Node.create({
   name: 'attachment', group: 'block', atom: true, selectable: true, draggable: true,
   addAttributes() {
     return {

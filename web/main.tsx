@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import { createRoot } from 'react-dom/client'
 import App from './App'
+import { feature } from './feature'
 import './workspace.css'
 
 // Take the fingerprint before Vite injects links for dynamically loaded features.
@@ -17,4 +18,13 @@ function prepareOffline() {
     .catch((err) => console.warn('离线应用壳注册失败', err))
 }
 
-createRoot(document.getElementById('root')!).render(<App prepareOffline={prepareOffline} />)
+const SharedPage = feature('分享页面', () => import('./SharedPage'))
+const root = createRoot(document.getElementById('root')!)
+if (location.pathname === '/share') {
+  const visit = () => {
+    const token = location.hash.slice(1)
+    root.render(<SharedPage key={token} token={token}/>)
+  }
+  visit()
+  window.addEventListener('hashchange', visit)
+} else root.render(<App prepareOffline={prepareOffline} />)

@@ -26,6 +26,7 @@ type App struct {
 	maxUpload                                int64
 	writes                                   chan struct{}
 	limits                                   rateLimits
+	live                                     *collaboration
 	passwords                                chan struct{}
 }
 
@@ -46,6 +47,10 @@ func requirePostgresVersion(version int) error {
 }
 
 func newApp(ctx context.Context, dsn string) (*App, error) {
+	live, err := newCollaboration(os.Getenv("COLLAB_URL"), os.Getenv("COLLAB_SECRET"))
+	if err != nil {
+		return nil, err
+	}
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
 		return nil, errors.New("数据库连接配置无效")
@@ -64,7 +69,7 @@ func newApp(ctx context.Context, dsn string) (*App, error) {
 		pool.Close()
 		return nil, err
 	}
-	return &App{db: pool, databaseURL: dsn, writes: make(chan struct{}, cfg.MaxConns-2), passwords: make(chan struct{}, 2), maxUpload: 50 << 20}, nil
+	return &App{db: pool, live: live, databaseURL: dsn, writes: make(chan struct{}, cfg.MaxConns-2), passwords: make(chan struct{}, 2), maxUpload: 50 << 20}, nil
 }
 
 func (a *App) write(ctx context.Context, fn func(pgx.Tx) error) error {
@@ -179,6 +184,9 @@ func (a *App) serve(ctx context.Context, web fs.FS) error {
 			return errors.New("APP_ORIGIN 无效")
 		}
 		a.origin = u.Scheme + "://" + u.Host
+	}
+	if err := a.maintenance(ctx, func(tx pgx.Tx) error { return a.recoverLive(ctx, tx) }); err != nil {
+		return err
 	}
 	if err := a.initializeSetup(ctx); err != nil {
 		return err

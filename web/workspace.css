@@ -494,6 +494,14 @@ main.ws-loading, .ws-login { min-height: 100dvh }
   gap: 12px;
 }
 .ws-dialog header { margin-bottom: 18px }
+.ws-dialog .ws-list select[aria-label="正文字号"] { width: auto }
+.ws-app[data-type-size=small] .editor-prose { font-size: 14px }
+.ws-app[data-type-size=large] .editor-prose { font-size: 18px }
+.ws-app[data-type-size=xl] .editor-prose { font-size: 20px }
+.ws-app[data-blocks] .editor-prose > :not(.ProseMirror-selectednode, .ProseMirror-widget) {
+  outline: 1px dashed var(--ws-border);
+  outline-offset: 2px;
+}
 .ws-dialog h2 { margin: 0; font-size: 18px }
 .ws-dialog h3 { font-size: 14px }
 .ws-dialog header .ws-icon { margin-right: -6px }

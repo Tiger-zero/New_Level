@@ -78,7 +78,7 @@ try {
   const backupId = compose(source, ['exec','-T','app','thinkflow','backup'])
   assert.match(backupId,/^[0-9TZa-f-]+$/)
   if (!image) {
-    for (const service of ['app', 'postgres']) {
+    for (const service of ['app', 'collaboration', 'postgres']) {
       execFileSync('docker', ['tag', source + '-' + service, target + '-' + service])
     }
   }

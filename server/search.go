@@ -60,7 +60,7 @@ type searchHit struct {
 	Text    string  `json:"text"`
 }
 
-func searchQuery(term string) (string, string) {
+func searchQuery(term string, scoped bool) (string, string) {
 	// The GIN trigram index cannot narrow one- and two-character searches.
 	// Use literal matching there, and escape SQL wildcard characters for LIKE.
 	trigram := utf8.RuneCountInString(term) >= 3
@@ -74,26 +74,47 @@ func searchQuery(term string) (string, string) {
 		}
 		return "strpos(lower(" + column + "),lower($2::text))>0"
 	}
-	return `SELECT id,block_id,title,text FROM (
+	// Keep the unscoped query's index plan. For a subtree, filter the two
+	// sources together *before* applying the workspace-wide result limit.
+	prefix, filter := "", ""
+	if scoped {
+		prefix = `WITH RECURSIVE scope(id) AS (
+            SELECT id FROM pages WHERE owner_id=$1 AND id=$4 AND deleted_at IS NULL
+            UNION
+            SELECT p.id FROM pages p JOIN scope s ON p.parent_id=s.id
+            WHERE p.owner_id=$1 AND p.deleted_at IS NULL
+        ) `
+		filter = " WHERE id IN (SELECT id FROM scope)"
+	}
+	return prefix + `SELECT id,block_id,title,text FROM (
         SELECT p.id,NULL::uuid AS block_id,p.title,p.title AS text,0 AS priority,0 AS ordinal
         FROM pages p WHERE p.owner_id=$1 AND p.deleted_at IS NULL AND ` + predicate("p.title") + `
         UNION ALL
         SELECT p.id,b.id,p.title,substring(b.body FROM GREATEST(1,strpos(lower(b.body),lower($3::text))-24) FOR 125),1,b.ordinal
         FROM blocks b JOIN pages p ON b.page_id=p.id
         WHERE p.owner_id=$1 AND p.deleted_at IS NULL AND ` + predicate("b.body") + `
-    ) hits ORDER BY priority,title,id,ordinal LIMIT 100`, pattern
+    ) hits` + filter + ` ORDER BY priority,title,id,ordinal LIMIT 100`, pattern
 }
 
 func (a *App) searchPages(w http.ResponseWriter, r *http.Request) error {
-	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	params := r.URL.Query()
+	q := strings.TrimSpace(params.Get("q"))
+	scoped := params.Has("root")
+	if scoped && !validUUID(params.Get("root")) {
+		return fail(400, "无效的搜索起始页")
+	}
 	if q == "" {
 		return respond(w, 200, []searchHit{})
 	}
 	if utf8.RuneCountInString(q) > 500 || strings.ContainsRune(q, 0) {
 		return fail(400, "搜索词无效或过长")
 	}
-	sql, pattern := searchQuery(q)
-	rows, err := a.db.Query(r.Context(), sql, ownerID(r), pattern, q)
+	sql, pattern := searchQuery(q, scoped)
+	args := []any{ownerID(r), pattern, q}
+	if scoped {
+		args = append(args, params.Get("root"))
+	}
+	rows, err := a.db.Query(r.Context(), sql, args...)
 	if err != nil {
 		return err
 	}

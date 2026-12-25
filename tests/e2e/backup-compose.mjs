@@ -39,7 +39,7 @@ function checkProcess(status) {
   assert.match(status, /^NoNewPrivs:\s+1$/m)
 }
 function checkSite(site) {
-  assert.deepEqual(compose(site, 'ps', '--all', '--services').split('\n').sort(), ['app', 'postgres'])
+  assert.deepEqual(compose(site, 'ps', '--all', '--services').split('\n').sort(), ['app', 'collaboration', 'postgres'])
   checkProcess(utility(site, 'cat', '/proc/1/status'))
   const modes = utility(site, 'stat', '-c', '%u:%g %a', '/data/assets', '/backups')
   assert.equal(modes, '1000:1000 700\n1000:1000 700')

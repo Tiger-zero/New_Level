@@ -46,3 +46,6 @@
   .ws-command-help :is(kbd,code) { padding-inline: 2px }
   .ws-command-help dl { column-gap: 15px }
 }
+@media (max-width: 390px) {
+  .ws-command-help dl { grid-template-columns: 1fr }
+}

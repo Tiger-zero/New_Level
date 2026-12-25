@@ -5,6 +5,7 @@ import type { Page } from './data'
 export type Modal = {
   type:
     | 'help'
+    | 'share'
     | 'new'
     | 'rename'
     | 'move'

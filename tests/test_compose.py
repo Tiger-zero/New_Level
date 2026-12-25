@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from scripts.check_compose import APP_DB_ENV, POSTGRES_ENV, SOURCE, check, render
+from scripts.check_compose import APP_ENV, POSTGRES_ENV, SOURCE, check, render
 
 
 class ComposeTest(unittest.TestCase):
@@ -51,14 +51,32 @@ class ComposeTest(unittest.TestCase):
         self.reject('8923:8080', '8080:8080', '8923:8080')
 
     def test_exposed_database(self):
-        self.reject('  postgres:', '  postgres:\n    ports: ["5432:5432"]',
+        self.reject('\n  postgres:', '\n  postgres:\n    ports: ["5432:5432"]',
                     'postgres must not publish ports')
 
+    def test_exposed_collaboration(self):
+        self.reject('\n  collaboration:', '\n  collaboration:\n    ports: ["1234:1234"]',
+                    'collaboration must not publish ports')
+
+    def test_no_shared_database_credentials(self):
+        block = '    environment:\n      COLLAB_SECRET:'
+        self.reject(block, '    environment:\n      DB_PASSWORD: ""\n      COLLAB_SECRET:', 'collaboration environment')
+
+    def test_no_embedded_collaboration_secret(self):
+        self.reject('COLLAB_SECRET: ""', 'COLLAB_SECRET: "unsafe"', 'app environment')
+
+    def test_wait_for_collaboration(self):
+        self.reject('collaboration: {condition: service_healthy}', 'collaboration: {condition: service_started}',
+                    'healthy collaboration')
+
     def test_inline_credentials(self):
-        # Edit the explicit fields in both services, as in a private deployment.
+        # Edit the explicit fields in all services, as in a private deployment.
         business = {'DB_NAME': 'notes', 'DB_USER': 'writer', 'DB_PASSWORD': "a@:/#?'% +"}
         admin = "other:@#"
+        secret = "0123456789abcdef" * 4
         yaml = self.file.read_text()
+        self.assertEqual(yaml.count('COLLAB_SECRET: ""'), 2)
+        yaml = yaml.replace('COLLAB_SECRET: ""', 'COLLAB_SECRET: ' + json.dumps(secret))
         for key, value in {**business, 'POSTGRES_PASSWORD': admin}.items():
             field = key + ': ' + json.dumps(POSTGRES_ENV[key])
             self.assertEqual(yaml.count(field), 2 if key in business else 1)
@@ -66,21 +84,23 @@ class ComposeTest(unittest.TestCase):
         self.file.write_text(yaml)
         services = render(self.root)['services']
         self.assertEqual(services['app']['environment'],
-                         {**business, 'PUID': '1000', 'PGID': '1000'})
+                         {**business, 'PUID': '1000', 'PGID': '1000',
+                          'COLLAB_URL': 'http://collaboration:1234', 'COLLAB_SECRET': secret})
+        self.assertEqual(services['collaboration']['environment'], {'COLLAB_SECRET': secret})
         self.assertEqual(services['postgres']['environment'],
                          {**business, 'POSTGRES_PASSWORD': admin})
 
     def test_admin_password_isolated(self):
-        self.reject('      PUID:', '      POSTGRES_PASSWORD: ""\n      PUID:', 'app database environment')
+        self.reject('      PUID:', '      POSTGRES_PASSWORD: ""\n      PUID:', 'app environment')
 
     def test_no_embedded_credentials(self):
         self.reject('POSTGRES_PASSWORD: ""', 'POSTGRES_PASSWORD: "unsafe"', 'postgres database environment')
 
     def test_no_host_password(self):
-        self.reject('DB_PASSWORD: ""', 'DB_PASSWORD: "${DB_PASSWORD}"', 'app database environment')
+        self.reject('DB_PASSWORD: ""', 'DB_PASSWORD: "${DB_PASSWORD}"', 'app environment')
 
     def test_default_network(self):
-        self.reject('  postgres:', '  postgres:\n    network_mode: none', 'default network')
+        self.reject('\n  postgres:', '\n  postgres:\n    network_mode: none', 'default network')
 
     def test_wait_for_database(self):
         self.reject('service_healthy', 'service_started', 'healthy database')
@@ -113,7 +133,7 @@ class ComposeTest(unittest.TestCase):
                 with self.subTest(identity=identity):
                     config = render(self.root, identity=identity)
                     self.assertEqual(config['services']['app']['environment'],
-                                     {**APP_DB_ENV, 'PUID': '1000', 'PGID': '1000', **identity})
+                                     {**APP_ENV, 'PUID': '1000', 'PGID': '1000', **identity})
 
     def test_local_bootstrap_is_pid_one(self):
         self.reject('    user: "0:0"', '    user: "0:0"\n    init: true', 'bootstrap process')

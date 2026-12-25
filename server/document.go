@@ -326,7 +326,7 @@ func (a *App) reindex(ctx context.Context) (int, error) {
 		}
 		for _, page := range pages {
 			var raw json.RawMessage
-			err := tx.QueryRow(ctx, `SELECT doc FROM page_versions JOIN pages ON (page_id, page_versions.version)=(id,pages.head_version) WHERE id=$1`, page.ID).Scan(&raw)
+			err := tx.QueryRow(ctx, "SELECT COALESCE(d.pending,v.doc)"+currentPage+"WHERE p.id=$1", page.ID).Scan(&raw)
 			if err != nil {
 				return err
 			}

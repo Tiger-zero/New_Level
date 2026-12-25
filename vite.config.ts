@@ -3,5 +3,5 @@ import react from '@vitejs/plugin-react'
 export default defineConfig({
   plugins: [react()],
   build: {manifest: 'manifest.json'},
-  server: {proxy: {'/api': 'http://127.0.0.1:8923'}},
+  server: {proxy: {'/api': {target: 'http://127.0.0.1:8923', ws: true}}},
 })

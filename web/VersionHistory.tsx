@@ -3,11 +3,12 @@ import { api, uuid, type Doc } from './data'
 import { Icon } from './icons'
 import VersionPreview from './VersionPreview'
 
-type Entry = { version: number; createdAt: string; pinned: boolean }
+type Entry = { version: number; createdAt: string; pinned: boolean; guest?: boolean }
 type Props = {
   pageId: string
   version: number
   unsaved: boolean
+  live?: boolean
   busy: boolean
   onSettings: () => void
   onRestore: (version: number, key: string) => Promise<void>
@@ -16,7 +17,7 @@ type Props = {
 const batch = 50
 const errorText = (e: unknown) => e instanceof TypeError ? '无法连接服务器，请检查网络后重试。' : String(e)
 
-export default function VersionHistory({ pageId, version, unsaved, busy, onSettings, onRestore }: Props) {
+export default function VersionHistory({ pageId, version, unsaved, live, busy, onSettings, onRestore }: Props) {
   const [entries, setEntries] = useState<Entry[]>([])
   const [more, setMore] = useState(false)
   const [pending, setPending] = useState(true)
@@ -90,6 +91,7 @@ export default function VersionHistory({ pageId, version, unsaved, busy, onSetti
             <div key={v.version} className="ws-history-row">
               <button disabled={disabled} aria-pressed={preview?.version === v.version} onClick={() => select(v)}>
                 v{v.version} · {new Date(v.createdAt).toLocaleString('zh-CN')}
+                {v.guest && <small>匿名访客</small>}
                 {v.version === version && <small>当前</small>}
               </button>
               <button className="ws-icon" aria-label={pinLabel} title={pinLabel} disabled={disabled}
@@ -105,8 +107,11 @@ export default function VersionHistory({ pageId, version, unsaved, busy, onSetti
         <>
           <VersionPreview key={preview.version} doc={preview.doc} />
           <footer>
-            {unsaved && <small>请先处理未同步草稿。</small>}
-            <button disabled={disabled || unsaved} onClick={() => onRestore(preview.version, preview.key)}>
+            {unsaved && <small>{live ? '请等待实时同步完成。' : '请先处理未同步草稿。'}</small>}
+            <button disabled={disabled || unsaved} onClick={() => {
+              if (!live || window.confirm('恢复将替换所有协作者正在编辑的正文，未同步的修改可能丢失。确认恢复为新版？'))
+                void onRestore(preview.version, preview.key)
+            }}>
               将 v{preview.version} 恢复为新版
             </button>
           </footer>

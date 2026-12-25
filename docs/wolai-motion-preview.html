@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>Thinkflow 交互提案预览 · 海岸线摄影手记</title>
+<style>
+:root{font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;--red:#b33d41;--ink:#242627;--secondary:#626569;--line:#e9e9e8;--pale:#fdf0ee;color:var(--ink);background:white;--bar:60px}
+*{box-sizing:border-box}
+body,h1,h2,h3,p,ul,figure{margin:0}
+body{height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+button{border:0;border-radius:6px;background:none;cursor:pointer;color:inherit;font:inherit;padding:0}
+button:hover{background:#f1f1f0;color:var(--ink)}
+button:focus-visible,main:focus-visible{outline:2px solid var(--red);outline-offset:-2px}
+button:active{background:#ececea}
+::selection{background:#ffe5df}
+svg{display:block;flex-shrink:0}
+.icon{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+[hidden]{display:none!important}
+.header{height:var(--bar);flex:none;display:flex;align-items:center;justify-content:space-between;padding-inline:clamp(18px,3vw,46px);border-bottom:1px solid var(--line);background:#fff}
+.brand,.controls,.switch,.open,.outline-title,.top,.note-title,.firstline{display:flex;align-items:center}
+.brand{gap:10px;font-size:18px;letter-spacing:-.5px;font-weight:700}
+.brand span{font-weight:400;letter-spacing:.02em;font-size:13px;color:var(--secondary);border-left:1px solid #dcdcdc;padding-left:16px;margin-left:6px}
+.controls{gap:16px;font-size:13px;color:#515356}
+.switch,.open{gap:8px;min-height:38px;padding:0 7px;white-space:nowrap}
+.track{position:relative;display:inline-block;border-radius:15px;width:32px;height:18px;background:#8c8e92}
+.track:after{content:'';position:absolute;width:14px;height:14px;top:2px;left:2px;border-radius:50%;background:white;box-shadow:0 1px 3px #0002}
+[aria-checked=true] .track{background:var(--red)}
+[aria-checked=true] .track:after{left:16px}
+.open,.close,.touch-more,.mobile-title,.mobile-cta{display:none}
+.stage{display:grid;grid-template-columns:minmax(0,1fr) clamp(274px,24vw,314px);width:100%;max-width:1320px;margin:0 auto;min-height:0;flex:1}
+main{outline:none;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#dadbdb transparent;position:relative;min-width:0}
+article{max-width:calc(750px + clamp(60px,12vw,180px));padding:clamp(36px,5vh,64px) clamp(30px,6vw,90px) 0;margin:0 auto;line-break:strict;overflow-wrap:anywhere}
+.firstline{gap:8px;color:#626569;font-size:13px;margin-bottom:10px}
+.firstline .icon{color:var(--red);width:16px}
+.firstline i{width:3px;height:3px;border-radius:50%;background:#9c9e9e;margin:0 2px}
+article h1{font-size:clamp(30px,3vw,40px);letter-spacing:.012em;line-height:1.35;font-weight:700}
+article p{font-size:16px;line-height:1.95;margin-top:10px;color:#3c4042;letter-spacing:.01em}
+article .lead{color:var(--secondary);margin:11px 0 24px;font-size:16px}
+figure svg{border-radius:10px;width:100%;height:auto;overflow:hidden}
+article h2,article h3{position:relative;isolation:isolate;scroll-margin-top:32px}
+article h2{display:flex;align-items:baseline;gap:14px;font-size:25px;line-height:1.5;margin:44px 0 18px}
+article h2 .index{font-family:Georgia,serif;font-size:22px;font-weight:normal;color:var(--red);font-variant-numeric:tabular-nums}
+article h3{margin:28px 0 8px;font-size:19px;line-height:1.6}
+article h2 + h3{margin-top:18px}
+article h2:before,article h3:before{content:'';position:absolute;inset:-5px -9px;z-index:-1;border-radius:5px;pointer-events:none}
+article .here:before{background:#fce3df;box-shadow:inset 3px 0 #ca5252}
+html:not(.reduced) article .here:before{animation:locate 700ms ease-out forwards}
+@keyframes locate{0%,20%{opacity:1}100%{opacity:0}}
+aside{align-self:stretch;position:relative;min-height:0;display:flex;flex-direction:column;padding:clamp(26px,4vh,44px) clamp(15px,1.7vw,28px) 18px 18px;overflow:hidden;border-left:1px solid var(--line)}
+.outline-title{flex:none;gap:8px;padding:0 3px 12px 7px;color:var(--ink)}
+.outline-title h2{font-size:15px;font-weight:600}
+.outline-title .icon{color:#74767a}
+.all{margin-left:auto;font-size:12.5px;color:var(--secondary);padding:6px 7px;font-weight:400}
+nav{min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#dcdddd transparent;padding-right:2px}
+ul{list-style:none;padding:0}
+.group+.group{margin-top:5px}
+.row{display:flex;align-items:center;gap:0;position:relative}
+.row button{height:36px}
+.chapter .jump{font-weight:600;color:#3e4144;font-size:14px}
+.fold{width:28px;display:grid;place-items:center;flex:none;color:#73767b}
+.fold .icon{width:14px;transform:rotate(0)}
+html:not(.reduced) .fold .icon{transition:transform 140ms ease-out}
+.fold[aria-expanded=true] .icon{transform:rotate(90deg)}
+.jump{padding:0 10px;text-align:left;flex:1;min-width:0;font-size:13.5px;color:#5d6165;display:block}
+.jump .name{display:block;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.children{margin-left:14px;padding-left:14px;position:relative}
+.children:before{content:'';position:absolute;left:0;inset-block:3px;background:#e4e5e5;width:1px}
+.jump[aria-current],.chapter .jump[aria-current]{background:var(--pale);color:var(--red);font-weight:600}
+.jump[aria-current]:before{content:'';position:absolute;left:-14px;top:6px;bottom:6px;width:2px;border-radius:2px;background:#cf5155}
+.chapter .jump[aria-current]:before{left:0}
+.more{margin-top:20px;padding-top:17px;flex:none;border-top:1px solid var(--line)}
+.note-title{gap:7px;color:#414447;font-size:13px;font-weight:600;margin:0 0 10px 6px}
+.more p{display:flex;align-items:baseline;gap:9px;color:var(--secondary);font-size:12.5px;margin:8px 0 8px 6px;line-height:1.6}
+.more b{font:600 11px/1.6 Arial;color:var(--red);letter-spacing:.03em}
+.top{flex:none;gap:6px;margin:14px 0 0 0;padding:6px;font-size:12.5px;align-self:flex-start;color:#626568}
+.top .icon{width:15px;height:15px}
+#tip{position:fixed;inset:auto;z-index:100;max-width:min(315px,calc(100vw - 26px));width:max-content;background:#27292c;color:white;border-radius:7px;font-size:13px;line-height:1.65;padding:8px 12px;box-shadow:0 4px 16px #0002;overflow-wrap:anywhere}
+.sr{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap}
+dialog{color:inherit;position:fixed;inset:0 0 0 auto;width:min(352px,93vw);margin:0;border:none;max-width:100%;max-height:none;height:100dvh;padding:0;box-shadow:-12px 0 60px #1b1e231c;overflow:hidden}
+dialog[open]{display:flex}
+dialog::backdrop{background:#1f23283d}
+dialog aside{flex:1;padding:16px 14px max(15px,env(safe-area-inset-bottom));border:0;min-width:0}
+dialog .close{display:grid;width:38px;height:38px;place-items:center}
+dialog .outline-title{padding:0 0 7px 7px}
+dialog .row button{height:44px;font-size:15px}
+dialog .fold{width:35px}
+dialog .children{padding-left:17px;margin-left:18px}
+dialog .all{min-height:40px;font-size:14px}
+@media (pointer:coarse),(max-width:780px){
+  .touch-more{display:grid;place-items:center;width:35px;flex:none;color:#606468}
+  #tip{font-size:14px}
+}
+@media (max-width:780px){
+ :root{--bar:54px}
+ .stage{display:block}
+ main{height:100%}
+ .header{padding:0 12px 0 15px}
+ .controls{gap:4px}
+ .brand{font-size:16px;gap:7px}
+ .brand svg{width:23px}
+ .brand span{display:none}
+ .mobile-title{display:inline}
+ .desktop-title{display:none}
+ .open{display:flex;font-size:14px;color:var(--red)}
+ article{padding:27px 23px 0}
+ article h1{font-size:30px}
+ .firstline{font-size:12px}
+ article .lead{margin:10px 0 18px;font-size:15px}
+ article h2{margin-top:32px;font-size:22px;gap:10px}
+ article h3{font-size:18px;margin-top:24px}
+ figure svg{aspect-ratio:2.55;object-fit:cover}
+ .mobile-cta{display:flex;justify-content:space-between;align-items:center;color:var(--red);font-size:13px;padding:10px 12px;margin-top:16px;width:100%;background:var(--pale)}
+ .mobile-cta .icon{width:16px}
+ .more{margin-top:10px;padding-top:10px}
+ .more p{margin-block:6px;font-size:13px}
+ .top{margin-top:6px}
+}
+@media(max-width:365px){.brand{font-size:14px}.brand svg{width:20px}.track{width:28px}.switch{font-size:12px;gap:5px}.open{gap:4px}.header{padding:0 6px 0 12px}[aria-checked=true] .track:after{left:12px}}
+@media(min-width:781px) and (max-height:802px){.row button{height:32px}aside{padding-block:22px 12px}.more{margin-top:12px;padding-top:10px}.top{margin-top:6px}}
+@media(max-height:600px){.more{margin:8px 0 0;padding-top:7px}.more p{margin:3px;font-size:12px}.note-title{display:none}.top{margin-top:4px}aside{padding-block:10px}.outline-title{padding-bottom:5px}}
+@media(max-height:410px){.more{display:none}}
+@media(forced-colors: active){.jump[aria-current],.here{outline:2px solid Highlight}.track{border:1px solid ButtonText}.track:after{background:ButtonText}}
+</style>
+</head>
+<body>
+<svg style="position:absolute;width:0;height:0" aria-hidden="true">
+ <defs>
+  <symbol id="list" viewBox="0 0 24 24"><path d="M8 5h13M8 12h13M8 19h13M3 5h.2M3 12h.2M3 19h.2"/></symbol>
+  <symbol id="right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  <symbol id="more" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.6"/></symbol>
+ </defs>
+</svg>
+<header class="header">
+ <div class="brand"><svg width="27" height="27" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#d55054"/><path d="M6 7.5c3.6-.9 6.8.1 9 2v15c-2.8-2.3-5.8-3-9-2.2zM26 7.5c-3.6-.9-6.8.1-9 2v15c2.8-2.3 5.8-3 9-2.2z" fill="#fff"/></svg>Thinkflow<span>交互提案预览</span></div>
+ <div class="controls">
+  <button type="button" class="switch" id="motion" role="switch" aria-checked="false"><span class="track" aria-hidden="true"></span>减少动效</button>
+  <button type="button" class="open" aria-haspopup="dialog" aria-controls="drawer"><svg class="icon" aria-hidden="true"><use href="#list"/></svg>目录</button>
+ </div>
+</header>
+<div class="stage">
+ <main tabindex="0" aria-label="手记正文">
+  <article>
+   <div class="firstline"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h4l2-3h4l2 3h4a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2"/><circle cx="12" cy="13" r="4.5"/></svg><span class="desktop-title">旅行笔记</span><span class="mobile-title">交互提案预览</span><i></i>示例文档</div>
+   <h1>海岸线摄影手记</h1>
+   <p class="lead">从清晨的第一束光，到黄昏的最后一次快门。</p>
+   <figure>
+    <svg viewBox="0 0 790 226" preserveAspectRatio="xMidYMid slice" role="img" aria-label="暮色中的白色灯塔，海面映着一轮落日">
+     <defs>
+      <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#a3bfca"/><stop offset=".45" stop-color="#f5d0b2"/><stop offset=".76" stop-color="#f9ba93"/></linearGradient>
+      <linearGradient id="ocean" x2="0" y2="1"><stop stop-color="#80a4ac"/><stop offset="1" stop-color="#427583"/></linearGradient>
+      <linearGradient id="shore"><stop stop-color="#31545d"/><stop offset="1" stop-color="#163642"/></linearGradient>
+      <radialGradient id="glow"><stop stop-color="#fff6da" stop-opacity=".95"/><stop offset="1" stop-color="#ffe2c1" stop-opacity="0"/></radialGradient>
+      <filter id="paper"><feTurbulence type="fractalNoise" baseFrequency=".68" numOctaves="3" stitchTiles="stitch"/></filter>
+     </defs>
+     <path fill="url(#sky)" d="M0 0h790v150H0z"/>
+     <circle cx="262" cy="94" r="143" fill="url(#glow)"/>
+     <path fill="#fff0de" opacity=".6" d="m17 52 79-4 9-5 33 1 18 5 41 3zm319 10 70-4 14-5 45 2 12 4 82 3zm128-31 63-5 21-7 36 4 9 4 52 4zM83 93l112-5 17 4 137 2z"/>
+     <circle cx="262" cy="94" r="31" fill="#fff8d6"/>
+     <path fill="#92a2a7" d="m0 87 42 9 28 10 14-2 60 16 61 8 27 8H0zm790-21-78 15-63 7-20 8-65 10-19 6-48-1-39 10-88 11-36 6h456z"/>
+     <path fill="#618591" d="m0 108 66 3 30 10 21-1 26 5 26 9H0zm790-34-82 22-61-1-75 22-51 4-96 14h365z"/>
+     <path d="M0 133h790v93H0z" fill="url(#ocean)"/>
+     <g stroke-linecap="round" fill="none">
+      <path stroke="#fcddbd" stroke-width="2" d="M158 134h203m-121 3h57m-52 4h61m-82 5h52m-17 5h29m-72 5h60m-25 4h35m-63 6h32m-4 6h44m-73 6h37m-8 10h42m-79 12h40m-12 9h45"/>
+      <path stroke="#cce2df" opacity=".8" d="M0 145h95m-32 3h89m19 12h38m150-13h88m-52 6h22M14 173h42m10 6h34m-8 15h79m129 8h51m-9-18h47m-72-18h33m-214 7h27m17 40h39m-147-5h63"/>
+      <path stroke="#455d64" stroke-width="1.9" d="M357 44q8 0 12 6 4-5 12-5m-54 25q6 0 9 4 3-4 8-4m62-12q4 0 6 3 2-2 7-3"/>
+     </g>
+     <path fill="#365e6b" d="M790 104l-60 8-52 4-31 10-103 1-35 10-41 1-37 17h359z"/>
+     <g transform="translate(575 30)">
+      <path fill="#f8ebd5" d="m-7 30-8 75h32L7 30z"/><path fill="#9da6a2" d="M1 30v75h16L7 30z"/>
+      <path fill="#be5147" d="m-9 48-2 15h23l-2-15z"/><path fill="#8e4140" d="M1 48v15h11l-2-15z"/>
+      <path d="M-8 30V14H8v16z" fill="#fff3bf" stroke="#274651" stroke-width="2.8"/>
+      <path d="M0 14v14m0-25v6m-13 14v7h26v-7" fill="none" stroke="#26434b" stroke-width="1.5"/>
+      <path fill="#a3463f" d="M-13 14 0 6l13 8z"/>
+      <path fill="#233f4a" d="M-14 29h28v4h-28zM-5 73h4v8h-4zM-7 90h7v14h-7z"/>
+      <path fill="#f4dec6" d="M16 85h38v16H16z"/><path fill="#8f423d" d="M13 85l9-9h24l11 9z"/>
+      <path fill="#324d54" d="M21 89h5v6h-5zm13 0h5v6h-5z"/>
+     </g>
+     <path fill="url(#shore)" d="m790 117-43 7-34-5-21 7-21-9-46 9-53-1-28 8-34 1-17 15-24 4 2 8-43 6-25 13 14 6-23 5-13 14-27 7-12 14h448z"/>
+     <path fill="#5d796a" d="m458 156 43-16 37-4 33-13 39 1 44-8 56 5-51 10-52-1-28 12-50-2-24 14z"/>
+     <path fill="#193d49" d="m790 134-48 5-56 13-28-9-40 23-45 17-43 4-34 23-21 16h315zM0 190l31 12 43 6 30 18H0z"/>
+     <path fill="#d4dfd8" d="m483 187-38 3-42 13-14 11-47 8-36 1 34-4 41-8 20-11 35-10z"/>
+     <path d="M0 0h790v226H0z" filter="url(#paper)" opacity=".12"/>
+    </svg>
+   </figure>
+   <button type="button" class="mobile-cta" aria-controls="drawer" aria-haspopup="dialog">打开目录，试试定位与折叠<svg class="icon" aria-hidden="true"><use href="#right"/></svg></button>
+   <section>
+    <h2 id="before">出发之前</h2>
+    <h3 id="tide">先看潮汐，再选路线</h3>
+    <p>海边的小路会随潮水改变。出发前把涨潮时间和安全退路一起记在地图上，留出充足的返程时间。第一次去陌生的海岸，先在白天走一遍。</p>
+    <h3 id="pack">装进背包的三件东西</h3>
+    <p>除了相机，我还会带一块镜头布、一只小手电和一个防水袋。海风会把盐雾带上镜片，拍完每一组，都要停下来检查一次。</p>
+   </section>
+   <section>
+    <h2 id="morning">黎明时分</h2>
+    <h3 id="exposure">日出前半小时，如何平衡天空与海面的曝光</h3>
+    <p>先给天空测光，看看最亮的云边是否还有纹理。把画面往下移一点，观察海面暗部。两者相差太多时，就固定机位，分三次记录不同亮度的画面。</p>
+    <h3 id="water">等一条浪花退去</h3>
+    <p>浪花涌上来时，礁石几乎被白色盖满。等水退去，石头之间就会出现细细的线条。试着让它从画面一角伸向远处的灯塔。</p>
+   </section>
+   <section>
+    <h2 id="dusk">灯塔与暮色</h2>
+    <h3 id="frame">把灯塔留在画面右侧</h3>
+    <p>傍晚的太阳落在左边的海岬后面。往北走几步，灯塔和落日就能分开。留一大片天空，海鸟飞过时也有了落脚的地方。</p>
+    <h3 id="light">等灯塔亮起，记录天光与灯光短暂相遇的几分钟</h3>
+    <p>刚亮灯时，天空还有一层浅蓝色。我关掉相机的自动白平衡，让一组照片保留从橙色到深蓝色的渐变。每隔几分钟，回头再拍一张。</p>
+   </section>
+   <section>
+    <h2 id="after">回家以后</h2>
+    <h3 id="select">挑出能连成故事的照片</h3>
+    <p>把所有照片缩小到同样的尺寸，先挑一张交代环境的远景，再选两张有细节的近景。最后留一张暮色里的灯塔，给这一天收尾。</p>
+    <h3 id="log">写下下次要试的机位</h3>
+    <p>下次想站得更远一点，让栈桥也进入画面。把这条想法和拍摄时间、潮位、焦距写在同一页里，等下一次潮水退去时再翻开。</p>
+   </section>
+  </article>
+ </main>
+ <aside id="panel" aria-label="文档大纲">
+  <div class="outline-title">
+   <svg class="icon" aria-hidden="true"><use href="#list"/></svg>
+   <h2 id="outline-label">文档大纲</h2>
+   <button type="button" class="all" id="all">全部折叠</button>
+   <button type="button" class="close" aria-label="关闭目录"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M5 19 19 5"/></svg></button>
+  </div>
+  <nav aria-label="跳转到章节"><ul id="tree"></ul></nav>
+  <div class="more">
+   <div class="note-title">试试这三处交互</div>
+   <p><b>A1</b><span>点标题，正文立即定位并高亮</span></p>
+   <p><b>A2</b><span>点箭头，只折叠目录</span></p>
+   <p><b>A3</b><span class="desktop-title">悬停或聚焦长标题，查看全文</span><span class="mobile-title">点长标题旁的圆形图标，查看全文</span></p>
+  </div>
+  <button type="button" class="top"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M12 20V5m-6 6 6-6 6 6"/></svg>回到开头</button>
+ </aside>
+</div>
+<dialog id="drawer" aria-labelledby="outline-label"></dialog>
+<div id="tip" role="tooltip" hidden></div>
+<div id="status" class="sr" role="status"></div>
+<script>
+'use strict';
+const $ = selector => document.querySelector(selector);
+const dom = (tag, cls, label) => {
+  const node = document.createElement(tag);
+  node.className = cls;
+  if (tag === 'button') node.type = 'button';
+  if (label) node.textContent = label;
+  return node;
+};
+const icon = id => {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const use = document.createElementNS(svg.namespaceURI, 'use');
+  svg.setAttribute('class','icon');
+  svg.setAttribute('aria-hidden','true');
+  use.setAttribute('href','#'+id);
+  svg.append(use);
+  return svg;
+};
+const main = $('main'), tree = $('#tree'), panel = $('#panel'), nav = $('nav'), drawer = $('#drawer');
+const motion = $('#motion'), all = $('#all'), tip = $('#tip'), status = $('#status');
+const mobile = matchMedia('(max-width:780px)'), preference = matchMedia('(prefers-reduced-motion:reduce)');
+const touch = matchMedia('(pointer:coarse)');
+const groups = [], entries = [];
+let indicated, flagged, tipTarget, timeout, manualMotion = false;
+function clearHighlight(){
+  clearTimeout(timeout);
+  if (flagged) flagged.classList.remove('here');
+  flagged = null;
+}
+function setMotion(reduce){
+  clearHighlight();
+  motion.setAttribute('aria-checked', String(reduce));
+  document.documentElement.classList.toggle('reduced', reduce);
+}
+motion.onclick=()=>{ manualMotion = true; setMotion(motion.getAttribute('aria-checked') !== 'true'); };
+preference.addEventListener('change',()=>{ if(!manualMotion) setMotion(preference.matches); });
+setMotion(preference.matches);
+function hideTip(){
+  tip.hidden=true;
+  tipTarget=null;
+}
+function clipped(link){
+  const name = link.firstElementChild;
+  return name.clientWidth > 0 && name.scrollWidth > name.clientWidth + 1;
+}
+function showTip(link){
+  hideTip();
+  if(!clipped(link)) return;
+  tipTarget = link;
+  tip.textContent=link.textContent;
+  tip.hidden=false;
+  const r=link.getBoundingClientRect(), h=tip.offsetHeight, w=tip.offsetWidth;
+  const left = r.left-w-15;
+  const clamp = (val, min, max) => Math.min(max,Math.max(min,val));
+  tip.style.left = clamp(left>12 ? left : r.left, 12, innerWidth-w-12)+'px';
+  tip.style.top = clamp(left>12 ? r.top+(r.height-h)/2 : r.bottom+h+12 < innerHeight ? r.bottom+5 : r.top-h-5, 8,innerHeight-h-8)+'px';
+}
+function makeVisible(button){
+  const r=button.getBoundingClientRect(), container=nav.getBoundingClientRect();
+  if(r.top < container.top) nav.scrollTop+=r.top-container.top;
+  if(r.bottom > container.bottom) nav.scrollTop+=r.bottom-container.bottom;
+}
+function track(force=false){
+  const line=main.getBoundingClientRect().top+40;
+  let match = entries[0];
+  for (const item of entries){
+    if(item.target.getBoundingClientRect().top <= line) match=item;
+    else break;
+  }
+  if(match.group.items.hidden) match=match.group.parent;
+  if(indicated===match && !force) return;
+  if(indicated) indicated.link.removeAttribute('aria-current');
+  indicated=match;
+  match.link.setAttribute('aria-current','location');
+  if(!panel.contains(document.activeElement) && !tipTarget) makeVisible(match.link);
+}
+function closeDrawer(){
+  hideTip();
+  if (drawer.open) drawer.close();
+}
+function jump(target){
+  closeDrawer();
+  clearHighlight();
+  const top = main.scrollTop + target.getBoundingClientRect().top - main.getBoundingClientRect().top - 16;
+  main.scrollTo({top,behavior:'instant'});
+  void target.offsetWidth;
+  flagged=target;
+  target.classList.add('here');
+  timeout=setTimeout(clearHighlight,document.documentElement.classList.contains('reduced')?1300:710);
+  status.textContent='已定位到'+target.dataset.label;
+  track();
+}
+function updateClipping(){
+  if (mobile.matches && !drawer.open) return;
+  for (const {link,more} of entries){
+    more.hidden=true;
+    more.hidden=!clipped(link);
+  }
+}
+function updateTree(){
+  hideTip();
+  const folded = groups.every(group=>group.items.hidden);
+  all.textContent = folded ? '全部展开' : '全部折叠';
+  updateClipping();
+  track(true);
+}
+function toggle(group, open){
+  group.items.hidden=!open;
+  group.fold.setAttribute('aria-expanded', String(open));
+  group.fold.setAttribute('aria-label', (open?'折叠':'展开')+'目录组「'+group.name+'」');
+}
+function addEntry(target, row, group){
+  const label = target.textContent;
+  target.dataset.label=label;
+  const link = dom('button','jump');
+  link.append(dom('span','name',label));
+  link.setAttribute('aria-controls',target.id);
+  const more=dom('button','touch-more');
+  more.append(icon('more'));
+  more.setAttribute('aria-label','查看完整标题「'+label+'」');
+  more.hidden=true;
+  row.append(link,more);
+  link.onclick=()=>jump(target);
+  link.onpointerenter=e=>{ if(e.pointerType !== 'touch') showTip(link); };
+  link.onpointerleave=()=>{ if(document.activeElement!==link || !link.matches(':focus-visible')) hideTip(); };
+  link.onfocus=()=>{ if(link.matches(':focus-visible')) showTip(link); };
+  link.onblur=hideTip;
+  more.onclick=()=>{ if(tipTarget===link) hideTip(); else showTip(link); };
+  more.onblur=hideTip;
+  const item={target,link,more,group};
+  entries.push(item);
+  return item;
+}
+document.querySelectorAll('article section').forEach((section,index)=>{
+  const target = section.querySelector('h2');
+  const li=dom('li','group'), row=dom('div','row chapter'), fold=dom('button','fold'), items=dom('ul','children');
+  items.id='chapters-'+index;
+  fold.append(icon('right'));
+  fold.setAttribute('aria-controls',items.id);
+  row.append(fold);
+  const group={name:target.textContent,fold,items};
+  group.parent=addEntry(target,row,group);
+  groups.push(group);
+  const number=dom('span','index',String(index+1).padStart(2,'0'));
+  number.setAttribute('aria-hidden','true');
+  target.prepend(number);
+  for(const sub of section.querySelectorAll('h3')){
+    const subrow=dom('li','row');
+    addEntry(sub,subrow,group);
+    items.append(subrow);
+  }
+  li.append(row,items);
+  tree.append(li);
+  toggle(group,true);
+  fold.onclick=()=>{
+    toggle(group,items.hidden);
+    updateTree();
+  };
+});
+all.onclick=()=>{
+  const open=groups.every(group=>group.items.hidden);
+  for(const group of groups) toggle(group,open);
+  updateTree();
+  status.textContent=open?'目录已全部展开':'目录已全部折叠，正文保持原位';
+};
+$('.top').onclick=()=>{
+  closeDrawer(); clearHighlight(); main.scrollTop=0; nav.scrollTop=0;
+  track(); status.textContent='已回到文档开头';
+};
+function openDrawer(){
+  drawer.showModal();
+  updateClipping();
+  $('.close').focus({preventScroll:true});
+  makeVisible(indicated.link);
+}
+$('.open').onclick=openDrawer;
+$('.mobile-cta').onclick=openDrawer;
+$('.close').onclick=closeDrawer;
+drawer.addEventListener('close',hideTip);
+drawer.onclick=e=>{if(e.target===drawer && e.clientX<drawer.getBoundingClientRect().left) closeDrawer();};
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('.touch-more,#tip,.jump')) hideTip();});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape' && !tip.hidden){e.preventDefault();hideTip();}
+});
+tree.addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey) return;
+  const group = groups.find(g=>g.fold.closest('.group').contains(e.target));
+  if(!group) return;
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+    const open=e.key==='ArrowRight';
+    e.preventDefault();
+    if(!open && group.items.contains(e.target)) group.parent.link.focus();
+    toggle(group,open);
+    updateTree();
+    return;
+  }
+  if(!['ArrowUp','ArrowDown','Home','End'].includes(e.key)) return;
+  e.preventDefault();
+  const links=entries.filter(item=>item.link.offsetWidth>0).map(item=>item.link);
+  const current=links.indexOf(e.target.closest('.row').querySelector('.jump'));
+  const desired=e.key==='Home'?0:e.key==='End'?links.length-1:current+(e.key==='ArrowUp'?-1:1);
+  const dest=links[Math.min(links.length-1,Math.max(0,desired))];
+  makeVisible(dest); dest.focus({preventScroll:true});
+});
+nav.addEventListener('scroll',()=>{if(tipTarget && document.activeElement!==tipTarget)hideTip();else if(tipTarget)showTip(tipTarget);});
+main.addEventListener('scroll',()=>track(),{passive:true});
+function layout(){
+  hideTip();
+  const article=$('article'), last=entries.at(-1).target;
+  article.style.paddingBottom=Math.max(48, main.clientHeight - 16 - (article.querySelector('section:last-child p:last-child').getBoundingClientRect().bottom-last.getBoundingClientRect().top))+'px';
+  updateClipping();track(true);
+}
+function adapt(){
+  closeDrawer();
+  if (mobile.matches) drawer.append(panel,tip);
+  else { $('.stage').append(panel); document.body.append(tip); }
+  layout();
+}
+mobile.addEventListener('change',adapt);
+touch.addEventListener('change',updateClipping);
+window.addEventListener('resize',layout);
+adapt();
+updateTree();
+</script>
+</body>
+</html>

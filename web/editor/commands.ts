@@ -12,17 +12,41 @@ export const blockCommands = [
   ['h4','四级标题','H4','h4','heading title 标题4 bt4'],
   ['h5','五级标题','H5','h5','heading title 标题5 bt5'],
   ['h6','六级标题','H6','h6','heading title 标题6 bt6'],
-  ['bullet','无序列表','list','lb','bullet list liebiao'],
+  ['bullet','无序列表','list','lb','bullet list liebiao wxlb'],
   ['ordered','有序列表','ordered','szlb','数字列表 ordered list liebiao'],
   ['task','待办列表','task','dblb','task todo 任务清单 daiban'],
   ['quote','引用','quote','yswz','引述文字 quote yinyong'],
   ['image','图片','image','tp','image tupian photo'],
   ['file','附件','attach','fj','attachment file fujian'],
-  ['table','普通表格','table','jdbg','简单表格 table biaoge'],
+  ['table','普通表格','table','jdbg','简单表格 table simpletable biaoge'],
   ['code','代码块','code','dmpd','代码片段 code daima'],
   ['toc','页面目录','outline','toc','yemianmulu ymml mulu'],
+  ['date','当前日期','today','rq','today riqi 今天'],
+  ['time','当前时间','clock','sj','shijian'],
+  ['week','当前星期几','today','xq','xingqi 周几'],
+  ['now','当前日期和时间','clock','xz','xianzai 现在'],
   ['rule','分割线','rule','fgx','divider horizontal rule fengexian'],
 ]
+
+// The first number is the column count. Reject overlarge requests instead
+// of silently clamping them or substituting the default table.
+export function tableSize(query: string) {
+  const size = /^(10|[1-9])[x*×](10|[1-9])$/i.exec(query.trim())
+  if (size) return { cols: Number(size[1]), rows: Number(size[2]) }
+}
+
+// Materialize the time when the command is confirmed, in device local time.
+export function localStamp(key: string, now = new Date()) {
+  const two = (n: number) => String(n).padStart(2, '0')
+  const date = [now.getFullYear(), two(now.getMonth()+1), two(now.getDate())].join('-')
+  const time = [now.getHours(), now.getMinutes(), now.getSeconds()].map(two).join(':')
+  switch (key) {
+    case 'date': return date
+    case 'time': return time
+    case 'week': return '星期' + '日一二三四五六'[now.getDay()]
+    case 'now': return date + ' ' + time
+  }
+}
 
 // Bound the scan to the current command, even at the end of a long chapter.
 export function typedCommand(pos: ResolvedPos): MenuQuery | undefined {
@@ -45,6 +69,8 @@ export function typedCommand(pos: ResolvedPos): MenuQuery | undefined {
 export function menuOptions(menu: MenuQuery, pages: Map<string,Page>) {
   const q = menu.query.trim().toLowerCase()
   if (menu.kind !== 'reference') {
+    const size = tableSize(q)
+    if (size) return [{key: 'table', label: `表格 · ${size.cols} 列 ${size.rows} 行`, sign: 'table', hint: '/' + q}]
     const rank = ([key, , , alias]: string[]) =>
       key === q || alias === q ? 0 : key.startsWith(q) || alias.startsWith(q) ? 1 : 2
     return blockCommands.filter(c => c.join(' ').toLowerCase().includes(q))

@@ -13,6 +13,24 @@
   padding-block: clamp(40px, 4.2vw, 70px) 35vh;
 }
 .editor-work > * { max-width: var(--ws-page-width); margin-inline: auto }
+.editor-page-details, .editor-page-details > * {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.editor-page-details {
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  margin-top: 7px;
+  min-height: 28px;
+  color: var(--ws-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.editor-page-details progress { width: 50px; height: 6px; accent-color: var(--ws-accent) }
+.editor-page-details button { min-height: 28px; padding: 2px 6px; margin-left: -6px }
+.editor-page-details button:hover { color: var(--ws-ink); background: var(--ws-surface) }
+.editor-page-details button[aria-pressed=true] { color: var(--ws-active); background: var(--ws-tint) }
 
 /* Formatting and block controls */
 .editor-toolbar, .editor-table-tools {

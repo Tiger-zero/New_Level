@@ -17,7 +17,7 @@ const inspect = (...args) => compose('exec', '-T', '--user', '1026:100', 'app', 
 const cli = (...args) => compose('exec', '-T', 'app', 'thinkflow', ...args)
 
 async function checkSite() {
-  assert.deepEqual(compose('ps', '--all', '--services').split('\n').sort(), ['app', 'postgres'])
+  assert.deepEqual(compose('ps', '--all', '--services').split('\n').sort(), ['app', 'collaboration', 'postgres'])
   assert.equal(inspect('printenv', 'PUID', 'PGID'), '1026\n100')
   const status = inspect('cat', '/proc/1/status')
   assert.match(status, /^Uid:\s+1026\s+1026\s+1026\s+1026$/m)

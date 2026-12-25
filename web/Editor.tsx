@@ -1,8 +1,11 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { EditorContent, useEditor, useEditorState, type Editor as TiptapEditor } from '@tiptap/react'
 import { Fragment, type Node as PMNode } from '@tiptap/pm/model'
-import { uuid, type Page } from './data'
-import { menuOptions, typedCommand, type MenuQuery } from './editor/commands'
+import { uuid, type Doc, type Page, type RoomState } from './data'
+import { liveExtensions, LiveBar, useLive } from './live'
+import { localStamp, menuOptions, tableSize, typedCommand, type MenuQuery } from './editor/commands'
+import { PageDetails, useEditProtection } from './editor/PageDetails'
+import { Icon as WorkspaceIcon } from './icons'
 import { blockEdit, type BlockEdit } from './editor/changes'
 import { closeHistory } from '@tiptap/pm/history'
 import { TextSelection } from '@tiptap/pm/state'
@@ -23,6 +26,7 @@ interface Props {
   desktopOutline: boolean, outlineDrawerOpen: boolean, onCloseOutline: () => void,
   initialOutline?: {id:string, level:number, text:string}[],
   content: any, readOnly?: boolean, jump?: {id: string, seq: number},
+  onRoom?: (room: RoomState) => void
   onChange: (patch: BlockEdit, before: PMNode, after: PMNode) => void
   onUpload: (file: File) => Promise<{id: string, name: string, mime: string}>
 }
@@ -90,7 +94,11 @@ function Editor(props: Props) {
   const composing = useRef(false)
   const gutterFrame = useRef(0)
   const locator = useRef<Animation | null>(null)
-  const readOnly = !!props.readOnly
+  const protection = useEditProtection(props.userId, props.pageId, props.readOnly)
+  const live = useLive(props.pageId, !!props.onRoom)
+  const ready = !live || (live.ready && !live.lost)
+  const readOnly = !!props.readOnly || protection.locked || !ready
+  const extensions = useMemo(() => liveExtensions(manuscriptExtensions, live), [live?.extensions])
   const actions = useRef<{
     update:(view:EditorView)=>void, key:(e:KeyboardEvent, v:EditorView)=>boolean,
     fileDrop:(files:File[], pos:number)=>void, pasteFiles:(files:PasteFile[])=>void,
@@ -98,8 +106,8 @@ function Editor(props: Props) {
   const editor = useEditor({
     // Wait until the lazy component has mounted before creating the editor view.
     immediatelyRender: false,
-    extensions: manuscriptExtensions,
-    content: props.content ?? {type:'doc', content:[{type:'paragraph'}]},
+    extensions,
+    content: live ? undefined : props.content ?? {type:'doc', content:[{type:'paragraph'}]},
     editable: !readOnly,
     shouldRerenderOnTransaction: false,
     editorProps: {
@@ -118,12 +126,12 @@ function Editor(props: Props) {
         },
       },
       handlePaste(view,e) {
-        if (propsRef.current.readOnly) return false
+        if (!view.editable) return false
         return pasteMedia(view,e,items=>actions.current.pasteFiles(items),setNotice)
       },
       handleDrop(view,e) {
         const files = Array.from(e.dataTransfer?.files || [])
-        if (!files.length || propsRef.current.readOnly) return false
+        if (!files.length || !view.editable) return false
         actions.current.fileDrop(files,view.posAtCoords({left:e.clientX,top:e.clientY})?.pos ?? view.state.selection.from)
         return true
       },
@@ -155,11 +163,16 @@ function Editor(props: Props) {
           setOutline(old => equalOutline(old,next) ? old : next)
         }
       }
-      // A desktop upload can finish in reading mode. Every accepted change
-      // must reach the writer before the next position-based patch.
-      propsRef.current.onChange(patch, before, after)
+      // A room handles both local and remote transactions. Only ordinary
+      // pages feed the positional patches into the local draft journal.
+      if (!live) propsRef.current.onChange(patch, before, after)
     },
   })
+  useLayoutEffect(() => {
+    if (!live || !editor) return
+    const {dirty, lost, ready, version} = live
+    props.onRoom?.({dirty, lost, ready, version, currentDoc: () => editor.getJSON() as Doc})
+  }, [editor,props.onRoom,live?.dirty,live?.lost,live?.ready,live?.version])
   const { numbers, toggleNumbering } = useHeadingNumbers(editor, outline)
   const inlineMenu = menu?.kind === 'slash' || menu?.kind === 'reference'
   const activeOption = menu && options[menu.selected] ? 'editor-command-' + menu.selected : undefined
@@ -209,7 +222,7 @@ function Editor(props: Props) {
     // Coalesce layout reads, but keep the slash menu current for the next key.
     if (!gutterFrame.current) gutterFrame.current = requestAnimationFrame(() => {
       gutterFrame.current = 0
-      if (!view.isDestroyed && view.hasFocus() && !composing.current && !propsRef.current.readOnly)
+      if (!view.isDestroyed && view.editable && view.hasFocus() && !composing.current)
         showGutter(view,currentBlock(view).pos)
     })
     if (empty || !($from.parent.isTextblock)) setFloating(null)
@@ -237,13 +250,13 @@ function Editor(props: Props) {
     }
   }, [editor])
   useEffect(() => {
-    if (!editor) return
+    if (!editor || !ready) return
     const initial = chapters(editor.state.doc)
     setOutline(cached => equalOutline(cached,initial) ? cached : initial)
     applyFold(editor.view,readFolds())
     const page = pageKey()
     storedFiles(page).then(restored => { if (alive.current && pageKey()===page) setFiles(restored) }).catch(()=>{})
-  },[editor])
+  },[editor,ready])
   useLayoutEffect(() => {
     editor?.setEditable(!readOnly, false)
     if (!readOnly) return
@@ -310,7 +323,7 @@ function Editor(props: Props) {
     window.addEventListener('hashchange',follow)
     return () => { cancelAnimationFrame(frame); window.removeEventListener('hashchange',follow) }
   },[editor])
-  useEffect(() => { if (editor && props.jump?.id) jumpFn.current(props.jump.id,true) },[editor,props.jump?.seq,props.jump?.id])
+  useEffect(() => { if (editor && ready && props.jump?.id) jumpFn.current(props.jump.id,true) },[editor,ready,props.jump?.seq,props.jump?.id])
   useEffect(() => {
     if (!editor) return
     const collect = () => Array.from(editor.view.dom.querySelectorAll<HTMLElement>(
@@ -470,7 +483,7 @@ function Editor(props: Props) {
   actions.current.pasteFiles=items=>queueFiles(items.map(item=>item.file),editor?.state.selection.from ?? 0,undefined,items)
   actions.current.fileDrop=queueFiles
   function choose(key:string) {
-    if (!editor) return
+    if (!editor?.isEditable) return
     const m=menuRef.current
     setMenu(null); setFloating(null); setBlockMenu(null)
     if (m?.kind === 'reference') {
@@ -509,7 +522,14 @@ function Editor(props: Props) {
       case 'task': success=chain.toggleTaskList().run(); break
       case 'quote': success=chain.toggleBlockquote().run(); break
       case 'code': success=chain.toggleCodeBlock().run(); break
-      case 'table': success=chain.insertTable({rows:3,cols:3,withHeaderRow:true}).run(); break
+      case 'table': {
+        const size = tableSize(m?.query ?? '') ?? {rows: 3, cols: 3}
+        success = chain.insertTable({...size, withHeaderRow: true}).run()
+        break
+      }
+      case 'date': case 'time': case 'week': case 'now':
+        success = chain.insertContent({type: 'text', text: localStamp(key)}).run()
+        break
       case 'image': case 'file':
         chain.run(); editor.view.focus(); openFiles(key==='image' ? 'image':'attachment',editor.state.selection.from); return
     }
@@ -521,6 +541,18 @@ function Editor(props: Props) {
   actions.current.key = (event, view) => {
     if (readOnly || composing.current || view.composing || event.isComposing || event.keyCode===229) return false
     const m=menuRef.current
+    if (!m && event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
+      const {$from, $to} = view.state.selection
+      // Only handle a paragraph directly in a task. Keep native code-block
+      // and table commands, and never toggle an ancestor of a nested task.
+      if ($from.depth > 1 && $from.parent.type.name === 'paragraph' && $from.sameParent($to)) {
+        const task = $from.node(-1)
+        if (task.type.name === 'taskItem') {
+          view.dispatch(view.state.tr.setNodeAttribute($from.before(-1), 'checked', !task.attrs.checked))
+          return true
+        }
+      }
+    }
     if (!m && editor && (event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey &&
         /^Digit[0-6]$/.test(event.code) && ['paragraph','heading'].includes(view.state.selection.$from.parent.type.name)) {
       const level = Number(event.code.slice(-1))
@@ -619,8 +651,10 @@ function Editor(props: Props) {
   const isHeadingMenu=blockMenu && outline.find(c=>c.id===blockMenu.id)
   return <div className={'editor-manuscript'+(props.desktopOutline?'':' outline-closed')+(outline.length || props.subpages.length?'':' outline-empty')+(readOnly?' is-reading':'')}>
     <div className="editor-work">
+      {live && <LiveBar live={live} editor={editor}/>}
       <div className="ws-doc-heading">
         <h1 title={props.title}>{props.title}</h1>
+        {editor && <PageDetails editor={editor} locked={protection.locked} toggle={props.readOnly ? undefined : protection.toggle}/>}
       </div>
       {!readOnly && <div className="editor-controls">
         <div className="editor-toolbar" role="toolbar" aria-label="正文工具栏">
@@ -692,9 +726,11 @@ function Editor(props: Props) {
           onKeyDown={e=>{if (editor && actions.current.key(e.nativeEvent,editor.view)) e.preventDefault()}}/>}
       <div className="editor-options" id="editor-commands" role="listbox" aria-label={menu.kind==='reference'?'引用页面':'插入内容块'}>{options.map(({key,label,sign,hint},i)=>
         <button type="button" key={key} ref={i===menu.selected ? selectedOption : null} id={'editor-command-'+i} tabIndex={-1} role="option" title={label+' · '+hint} aria-selected={i===menu.selected} className={'editor-option'+(i===menu.selected?' selected':'')} onMouseDown={e=>e.preventDefault()} onClick={()=>choose(key)}>
-          <b aria-hidden="true">{sign === 'T' || sign.startsWith('H') ? sign : <Icon name={sign} size={18}/>}</b><span>{label}</span><small aria-hidden="true">{hint}</small>
+          <b aria-hidden="true">{sign === 'T' || sign.startsWith('H') ? sign :
+            sign === 'clock' || sign === 'today' ? <WorkspaceIcon name={sign}/> : <Icon name={sign} size={18}/>}</b><span>{label}</span><small aria-hidden="true">{hint}</small>
         </button>)}
-        {!options.length && <span>{menu.kind==='reference'?'没有匹配的页面':'没有匹配的内容块'}</span>}</div>
+        {!options.length && <span>{menu.kind==='reference'?'没有匹配的页面':
+          /^\d+[x*×]/i.test(menu.query) ? '先写列数再写行数，如 /5x2。行列均为 1 至 10。' : '没有匹配的内容块'}</span>}</div>
       <div className="editor-palette-hint">
         <span><kbd>↑</kbd><kbd>↓</kbd> 选择</span><span><kbd>↵</kbd> 确认</span><span><kbd>Esc</kbd> 关闭</span>
         <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => {

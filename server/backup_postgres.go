@@ -259,6 +259,17 @@ func (a *App) restoreBackup(ctx context.Context, conn *pgx.Conn, id string) erro
 		if tag.RowsAffected() != 1 {
 			return errors.New("恢复库的备份设置不完整")
 		}
+		// Older backups predate real-time editing. Newer ones can contain
+		// a committed batch not yet represented in page_versions.
+		var live bool
+		if err = tx.QueryRow(ctx, "SELECT to_regclass('public.live_documents') IS NOT NULL").Scan(&live); err != nil {
+			return err
+		}
+		if live {
+			if err = a.recoverLive(ctx, tx); err != nil {
+				return err
+			}
+		}
 		_, err = tx.Exec(ctx, "DROP SCHEMA thinkflow_restore_in_progress")
 		return err
 	})

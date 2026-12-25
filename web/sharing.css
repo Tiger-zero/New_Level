@@ -1,0 +1,136 @@
+.ws-dialog:has(.share-panel) { width: min(540px, calc(100vw - 24px)) }
+.share-panel, .share-pane { display: grid; gap: 14px; min-width: 0 }
+.share-pane > *, .share-panel > * { min-width: 0 }
+.share-line, .share-url { display: flex; gap: 8px; align-items: center; justify-content: space-between }
+.share-heading { margin-top: -6px; color: var(--ws-secondary) }
+.share-heading strong { min-width: 0; flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500 }
+.share-heading span, .guest-mode {
+  flex: none;
+  color: var(--ws-active);
+  background: var(--ws-tint);
+  font-size: 12px;
+  border-radius: 5px;
+  padding: 3px 8px;
+}
+.share-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--ws-line);
+  gap: 12px;
+}
+.ws-dialog .share-tabs button:not(.ws-icon) {
+  border: 0;
+  background: transparent;
+  border-radius: 0;
+  padding: 8px 6px;
+  border-bottom: 2px solid transparent;
+  font-size: 14px;
+}
+.ws-dialog .share-tabs button[aria-pressed=true]:not(.ws-icon) {
+  color: var(--ws-active);
+  border-bottom-color: var(--ws-active);
+}
+.share-pane p, .share-panel p { margin: 0; color: var(--ws-secondary); line-height: 1.65 }
+.share-pane .share-hint, .share-pane small, .share-pane .share-line span, .share-pane dt {
+  color: var(--ws-muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+.share-pane [role=alert], .share-panel [role=alert], .share-pane [role=status] { color: var(--ws-active) }
+.share-pane fieldset { margin: 0; padding: 0; border: none; display: grid; gap: 8px }
+.share-pane legend { font-weight: 600; margin-bottom: 8px; padding: 0 }
+.share-pane .share-choice {
+  display: flex;
+  gap: 12px;
+  cursor: pointer;
+  align-items: center;
+  padding: 11px 14px;
+  border: 1px solid var(--ws-border);
+  border-radius: 8px;
+}
+.share-pane .share-choice:has(:checked) {
+  border-color: var(--ws-button);
+  background: color-mix(in srgb, var(--ws-tint) 40%, var(--ws-paper));
+}
+.ws-dialog .share-choice input[type=radio] { margin: 0; width: 15px; min-height: 0; height: 15px; flex: none }
+.share-choice strong { font-size: 14px; display: block; margin-bottom: 2px }
+.share-url button { flex: none }
+.share-pane .share-warning, .guest-update {
+  font-size: 13px;
+  background: #fff6e3;
+  color: #80501a;
+  padding: 9px 12px;
+  border-radius: 6px;
+}
+.share-pane textarea {
+  border: 1px solid var(--ws-border);
+  background: var(--ws-paper);
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.7;
+  resize: vertical;
+}
+.share-pane .share-line label { display: flex; gap: 6px; align-items: center }
+.share-pane .share-line input { margin: 0 }
+.share-pane article { border-top: 1px solid var(--ws-line); padding-top: 12px; display: grid; gap: 8px }
+.share-pane article p, .share-pane dd { white-space: pre-wrap; color: var(--ws-text) }
+.share-pane dl { display: grid; gap: 10px; margin: 0 }
+.share-pane dd { margin: 2px 0 0 }
+.share-pane blockquote {
+  margin: 0;
+  border-left: 2px solid var(--ws-strong);
+  color: var(--ws-secondary);
+  background: var(--ws-surface);
+  font-size: 13px;
+  padding: 8px 12px;
+}
+.guest-bar, .guest-actions, .guest-tools, .guest-update { display: flex; align-items: center; gap: 8px }
+.guest-bar {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  background: var(--ws-paper);
+  border-bottom: 1px solid var(--ws-line);
+  padding: 10px clamp(16px,4vw,64px);
+  min-height: 56px;
+}
+.guest-bar .ws-brand { font-size: 16px; margin-right: 8px }
+.guest-bar .ws-brand img { width: 24px; height: 24px }
+.guest-actions { margin-left: auto }
+.guest-bar button:not(.ws-primary), .guest-tools button {
+  padding: 7px 10px;
+  color: var(--ws-secondary);
+}
+.guest-bar button:not(.ws-primary):hover, .guest-tools button:hover { background: var(--ws-hover); color: var(--ws-ink) }
+.guest-sheet { width: min(760px, 100% - 48px); margin: clamp(32px,6vw,84px) auto 20vh; overflow-wrap: anywhere }
+.guest-sheet > h1 { font-size: clamp(26px,4vw,34px); line-height: 1.35; margin: 0; color: var(--ws-ink) }
+.guest-meta { color: var(--ws-muted); font-size: 13px; margin: 10px 0 24px }
+.guest-tools {
+  border-block: 1px solid var(--ws-line);
+  padding-block: 4px;
+  gap: 2px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  margin-bottom: 20px;
+}
+.guest-sheet .editor-prose > * { scroll-margin-top: 76px }
+.guest-update { margin-bottom: 14px; justify-content: space-between }
+.guest-update button { flex: none; font-weight: 600; text-decoration: underline; text-underline-offset: 3px }
+@media (max-width: 560px) {
+  .share-pane textarea, .ws-dialog .share-url input { font-size: 16px }
+  .share-tabs { gap: 5px }
+  .guest-bar { padding: 8px 12px; gap: 5px }
+  .guest-bar:has(.guest-actions) .ws-brand { font-size: 0; gap: 0; margin-right: 2px }
+  .guest-bar button { min-height: 38px; font-size: 13px }
+  .guest-bar button:not(.ws-primary), .guest-actions .ws-primary { padding: 6px 8px }
+  .guest-actions { gap: 2px }
+  .guest-sheet { width: calc(100% - 36px) }
+  .guest-tools button { font-size: 13px; padding: 7px 5px }
+}
+@media (max-width: 345px) {
+  .guest-bar:has(.guest-actions) .ws-brand { display: none }
+  .guest-bar button:not(.ws-primary) { padding-inline: 5px }
+  .share-tabs { gap: 1px }
+}

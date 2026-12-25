@@ -21,6 +21,41 @@ type searchPlanNode struct {
 	Children []searchPlanNode `json:"Plans"`
 }
 
+func TestSearchSubtree(t *testing.T) {
+	a := testApp(t)
+	c, other := newPagesClient(t, a), newPagesClient(t, a)
+	paragraph := M{"type": "paragraph", "content": []M{{"type": "text", "text": "abc"}}}
+	noisy := make([]M, 101)
+	for i := range noisy {
+		noisy[i] = paragraph
+	}
+	c.call(t, "POST", "pages", M{"title": "A", "doc": M{"type": "doc", "content": noisy}}, 201)
+	root := c.create(t, "abc", nil)
+	child := c.create(t, "abc", root)
+	leaf := parsePageResult[pageSnapshot](t, c.call(t, "POST", "pages", M{
+		"title": "Z", "parentId": child, "doc": M{"type": "doc", "content": []M{paragraph}},
+	}, 201))
+	const search = "search?q=abc"
+	all := parsePageResult[[]searchHit](t, c.call(t, "GET", search, nil, 200))
+	if len(all) != 100 || slices.ContainsFunc(all, func(h searchHit) bool { return h.PageID == leaf.ID }) {
+		t.Fatal("expected grandchild to fall outside the workspace cap")
+	}
+	path := search + "&root=" + root
+	hits := parsePageResult[[]searchHit](t, c.call(t, "GET", path, nil, 200))
+	if len(hits) != 3 || hits[2].PageID != leaf.ID || hits[2].BlockID == nil {
+		t.Fatal("expected root, child and grandchild body", hits)
+	}
+	other.create(t, "abc", nil)
+	if got := parsePageResult[[]searchHit](t, other.call(t, "GET", path, nil, 200)); len(got) != 0 {
+		t.Fatal("another owner's page cannot be the search root", got)
+	}
+	c.call(t, "GET", search+"&root=invalid", nil, 400)
+	c.call(t, "DELETE", "pages/"+child, nil, 200)
+	if got := parsePageResult[[]searchHit](t, c.call(t, "GET", path, nil, 200)); len(got) != 1 || got[0].PageID != root {
+		t.Fatal("trash in results", got)
+	}
+}
+
 func (p searchPlanNode) steps() []string {
 	name := p.Index
 	if name == "" {
@@ -69,7 +104,7 @@ func TestSearchPlan(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			if err := insertVersion(ctx, tx, owner, id, 1, doc, nil, nil); err != nil {
+			if err := insertVersion(ctx, tx, owner, id, 1, doc, versionRequest{}); err != nil {
 				return err
 			}
 		}
@@ -93,7 +128,7 @@ func TestSearchPlan(t *testing.T) {
 	t.Logf("PostgreSQL %s locale=%s documents=150 blocks=30000", version, locale)
 	measure := func(profile, term string) {
 		t.Helper()
-		sql, pattern := searchQuery(term)
+		sql, pattern := searchQuery(term, false)
 		var report []struct {
 			Execution float64        `json:"Execution Time"`
 			Plan      searchPlanNode `json:"Plan"`

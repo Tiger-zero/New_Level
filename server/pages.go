@@ -47,6 +47,7 @@ type pageSnapshot struct {
 	InstanceID string          `json:"instanceId"`
 	Doc        json.RawMessage `json:"doc"`
 	Outline    []outlineItem   `json:"outline"`
+	Live       bool            `json:"live"`
 }
 
 func (a *App) listPages(w http.ResponseWriter, r *http.Request) error {
@@ -63,13 +64,13 @@ func (a *App) listPages(w http.ResponseWriter, r *http.Request) error {
 
 func (a *App) getPage(w http.ResponseWriter, r *http.Request) error {
 	var page pageSnapshot
-	err := a.db.QueryRow(r.Context(), `SELECT `+pageFields+","+instanceField+`,v.doc
-        FROM pages p JOIN page_versions v ON (v.page_id,v.version)=(p.id,p.head_version)
+	err := a.db.QueryRow(r.Context(), `SELECT `+pageFields+","+instanceField+`,COALESCE(d.pending,v.doc),`+editableShare+currentPage+`
         WHERE p.id=$1 AND p.owner_id=$2 AND p.deleted_at IS NULL`, r.PathValue("id"), ownerID(r)).
-		Scan(&page.ID, &page.Title, &page.ParentID, &page.DeletedAt, &page.Position, &page.Version, &page.InstanceID, &page.Doc)
+		Scan(&page.ID, &page.Title, &page.ParentID, &page.DeletedAt, &page.Position, &page.Version, &page.InstanceID, &page.Doc, &page.Live)
 	if err != nil {
 		return pageError(err)
 	}
+	page.Live = page.Live && a.live != nil
 	page.Outline, err = pageOutline(page.Doc)
 	if err != nil {
 		return err
@@ -206,7 +207,7 @@ func (a *App) createPageFromDoc(w http.ResponseWriter, r *http.Request, page pag
 		if err != nil {
 			return err
 		}
-		return insertVersion(ctx, tx, owner, page.ID, page.Version, doc, nil, nil)
+		return insertVersion(ctx, tx, owner, page.ID, page.Version, doc, versionRequest{})
 	})
 	if err != nil {
 		return err
@@ -303,28 +304,35 @@ func (a *App) updatePage(w http.ResponseWriter, r *http.Request) error {
 
 func (a *App) deletePage(w http.ResponseWriter, r *http.Request) error {
 	ctx, owner, id := r.Context(), ownerID(r), r.PathValue("id")
-	var deleted int64
+	var deleted []string
+	var rooms []string
 	err := a.write(ctx, func(tx pgx.Tx) error {
 		if err := lockTree(ctx, tx, owner); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `WITH RECURSIVE tree AS (
+		rows, err := tx.Query(ctx, `WITH RECURSIVE tree AS (
             SELECT id FROM pages WHERE id=$1 AND owner_id=$2 AND deleted_at IS NULL
             UNION ALL SELECT p.id FROM pages p JOIN tree ON p.parent_id=tree.id WHERE p.owner_id=$2 AND p.deleted_at IS NULL
-        ) UPDATE pages SET deleted_at=now(),delete_batch=$3 WHERE id IN (SELECT id FROM tree)`, id, owner, uuid.NewString())
+        ) UPDATE pages SET deleted_at=now(),delete_batch=$3,
+            share_token_hash=NULL,share_mode=NULL,share_instance_id=NULL WHERE id IN (SELECT id FROM tree) RETURNING id`, id, owner, uuid.NewString())
 		if err != nil {
 			return err
 		}
-		deleted = tag.RowsAffected()
-		if deleted == 0 {
+		deleted, err = pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
+		if len(deleted) == 0 {
 			return fail(404, "页面不存在")
 		}
-		return nil
+		rooms, err = retireRooms(ctx, tx, deleted)
+		return err
 	})
 	if err != nil {
 		return err
 	}
-	return respond(w, 200, M{"deleted": deleted})
+	a.invalidateRooms(rooms)
+	return respond(w, 200, M{"deleted": len(deleted)})
 }
 
 func (a *App) restorePage(w http.ResponseWriter, r *http.Request) error {
