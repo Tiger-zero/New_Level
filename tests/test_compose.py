@@ -1,12 +1,14 @@
 """Mutate disposable copies and validate them with Docker Compose itself."""
+import os
 from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from scripts.check_compose import CACHE, LOCAL, NAS, OFFLINE, SOURCE, check
+from scripts.check_compose import CACHE, LOCAL, NAS, OFFLINE, SOURCE, check, render
 
 
 class ComposeTest(unittest.TestCase):
@@ -74,10 +76,22 @@ class ComposeTest(unittest.TestCase):
         self.reject(LOCAL, './data/app/backups:', './data/app/assets:', 'app mounts')
 
     def test_local_default_uid(self):
-        self.reject(LOCAL, 'PUID: "1000"', 'PUID: "0"', 'NAS identity defaults')
+        self.reject(LOCAL, '${PUID-1000}', '${PUID-0}', 'NAS identity defaults')
 
     def test_local_default_gid(self):
-        self.reject(LOCAL, 'PGID: "1000"', 'PGID: "1001"', 'NAS identity defaults')
+        self.reject(LOCAL, '${PGID-1000}', '${PGID-1001}', 'NAS identity defaults')
+
+    def test_local_literal_masks_export(self):
+        self.reject(LOCAL, '${PUID-1000}', '1000', 'ignored NAS identity override')
+
+    def test_local_identity_interpolation(self):
+        with patch.dict(os.environ, PUID='6001', PGID='6002'):
+            for identity in [{}, {'PUID': '1111'}, {'PGID': '2222'}, {'PUID': '', 'PGID': ''},
+                             {'PUID': '501', 'PGID': '20'}]:
+                with self.subTest(identity=identity):
+                    config = render(self.root, LOCAL, identity=identity)
+                    self.assertEqual(config['services']['app']['environment'],
+                                     {'PUID': '1000', 'PGID': '1000', **identity})
 
     def test_cache_cannot_change_identity(self):
         self.reject(CACHE, '      REDIS_URL:', '      PGID: "0"\n      REDIS_URL:', 'cache overlay changed')

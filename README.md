@@ -10,7 +10,7 @@
 
 ### 单文件部署
 
-**首次安装**，将[本地目录版 docker-compose.yml](nas/local/docker-compose.yml) 保存到 NAS 的私有空目录，例如 `/volume1/docker/thinkflow/`。文件已为应用填好 `PUID` 和 `PGID`，默认均为 `1000`。如需匹配指定的 NAS 账号，在首次启动前[修改这两个值](docs/deploy.md#nas-账号映射)。进入该目录执行一条命令即可。
+**首次安装**，将[本地目录版 docker-compose.yml](nas/local/docker-compose.yml) 保存到 NAS 的私有空目录，例如 `/volume1/docker/thinkflow/`。如需指定应用账号，首次启动前请在 [NAS 项目的环境变量](docs/deploy.md#nas-账号映射)中填写 `PUID` 和 `PGID`。未设置的项默认取 `1000`。进入该目录执行一条命令即可。
 
 ```sh
 docker compose up -d
@@ -83,7 +83,7 @@ docker compose up -d
 | 整站恢复与草稿 | 同一地址切换到恢复站、旧登录失效、同号版本冲突、旧草稿人工合并 | `node tests/e2e/restored-draft.mjs`，使用独立的源站与恢复站 |
 | 数据库初始化 | 中途退出、新站重启、凭据缺失、数据库与业务账号校验 | `node tests/e2e/postgres-init.mjs localhost/thinkflow:postgres-18.7`，仅使用临时卷 |
 | NAS 部署 | 空目录单文件启动、网页建号、手动与定时清理、重建容器、恢复重要版本和离线重试保护 | 预先加载两个本地镜像后执行 `E2E_WAIT_RETENTION=1 node tests/e2e/nas-compose.mjs`，脚本自行管理独立项目和账号 |
-| NAS 目录权限 | 空目录初始化、非 root 运行、自定义 UID/GID 与权限异常 | `node tests/e2e/nas-permissions.mjs`，使用本地镜像，可用 `THINKFLOW_IMAGE` 和 `THINKFLOW_POSTGRES_IMAGE` 指定测试镜像 |
+| NAS 目录权限 | 空目录初始化、非 root 运行、环境变量传入、上传附件与备份归属、权限异常 | `node tests/e2e/nas-permissions.mjs`，使用本地镜像，可用 `THINKFLOW_IMAGE` 和 `THINKFLOW_POSTGRES_IMAGE` 指定测试镜像 |
 | 备份期间并发访问 | 真实备份、16 个排队的写请求、正文读取和健康检查 | `node tests/e2e/backup-concurrency.mjs`，脚本会启动并清理独立项目 |
 | 备份与恢复 | 两容器启动、NAS 目录权限与非 root 进程、手动与定时备份、多标签通知确认、进程中断后补做、损坏检测、空目录恢复、拒绝覆盖 | `node tests/e2e/backup-compose.mjs`，在本机 Docker 守护进程和可绑定的临时目录中运行 |
 | 按需加载与缓存 | 登录页资源、离线模块、Redis 关闭、开启、中断和重连 | 构建后执行 `node tests/e2e/shell.mjs`，预先加载 `redis:7-alpine` 后执行 `node tests/e2e/cache-compose.mjs` |

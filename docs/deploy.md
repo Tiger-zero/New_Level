@@ -57,29 +57,32 @@ docker compose exec -T postgres psql -XAt -U postgres -d postgres -c "SELECT cur
 
 Go 进程在连接数据库和监听端口前切换到应用账号，默认 UID/GID 为 `1000:1000`。命名卷版直接以 `1000:1000` 启动。应用只读挂载凭据，使用普通数据库账号，无法读取数据库超级用户密码。
 
-目录版可用下列命令核对应用主进程。使用默认配置时，`Uid` 和 `Gid` 各列均为 `1000`，`CapEff` 为全零，`NoNewPrivs` 为 `1`。
-
-```sh
-docker compose exec -T --user 1000:1000 app grep -E '^(Uid|Gid|CapEff|NoNewPrivs):' /proc/1/status
-```
-
-`docker compose exec app id -u` 只显示新起命令的账号，目录版默认会显示 `0`。运行 `thinkflow` 管理命令时，程序会自动切换账号。进入容器手动排查请使用 `docker compose exec --user 1000:1000 app sh`。
-
 #### NAS 账号映射
 
-**默认无需修改。** 目录版在 `services.app.environment` 中预填了 `PUID: "1000"` 和 `PGID: "1000"`。若目标 NAS 账号的 UID 为 1026、主组 GID 为 100，首次启动前可按下方示例修改这两行。保留 `user: "0:0"`，无需修改 `postgres`，也无需创建 `.env`。
+目录版使用 Compose 项目环境中的 `PUID` 和 `PGID` 指定容器内应用的用户 ID 和主组 ID。对应的配置为 `${PUID-1000}` 和 `${PGID-1000}`。只有未设置的项才取默认值 `1000`，显式空值或非法值会导致启动失败。保留启动设置 `user: "0:0"`，无需修改 PostgreSQL。
 
-```yaml
-services:
-  app:
-    environment:
-      PUID: "1026"
-      PGID: "100"
+首次安装前可在 NAS 项目环境中填写两个数字。使用命令行时，可在当前终端导出变量，也可选用 Compose 同目录的 `.env` 文件。终端导出的值优先于 `.env`。例如，若 `id 用户名` 显示用户 ID 为 1026、主组 ID 为 100，可执行
+
+```sh
+export PUID=1026 PGID=100
+docker compose up -d
 ```
 
-- `PUID` 指定应用的用户 ID，`PGID` 指定主组 ID。两项均为正整数，可单独设置，省略的项默认为 `1000`。不可使用 `0`，`PUID` 也不可与数据库凭据文件的所有者相同（配套镜像为 `999`）。应用以非 root 身份直接启动时，若实际账号与显式配置冲突，启动会失败。
-- 普通 Docker 主机可用 `id 用户名` 查询目标账号。若使用 rootless Docker 或用户命名空间映射，请按实际映射填写容器内 ID。已存在的目录须通过所有权或 NAS 的 ACL 允许应用账号读写。排查时请将上方命令中的 `--user 1000:1000` 替换为实际 UID/GID。
-- 主组不是 `1000` 时，应用保留附加组 `1000`，以便读取业务数据库密钥。此设置不改变数据库文件的所有者。
+- 请在后续部署中保留同样的设置。若只在终端导出，打开新终端后需要重新设置。若 NAS 管理器不支持变量替换，可直接把 `app.environment` 下两项的值改成带引号的数字。写死数字后，Compose 会忽略同名项目变量。
+- 两项都须为正整数。不能用 `0`，也不能将 `PUID` 设为数据库凭据所有者的 UID（配套镜像为 `999`）。主组不同于 `1000` 时，应用另有只读业务密钥所需的附加组 `1000`。数据库目录和密钥保留独立的权限。
+- 修改环境变量后请重新执行 `docker compose up -d` 使配置生效。仅重启旧容器不会更新变量。已有目录和文件不会被递归改属，切换账号前请核对附件、备份目录及已有内容的访问权限。使用 rootless Docker 或用户命名空间时，宿主机显示的数字可能经过映射。
+
+用以下命令核对运行中容器收到的配置、Go 主进程的身份和两个挂载目录的所有者。
+
+```sh
+docker compose exec -T app sh -c '
+  printf "PUID=%s PGID=%s\n" "$PUID" "$PGID"
+  grep -E "^(Uid|Gid|Groups|CapEff|NoNewPrivs):" /proc/1/status
+  stat -c "%u:%g %n" /data/assets /backups
+'
+```
+
+`Uid` 和 `Gid` 应分别与 `PUID` 和 `PGID` 一致，`CapEff` 为全零，`NoNewPrivs` 为 `1`。`docker compose exec app id -u` 只显示新命令的启动账号，目录版默认会显示 `0`。运行 `thinkflow` 管理命令时程序会自动切换账号。
 
 #### 数据库凭据与存储路径
 

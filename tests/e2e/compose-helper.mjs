@@ -9,6 +9,9 @@ export const cacheFile = join(root, 'deploy/compose.cache.yaml')
 const env = { ...process.env }
 delete env.COMPOSE_FILE
 delete env.COMPOSE_PROFILES
+// Local NAS templates interpolate these. Do not inherit the developer's IDs.
+delete env.PUID
+delete env.PGID
 
 // Keep test changes confined to a temporary copy of the deployment file.
 export async function writeTestCompose(dir, { build = false, bind = false } = {}) {
@@ -33,10 +36,10 @@ export async function writeTestCompose(dir, { build = false, bind = false } = {}
   await writeFile(join(dir, 'docker-compose.yml'), yaml, { flag: 'wx' })
 }
 
-export function runCompose(dir, project, args, input) {
+export function runCompose(dir, project, args, input, identity = {}) {
   try {
     return execFileSync('docker', ['compose', '--env-file', '/dev/null', '-p', project, '-f', 'docker-compose.yml', ...args], {
-      env, cwd: dir, encoding: 'utf8', input, maxBuffer: 4 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...env, ...identity }, cwd: dir, encoding: 'utf8', input, maxBuffer: 4 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'],
     }).trim()
   } catch (error) {
     // A failed log read may include the one-time setup code in its captured output.

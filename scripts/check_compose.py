@@ -1,5 +1,6 @@
 """Validate all single-file deployments without pulling or starting any image."""
 import json
+import os
 from pathlib import Path
 import subprocess
 
@@ -19,11 +20,15 @@ MOUNTS = {
 }
 
 
-def render(root, file, cache=False):
+def render(root, file, cache=False, *, identity=None):
     args = ['docker', 'compose', '--env-file', '/dev/null', '-p', 'thinkflow', '-f', file]
     if cache:
         args += ['-f', CACHE]
-    return json.loads(subprocess.check_output(args + ['config', '--format', 'json'], cwd=root))
+    # --env-file disables implicit .env loading, but exported values still win.
+    env = {k: v for k, v in os.environ.items() if k not in ('PUID', 'PGID') and not k.startswith('COMPOSE_')}
+    if identity:
+        env.update(identity)
+    return json.loads(subprocess.check_output(args + ['config', '--format', 'json'], cwd=root, env=env))
 
 
 def check_local(config, data, reference, require):
@@ -73,6 +78,14 @@ def check(root):
 
         # The cache overlay may only add Redis on the private network and its app URL.
         cached = render(root, file, cache=True)
+        if file == LOCAL:
+            identity = {'PUID': '1026', 'PGID': '100'}
+            for cache, defaults in [(False, config), (True, cached)]:
+                custom = render(root, file, cache=cache, identity=identity)
+                app_env = custom['services']['app'].get('environment', {})
+                require(all(app_env.get(k) == v for k, v in identity.items()), 'ignored NAS identity override')
+                app_env.update(PUID='1000', PGID='1000')
+                require(custom == defaults, 'invalid NAS identity defaults or unexpected changes')
         redis = cached['services'].pop('redis', {})
         require(redis.get('image') == 'redis:7-alpine' and not redis.get('ports') and
                 set(redis.get('networks', {})) == {'storage'}, 'invalid Redis image or network')
