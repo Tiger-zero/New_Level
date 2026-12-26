@@ -14,7 +14,7 @@ import { PlannedTask } from './PlannedTask'
 import UniqueID from '@tiptap/extension-unique-id'
 import { Plugin } from '@tiptap/pm/state'
 import { Slice } from '@tiptap/pm/model'
-import { duplicateFragment, foldPlugin, uploadPositions } from './sections'
+import { duplicateFragment, foldPlugin, keepsParagraphId, uploadPositions } from './sections'
 
 const uuid = '[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}'
 const internalLink = new RegExp('^(?:/p/'+uuid+'(?:#b-'+uuid+')?|#b-'+uuid+'|/api/assets/'+uuid+')$')
@@ -73,6 +73,10 @@ const ManuscriptID = UniqueID.extend({
     let move = false
     return base.map(plugin => new Plugin({
       ...plugin.spec,
+      appendTransaction(transactions, before, after) {
+        if (keepsParagraphId(transactions)) return
+        return plugin.spec.appendTransaction?.call(this, transactions, before, after)
+      },
       props: {
         ...plugin.spec.props,
         handleDOMEvents: {
@@ -115,6 +119,11 @@ const ManuscriptTable = Table.extend({
       lastColumnResizable, View: null}), ...plugins]
   },
 }).configure({resizable:true, cellMinWidth:72, handleWidth:5})
+
+// This optional event producer replays every transaction in a timer. Neither
+// manuscript subscribes to delete notifications. Editing commands and undo
+// are handled by the keymap and history / collaboration extensions.
+export const manuscriptCore = { delete: false } as const
 
 export const manuscriptExtensions = [
   // A page directory belongs to the document, never inside a list, quote or table.

@@ -117,6 +117,19 @@ export function editedTextPath(tr: Transaction): number[] | undefined {
   return Array.from({ length: from.depth }, (_, depth) => from.index(depth))
 }
 
+// The ID extension normally rebuilds a Transform to rediscover changed nodes.
+// A closed inline replacement inside one identified top-level paragraph can
+// neither insert a block nor change an ID. Never skip Yjs initialization.
+export function keepsParagraphId(transactions: readonly Transaction[]) {
+  if (transactions.length !== 1) return false
+  const tr = transactions[0]
+  if (tr.getMeta('y-sync$')) return false
+  const path = editedTextPath(tr)
+  if (path?.length !== 1) return false
+  const paragraph = tr.before.child(path[0])
+  return paragraph.type.name === 'paragraph' && !!paragraph.attrs.id && paragraph.sameMarkup(tr.doc.child(path[0]))
+}
+
 const foldKey = new PluginKey<{ ids: Set<string>, decorations: DecorationSet }>('chapter-fold')
 
 function foldDecorations(doc: DocNode, ids: Set<string>) {

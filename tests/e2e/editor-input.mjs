@@ -161,6 +161,66 @@ try {
   assert.equal(await target.textContent(), expected)
   assert.deepEqual(errors, [])
   console.log('PASS 段落保存回执丢失，刷新后以相同请求键和补丁重试，保留正文与表格')
+
+  // Give each key its own paint. A single-frame batch would also pass with
+  // the old gutter that measured a long document on every keystroke.
+  const tail = page.locator('.tiptap > p').last()
+  const aligned = () => page.waitForFunction(() => {
+    const handle = document.querySelector('.editor-gutter')
+    const p = document.querySelectorAll('.tiptap > p')[1]
+    return handle && Math.abs(handle.getBoundingClientRect().top - p.getBoundingClientRect().top) <= 9
+  })
+  const painted = () => page.evaluate(() => new Promise(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  await tail.click()
+  await page.mouse.move(0,0)
+  await page.keyboard.press('Home')
+  await page.keyboard.press('End')
+  await aligned()
+  await painted()
+  await page.locator('.editor-paper').evaluate(el => {
+    const measure = el.getBoundingClientRect
+    window.gutterReads = 0
+    el.getBoundingClientRect = function() { window.gutterReads++; return measure.call(this) }
+  })
+  for (const char of '连续输入') {
+    await page.keyboard.insertText(char)
+    await painted()
+  }
+  const measurements = await page.locator('.editor-paper').evaluate(el => {
+    delete el.getBoundingClientRect
+    return window.gutterReads
+  })
+  assert.ok(measurements <= 1, '同段落输入重复读取手柄位置 ' + measurements)
+  await page.addStyleTag({content:'.tiptap > p:first-child { min-height: 140px }'})
+  await aligned()
+  await page.locator('.tiptap > h2').first().dispatchEvent('mousemove')
+  await page.locator('.editor-gutter button[title*="拖动整章"]').waitFor()
+  await page.keyboard.insertText('。')
+  await aligned()
+  assert.equal(await tail.textContent(), '尾段连续输入。')
+  assert.deepEqual(errors, [])
+  console.log('PASS 同段输入复用手柄位置，前文高度变化及悬停后继续输入会重新定位')
+
+  // The native caret still needs ProseMirror's own scroll handling at
+  // viewport boundaries, even if no other block has been edited.
+  const scrolling = await tail.evaluate(p => {
+    const view = p.closest('.tiptap').editor.view
+    const frame = p.closest('.ws-document')
+    const top = () => p.getBoundingClientRect().top - frame.getBoundingClientRect().top
+    const check = () => view.props.handleScrollToSelection(view)
+    frame.scrollTop += top() - 160
+    const inside = check()
+    frame.scrollTop += top() - 10
+    const atEdge = check()
+    view.dispatch(view.state.tr.scrollIntoView())
+    return {inside, atEdge, restored:top()}
+  })
+  assert.equal(scrolling.inside, true)
+  assert.equal(scrolling.atEdge, false)
+  assert.ok(scrolling.restored >= 76, '光标仍被粘性工具栏挡住')
+  assert.deepEqual(errors, [])
+  console.log('PASS 可见段落跳过逐层滚动检查，靠近工具栏时保留原生选区滚动')
 } finally {
   await browser.close()
 }

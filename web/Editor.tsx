@@ -19,12 +19,13 @@ import { PageDetails, useEditProtection } from './editor/PageDetails'
 import { Icon as WorkspaceIcon } from './icons'
 import { blockEdit, type BlockEdit } from './editor/changes'
 import { closeHistory } from '@tiptap/pm/history'
-import { TextSelection } from '@tiptap/pm/state'
-import type { EditorView } from '@tiptap/pm/view'
-import { manuscriptExtensions, validHref } from './editor/schema'
+import { TextSelection, type Transaction } from '@tiptap/pm/state'
+import type { EditorProps, EditorView } from '@tiptap/pm/view'
+import { manuscriptCore, manuscriptExtensions, validHref } from './editor/schema'
 import { applyFold, blockOffset, chapters, duplicateFragment, editedTextPath, headingAtLine, moveRange, moveSection, pendingKey, type Chapter } from './editor/sections'
 import { storedFiles, storeFile, type PendingFile } from './editor/files'
 import { pasteMedia, samePicture, type PasteFile } from './editor/clipboard'
+import { manuscriptScroll } from './editor/scroll'
 import { ContentsNavigation, insertContents } from './editor/Contents'
 import Outline, { useHeadingNumbers } from './editor/Outline'
 import RecentImages from './editor/RecentImages'
@@ -136,6 +137,7 @@ function Editor(props: Props & { ready:boolean; extensions:LiveSession['extensio
   const alive = useRef(true)
   const composing = useRef(false)
   const gutterFrame = useRef(0)
+  const gutterParagraph = useRef<{id:string, dom:HTMLElement, observer:ResizeObserver} | null>(null)
   const hover = useRef<HTMLElement | null>(null)
   const lastHit = useRef<BlockHit | null>(null)
   const locator = useRef<Animation | null>(null)
@@ -144,9 +146,36 @@ function Editor(props: Props & { ready:boolean; extensions:LiveSession['extensio
   const live = !!props.onRoom
   const readOnly = !!props.readOnly || protection.locked || !ready
   const actions = useRef<{
-    update:(view:EditorView)=>void, key:(e:KeyboardEvent, v:EditorView)=>boolean,
+    update:(view:EditorView, transaction?:Transaction)=>void, key:(e:KeyboardEvent, v:EditorView)=>boolean,
     fileDrop:(files:File[], pos:number)=>void, pasteFiles:(files:PasteFile[])=>void,
   }>({update:()=>{},key:()=>false,fileDrop:()=>{},pasteFiles:()=>{}})
+  // Keep these callbacks stable across toolbar and presence updates. A new
+  // props object makes Tiptap refresh the entire view, including Yjs.
+  const editorProps = useMemo<EditorProps>(() => ({
+    // Leave room for the sticky bar when moving the caret up with the keyboard.
+    ...manuscriptScroll,
+    attributes: { class:'editor-prose', lang:'zh-CN', 'aria-label':'文档正文', role:'textbox', 'aria-multiline':'true', spellcheck:'false' },
+    handleKeyDown: (view, e) => actions.current.key(e,view),
+    handleDOMEvents: {
+      compositionstart: () => { composing.current = true; setMenu(null); setFloating(null); return false },
+      compositionend: (view) => {
+        composing.current = false
+        // The commit can arrive before or after this DOM event.
+        requestAnimationFrame(() => { if (!view.isDestroyed) actions.current.update(view) })
+        return false
+      },
+    },
+    handlePaste(view,e) {
+      if (!view.editable) return false
+      return pasteMedia(view,e,items=>actions.current.pasteFiles(items),setNotice)
+    },
+    handleDrop(view,e) {
+      const files = Array.from(e.dataTransfer?.files || [])
+      if (!files.length || !view.editable) return false
+      actions.current.fileDrop(files,view.posAtCoords({left:e.clientX,top:e.clientY})?.pos ?? view.state.selection.from)
+      return true
+    },
+  }), [])
   const editor = useEditor({
     // Wait until the lazy component has mounted before creating the editor view.
     immediatelyRender: false,
@@ -154,39 +183,15 @@ function Editor(props: Props & { ready:boolean; extensions:LiveSession['extensio
     content: live ? undefined : props.content ?? {type:'doc', content:[{type:'paragraph'}]},
     editable: !readOnly,
     shouldRerenderOnTransaction: false,
-    editorProps: {
-      // Leave room for the sticky bar when moving the caret up with the keyboard.
-      scrollThreshold: { top: 76, bottom: 5, left: 0, right: 0 },
-      scrollMargin: { top: 84, bottom: 12, left: 0, right: 0 },
-      attributes: { class:'editor-prose', lang:'zh-CN', 'aria-label':'文档正文', role:'textbox', 'aria-multiline':'true', spellcheck:'false' },
-      handleKeyDown: (view, e) => actions.current.key(e,view),
-      handleDOMEvents: {
-        compositionstart: () => { composing.current = true; setMenu(null); setFloating(null); return false },
-        compositionend: (view) => {
-          composing.current = false
-          // The commit can arrive before or after this DOM event.
-          requestAnimationFrame(() => { if (!view.isDestroyed) actions.current.update(view) })
-          return false
-        },
-      },
-      handlePaste(view,e) {
-        if (!view.editable) return false
-        return pasteMedia(view,e,items=>actions.current.pasteFiles(items),setNotice)
-      },
-      handleDrop(view,e) {
-        const files = Array.from(e.dataTransfer?.files || [])
-        if (!files.length || !view.editable) return false
-        actions.current.fileDrop(files,view.posAtCoords({left:e.clientX,top:e.clientY})?.pos ?? view.state.selection.from)
-        return true
-      },
-    },
+    enableCoreExtensions: manuscriptCore,
+    editorProps,
     onFocus({editor}) { actions.current.update(editor.view) },
     onTransaction({editor, transaction}) {
       if (transaction.docChanged) lastHit.current = null
       // A selection replacement can put a new trigger at the same offset.
       if (dismissed.current !== null && transaction.docChanged && transaction.mapping.mapResult(dismissed.current).deleted)
         dismissed.current = null
-      if (transaction.selectionSet || transaction.docChanged) actions.current.update(editor.view)
+      if (transaction.selectionSet || transaction.docChanged) actions.current.update(editor.view, transaction)
     },
     onUpdate({editor, transaction}) {
       const before = transaction.before, after = editor.state.doc
@@ -260,21 +265,45 @@ function Editor(props: Props & { ready:boolean; extensions:LiveSession['extensio
   }, [menu, options])
   const format = useEditorState({
     editor,
-    selector: ({editor: ed}) => ({
-      bold: ed?.isActive('bold'),
-      italic: ed?.isActive('italic'),
-      link: ed?.isActive('link'),
-      table: ed?.isActive('table'),
-      canMerge: ed?.isActive('table') && ed.can().mergeCells(),
-      canSplit: ed?.isActive('table') && ed.can().splitCell(),
-      level: ed?.state.selection.$from.parent.type.name === 'heading'
-        ? ed.state.selection.$from.parent.attrs.level : undefined,
-    }),
+    selector: ({editor: ed}) => {
+      if (!ed) return null
+      const {selection, storedMarks} = ed.state
+      const {$from, empty} = selection
+      // A top-level text caret cannot be in a table. isActive('table')
+      // otherwise walks from the beginning of the document to the cursor.
+      const table = !(empty && $from.depth === 1 && $from.parent.isTextblock) && ed.isActive('table')
+      const marks = empty ? storedMarks ?? $from.marks() : null
+      const active = (name: string) => marks ? marks.some(mark => mark.type.name === name) : ed.isActive(name)
+      return {
+        bold: active('bold'), italic: active('italic'), link: active('link'), table,
+        canMerge: table && ed.can().mergeCells(),
+        canSplit: table && ed.can().splitCell(),
+        level: $from.parent.type.name === 'heading' ? $from.parent.attrs.level : undefined,
+      }
+    },
   })
+  function remeasureParagraph() {
+    // An outstanding pointer or selection request takes priority.
+    if (gutterParagraph.current && !gutterFrame.current && editor && !editor.isDestroyed)
+      queueGutter(editor.view, null)
+  }
   function showGutter(view: EditorView, pos: number, pointed?: BlockHit) {
     const node = pointed?.node ?? view.state.doc.nodeAt(pos)
     const dom = pointed?.top ?? view.nodeDOM(pos)
+    const watched = gutterParagraph.current
+    if (watched && (pointed || watched.dom !== dom || watched.id !== node?.attrs.id)) {
+      watched.observer.disconnect()
+      gutterParagraph.current = null
+    }
     if (!node?.attrs.id || !(dom instanceof HTMLElement) || !shell.current) return
+    // Wrapping, font changes and content above the selection can change
+    // geometry. Watch just the selected paragraph and its container.
+    if (!pointed && !gutterParagraph.current && node.type.name === 'paragraph' && typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(remeasureParagraph)
+      gutterParagraph.current = {id:node.attrs.id,dom,observer}
+      observer.observe(dom)
+      observer.observe(shell.current)
+    }
     const rect = dom.getBoundingClientRect()
     let y = rect.top + Math.min(8,Math.max(0,(rect.height-24)/2))
     // A deep link may land midway through a tall list. Keep its handle below the sticky toolbar.
@@ -305,11 +334,17 @@ function Editor(props: Props & { ready:boolean; extensions:LiveSession['extensio
       }
     })
   }
-  function refreshSelection(view:EditorView) {
+  function refreshSelection(view:EditorView, transaction?:Transaction) {
     if (view.isDestroyed || readOnly || composing.current || view.composing || !view.hasFocus()) return
     const {$from,from,to,empty} = view.state.selection
+    // Skip the DOM lookup and layout reads only for an inline edit inside
+    // the measured paragraph. Structural edits and focus changes still measure.
+    const watched = gutterParagraph.current
+    if (!watched || gutterFrame.current || !empty || $from.depth !== 1 ||
+        watched.id !== $from.parent.attrs.id || watched.dom.parentElement !== view.dom ||
+        !transaction || transaction.doc !== view.state.doc || editedTextPath(transaction)?.[0] !== $from.index(0))
+      queueGutter(view, null)
     // Keep the slash menu current for the next key.
-    queueGutter(view, null)
     if (empty || !($from.parent.isTextblock)) setFloating(null)
     else {
       const at = view.coordsAtPos(from), end = view.coordsAtPos(to)
@@ -330,6 +365,8 @@ function Editor(props: Props & { ready:boolean; extensions:LiveSession['extensio
     return () => {
       alive.current = false
       cancelAnimationFrame(gutterFrame.current)
+      gutterParagraph.current?.observer.disconnect()
+      gutterParagraph.current = null
       hover.current = lastHit.current = null
       locator.current?.cancel()
       gutterFrame.current = 0
@@ -951,7 +988,7 @@ function Editor(props: Props & { ready:boolean; extensions:LiveSession['extensio
           const marker = markerRange(p,editor.view)
           if (marker && marker.from < marker.to) editor.commands.deleteRange(marker)
         }}catch(e){setNotice(String(e))}}}>移除</button></>}</div>)}</div>}
-      <div className="editor-paper" ref={shell} onMouseMove={e=>{
+      <div className="editor-paper" ref={shell} onLoadCapture={remeasureParagraph} onErrorCapture={remeasureParagraph} onMouseMove={e=>{
         if (readOnly || blockMenu || drag.current || !editor || !(e.target instanceof Element)) return
         const top = e.target.closest<HTMLElement>('.editor-prose > *')
         if (top) queueGutter(editor.view,top)

@@ -4,7 +4,7 @@ import { Schema, Fragment } from '@tiptap/pm/model'
 import { EditorState } from '@tiptap/pm/state'
 import { history, undo, redo } from '@tiptap/pm/history'
 import {
-  chapters, moveSection, blockOffset, duplicateFragment, foldPlugin, applyFold, editedTextPath, outlineRows, headingAtLine,
+  chapters, moveSection, blockOffset, duplicateFragment, foldPlugin, applyFold, editedTextPath, keepsParagraphId, outlineRows, headingAtLine,
 } from '../web/editor/sections.ts'
 import { blockEdit, applyEdit, matchesEdit, paragraphPatch } from '../web/editor/changes.ts'
 
@@ -188,4 +188,19 @@ test('long pages save only changed stable paragraphs and fall back on structural
   for (let i = 0; i < 64; i++) many = edit(many, i)
   assert.equal(paragraphPatch(base, many).paragraphs.length, 64)
   assert.equal(paragraphPatch(base, edit(many, 64)), undefined)
+})
+
+test('只在已分配 ID 的顶层段落内做单步编辑时跳过 ID 重算', () => {
+  const state = EditorState.create({doc: manual})
+  assert.equal(keepsParagraphId([state.tr.insertText('续', 2)]), true)
+  assert.equal(keepsParagraphId([state.tr.delete(1, 3)]), true)
+  assert.equal(keepsParagraphId([state.tr.insertText('中', 1, 3)]), true)
+  assert.equal(keepsParagraphId([state.tr.split(2)]), false)
+  assert.equal(keepsParagraphId([state.tr.insertText('中', 2).insertText('文', 3)]), false)
+  assert.equal(keepsParagraphId([state.tr.insertText('中', 2).setMeta('y-sync$', {})]), false)
+  assert.equal(keepsParagraphId([state.tr, state.tr.insertText('中', 2)]), false)
+  const nested=blockOffset(manual, 'table')
+  assert.equal(keepsParagraphId([state.tr.insertText('字',nested+2)]),false)
+  const fresh=EditorState.create({schema})
+  assert.equal(keepsParagraphId([fresh.tr.insertText('首字',1)]), false)
 })

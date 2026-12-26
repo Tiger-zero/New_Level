@@ -1,3 +1,4 @@
+import type { EditorProps } from '@tiptap/pm/view'
 import { ThemePicker } from './Theme'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { EditorContent, useEditor } from '@tiptap/react'
@@ -9,7 +10,7 @@ import Dialog from './Dialog'
 import { blockOffset } from './editor/sections'
 import { mergeGuest } from './editor/mergeGuest'
 import type { Node as ProseNode } from '@tiptap/pm/model'
-import { manuscriptExtensions, ManuscriptImage, Attachment, hostedImage } from './editor/schema'
+import { manuscriptCore, manuscriptExtensions, ManuscriptImage, Attachment, hostedImage } from './editor/schema'
 import { Discussion, GuestForm, message, visitor, visitorFetch } from './Participation'
 import { liveExtensions, LiveBar, useLive } from './live'
 import './editor/editor.css'
@@ -124,25 +125,29 @@ function Manuscript({page, draft, generation = 0, token, revoke, replace}: Props
     return () => images.abort()
   }, [images, live?.lost])
   const extensions = useMemo(() => liveExtensions(sharedExtensions(token,setError,images.signal), live), [token,images,live?.extensions])
+  // Keep these callbacks stable across toolbar and presence updates. A new
+  // props object makes Tiptap refresh the entire view, including Yjs.
+  const editorProps = useMemo<EditorProps>(() => ({
+    attributes: {'aria-label': '分享正文', class: 'editor-prose', lang: 'zh-CN'},
+    handlePaste(_view,e) {
+      if (!e.clipboardData?.files.length) return false
+      setError('访客无法上传文件。')
+      return true
+    },
+    handleDrop(_view,e) {
+      if (!e.dataTransfer?.files.length) return false
+      setError('访客无法上传文件。')
+      return true
+    },
+  }), [])
   const editor = useEditor({
     immediatelyRender: false,
     content: live ? undefined : draft ?? page.doc,
     editable: canEdit,
     extensions,
     shouldRerenderOnTransaction: false,
-    editorProps: {
-      attributes: {'aria-label': '分享正文', class: 'editor-prose', lang: 'zh-CN'},
-      handlePaste(_view,e) {
-        if (!e.clipboardData?.files.length) return false
-        setError('访客无法上传文件。')
-        return true
-      },
-      handleDrop(_view,e) {
-        if (!e.dataTransfer?.files.length) return false
-        setError('访客无法上传文件。')
-        return true
-      },
-    },
+    enableCoreExtensions: manuscriptCore,
+    editorProps,
     onUpdate({transaction}) {
       if (live || !editable || !transaction.docChanged) return
       requestKey.current = ''
