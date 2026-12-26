@@ -22,6 +22,18 @@ function trackTyping(view: EditorView) {
   let active: {p: HTMLElement, id: string, text: string, width: number, height: number, ink: number} | undefined
   let timer: number | undefined
   let frame: number | undefined
+  let warmup: number | undefined
+
+  // Parser creation needs only the immutable schema. Keep it out of the
+  // caret measurement and never read layout or dispatch an edit from idle.
+  function warmParser() {
+    if (view.state.doc.childCount < minBlocks || !view.editable || view.composing ||
+        warmup !== undefined || typeof requestIdleCallback !== 'function') return
+    warmup = requestIdleCallback(() => {
+      warmup = undefined
+      if (view.hasFocus() && !view.composing && !view.isDestroyed) DOMParser.fromSchema(view.state.schema)
+    })
+  }
 
   function cancelPlacement() {
     if (frame !== undefined) cancelAnimationFrame(frame)
@@ -30,6 +42,8 @@ function trackTyping(view: EditorView) {
 
   function release() {
     cancelPlacement()
+    if (warmup !== undefined) cancelIdleCallback(warmup)
+    warmup = undefined
     if (!active) return
     active = undefined
     clearTimeout(timer)
@@ -101,8 +115,6 @@ function trackTyping(view: EditorView) {
       if (parent.type.name !== 'paragraph' || parent.childCount !== 1 || !parent.firstChild?.isText ||
           parent.firstChild.marks.length || parent.firstChild.text !== focus.nodeValue ||
           native.focusOffset !== parentOffset) return release()
-      // ProseMirror lazily builds and caches this parser on first DOM input.
-      DOMParser.fromSchema(view.state.schema)
     }
     if (active) {
       checkText(p)
@@ -122,6 +134,7 @@ function trackTyping(view: EditorView) {
     clearTimeout(timer)
     timer = window.setTimeout(release, placing ? placementMs : idleMs)
   }
+  root.addEventListener('focus', warmParser)
   root.addEventListener('click', place)
   root.addEventListener('keyup', place)
   root.addEventListener('beforeinput', before, true)
@@ -141,6 +154,7 @@ function trackTyping(view: EditorView) {
     },
     destroy() {
       release()
+      root.removeEventListener('focus', warmParser)
       root.removeEventListener('click', place)
       root.removeEventListener('keyup', place)
       root.removeEventListener('beforeinput', before, true)

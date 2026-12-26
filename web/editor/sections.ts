@@ -5,6 +5,7 @@ import { Plugin, PluginKey, TextSelection, type Transaction } from '@tiptap/pm/s
 import { ReplaceStep } from '@tiptap/pm/transform'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { uuid } from '../uuid.js'
+import { isRemotePlainParagraph } from './remoteParagraph.js'
 
 export interface Chapter {
   id: string
@@ -130,6 +131,17 @@ export function keepsParagraphId(transactions: readonly Transaction[]) {
   return paragraph.type.name === 'paragraph' && !!paragraph.attrs.id && paragraph.sameMarkup(tr.doc.child(path[0]))
 }
 
+// Table repair normally compares siblings across the whole document. Only
+// a top-level paragraph and an ordinary text caret can skip both that scan
+// and table selection normalization.
+export function keepsTables(transactions: readonly Transaction[]) {
+  if (transactions.length !== 1) return false
+  const tr = transactions[0]
+  const caret = tr.selection instanceof TextSelection && tr.selection.$cursor
+  return !!caret && caret.depth === 1 && caret.parent.type.name === 'paragraph' &&
+    (keepsParagraphId(transactions) || isRemotePlainParagraph(tr))
+}
+
 const foldKey = new PluginKey<{ ids: Set<string>, decorations: DecorationSet }>('chapter-fold')
 
 function foldDecorations(doc: DocNode, ids: Set<string>) {
@@ -154,9 +166,13 @@ export function foldPlugin() {
       init: () => ({ ids: new Set<string>(), decorations: DecorationSet.empty }),
       apply(tr, old) {
         const ids = tr.getMeta(foldKey) as Set<string> | undefined
-        if (!ids && !tr.docChanged) return old
-        if (!ids && old.ids.size && editedTextPath(tr) !== undefined)
-          return { ids: old.ids, decorations: old.decorations.map(tr.mapping, tr.doc) }
+        if (!ids && (!tr.docChanged || !old.ids.size)) return old
+        if (!ids && (editedTextPath(tr) || isRemotePlainParagraph(tr))) {
+          // Replacing a hidden paragraph removes its own node decoration.
+          let removed = false
+          const decorations = old.decorations.map(tr.mapping, tr.doc, {onRemove: () => { removed = true }})
+          if (!removed) return { ids: old.ids, decorations }
+        }
         return { ids: ids ?? old.ids, decorations: foldDecorations(tr.doc, ids ?? old.ids) }
       },
     },

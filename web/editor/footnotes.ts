@@ -4,6 +4,7 @@ import {Plugin, PluginKey, TextSelection, type EditorState, type Transaction} fr
 import {ReplaceStep} from '@tiptap/pm/transform'
 import {Decoration, DecorationSet, type EditorView} from '@tiptap/pm/view'
 import {uuid} from '../uuid.js'
+import {isRemotePlainParagraph} from './remoteParagraph.js'
 
 // A normal local link retains its target through paste, duplicate, import and
 // page templates. Only its marker gets a view-only ordinal, never a Yjs write.
@@ -163,6 +164,9 @@ function canMapNotes(tr:Transaction, old:Index) {
   const step=tr.steps[0]
   if (old.repairs.length || tr.steps.length!==1 || !(step instanceof ReplaceStep) ||
       step.slice.openStart || step.slice.openEnd) return false
+  // Both versions are unmarked paragraphs, so neither can contain an
+  // actual footnote link or the footnote body. Other references still shift.
+  if (isRemotePlainParagraph(tr)) return true
   const from=tr.before.resolve(step.from), to=tr.before.resolve(step.to)
   if (!from.parent.isTextblock || !from.sameParent(to) || from.parent.type.name==='footnote' ||
       step.slice.content.content.some(n=>!n.isInline || n.text?.includes(noteMarker))) return false

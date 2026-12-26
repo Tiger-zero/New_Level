@@ -3,6 +3,7 @@ import { Plugin, PluginKey, TextSelection, type EditorState } from '@tiptap/pm/s
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { api, HttpError, uuid } from '../data'
 import { editedTextPath } from './sections'
+import { isRemotePlainParagraph } from './remoteParagraph.js'
 import './embeds.css'
 
 const label='嵌入原文'
@@ -106,7 +107,8 @@ export function excerptPlugin(page:string,open:(page:string,block:string)=>void)
       apply(tr,old) {
         if (!tr.docChanged) return old
         const path=editedTextPath(tr)
-        if (path && !marker(tr.before.child(path[0])) && !marker(tr.doc.child(path[0])))
+        if (isRemotePlainParagraph(tr) ||
+            (path && !marker(tr.before.child(path[0])) && !marker(tr.doc.child(path[0]))))
           return old.map(tr.mapping,tr.doc)
         return decorate(tr.doc)
       },

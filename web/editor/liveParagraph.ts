@@ -1,7 +1,7 @@
 import type { Node } from '@tiptap/pm/model'
 import { Plugin, PluginKey, TextSelection, type Selection, type Transaction } from '@tiptap/pm/state'
 import { ReplaceStep } from '@tiptap/pm/transform'
-import { getRelativeSelection, updateYFragment, ySyncPluginKey, type ProsemirrorBinding } from '@tiptap/y-tiptap'
+import { absolutePositionToRelativePosition, getRelativeSelection, updateYFragment, ySyncPluginKey, type ProsemirrorBinding } from '@tiptap/y-tiptap'
 import { createRelativePositionFromTypeIndex, XmlElement, XmlText } from 'yjs'
 
 const key = new PluginKey('live-paragraph')
@@ -69,9 +69,13 @@ function paragraphCaret(binding: ProsemirrorBinding, target: Paragraph, selectio
   const mapped = binding.mapping.get(text)
   if (!Array.isArray(mapped) || mapped.length !== 1 || mapped[0] !== after.firstChild) return
   const anchor = createRelativePositionFromTypeIndex(text, cursor.parentOffset, -1)
+  return textCaret(anchor, cursor.pos)
+}
+
+function textCaret(anchor: ReturnType<typeof createRelativePositionFromTypeIndex>, pos: number) {
   return {
-    type: 'text', depth: undefined, anchor, head: anchor,
-    absAnchor: cursor.pos, absHead: cursor.pos, bookmark: undefined,
+    type: 'text' as const, depth: undefined, anchor, head: anchor,
+    absAnchor: pos, absHead: pos, bookmark: undefined,
   }
 }
 
@@ -95,7 +99,12 @@ export function liveParagraphPlugin() {
         // Focus, caret and awareness changes can call the binding with the very
         // same immutable document. A remote transaction clears this mapping.
         if (!changes && binding.mapping.get(binding.type) === doc && binding.type.length === doc.childCount) {
-          binding.beforeTransactionSelection = getRelativeSelection(binding, view.state)
+          // A collapsed text selection has identical endpoints. Resolve it
+          // once against this transaction's mapping, never a prior snapshot.
+          const selection = view.state.selection
+          binding.beforeTransactionSelection = selection instanceof TextSelection && selection.$cursor
+            ? textCaret(absolutePositionToRelativePosition(selection.head, binding.type, binding.mapping), selection.head)
+            : getRelativeSelection(binding, view.state)
           return
         }
         const target = changes?.length === 1 && changes[0].doc === doc && paragraph(binding, changes[0])

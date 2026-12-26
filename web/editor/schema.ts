@@ -7,7 +7,7 @@ import { typingLayoutPlugin } from './typingLayout'
 import StarterKit from '@tiptap/starter-kit'
 import Image from '@tiptap/extension-image'
 import { Table, TableKit } from '@tiptap/extension-table'
-import { columnResizing } from '@tiptap/pm/tables'
+import { columnResizing, tableEditingKey } from '@tiptap/pm/tables'
 import { TaskList } from '@tiptap/extension-list'
 import { Footnote } from './footnotes'
 import './footnotes.css'
@@ -15,7 +15,7 @@ import { PlannedTask } from './PlannedTask'
 import UniqueID from '@tiptap/extension-unique-id'
 import { Plugin } from '@tiptap/pm/state'
 import { Slice } from '@tiptap/pm/model'
-import { duplicateFragment, foldPlugin, keepsParagraphId, uploadPositions } from './sections'
+import { duplicateFragment, foldPlugin, keepsParagraphId, keepsTables, uploadPositions } from './sections'
 
 const uuid = '[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}'
 const internalLink = new RegExp('^(?:/p/'+uuid+'(?:#b-'+uuid+')?|#b-'+uuid+'|/api/assets/'+uuid+')$')
@@ -113,7 +113,17 @@ const ManuscriptID = UniqueID.extend({
 // on each mouse event, so it is safe to attach it before the handshake.
 const ManuscriptTable = Table.extend({
   addProseMirrorPlugins() {
-    const plugins = this.parent?.() || []
+    const plugins = (this.parent?.() || []).map(plugin => {
+      const {appendTransaction} = plugin.spec
+      if (plugin.spec.key !== tableEditingKey || !appendTransaction) return plugin
+      return new Plugin({
+        ...plugin.spec,
+        appendTransaction(transactions, before, after) {
+          if (keepsTables(transactions)) return
+          return appendTransaction.call(this, transactions, before, after)
+        },
+      })
+    })
     if (this.editor.isEditable) return plugins
     const {cellMinWidth, handleWidth, lastColumnResizable} = this.options
     return [columnResizing({handleWidth, cellMinWidth, defaultCellMinWidth: cellMinWidth,

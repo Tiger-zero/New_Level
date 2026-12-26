@@ -2,6 +2,7 @@ import type {Node} from '@tiptap/pm/model'
 import {Plugin, PluginKey, TextSelection} from '@tiptap/pm/state'
 import {Decoration, DecorationSet, type EditorView} from '@tiptap/pm/view'
 import {editedTextPath} from './sections'
+import {isRemotePlainParagraph} from './remoteParagraph.js'
 
 type FoldState={ids:Set<string>, marks:DecorationSet}
 const key=new PluginKey<FoldState>('personal-list-fold')
@@ -99,7 +100,8 @@ export function listFolding(user:string,page:string) {
         let ids=tr.getMeta(key) as Set<string>|undefined
         if (!ids && old.ids.size && tr.selectionSet) ids=expand(tr.doc,tr.selection.from,old.ids)
         if (!ids && !tr.docChanged) return old
-        if (!ids && editedTextPath(tr)) return {ids:old.ids,marks:old.marks.map(tr.mapping,tr.doc)}
+        if (!ids && (editedTextPath(tr) || isRemotePlainParagraph(tr)))
+          return {ids:old.ids,marks:old.marks.map(tr.mapping,tr.doc)}
         return {ids:ids??old.ids,marks:decorate(tr.doc,ids??old.ids)}
       },
     },

@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Schema, Fragment } from '@tiptap/pm/model'
-import { EditorState } from '@tiptap/pm/state'
+import { EditorState, TextSelection, NodeSelection } from '@tiptap/pm/state'
 import { history, undo, redo } from '@tiptap/pm/history'
 import {
-  chapters, moveSection, blockOffset, duplicateFragment, foldPlugin, applyFold, editedTextPath, keepsParagraphId, outlineRows, headingAtLine,
+  chapters, moveSection, blockOffset, duplicateFragment, foldPlugin, applyFold, editedTextPath, keepsParagraphId, keepsTables, outlineRows, headingAtLine,
 } from '../web/editor/sections.ts'
 import { blockEdit, applyEdit, matchesEdit, paragraphPatch } from '../web/editor/changes.ts'
 
@@ -203,4 +203,19 @@ test('只在已分配 ID 的顶层段落内做单步编辑时跳过 ID 重算', 
   assert.equal(keepsParagraphId([state.tr.insertText('字',nested+2)]),false)
   const fresh=EditorState.create({schema})
   assert.equal(keepsParagraphId([fresh.tr.insertText('首字',1)]), false)
+})
+
+test('仅普通顶层段落的单步编辑和折叠文字光标可省略表格修复', () => {
+  const state = EditorState.create({doc:manual})
+  assert.equal(keepsTables([state.tr.insertText('新',2)]),true)
+  const nested=blockOffset(manual,'table')
+  assert.equal(keepsTables([state.tr.insertText('新',nested+2)]),false)
+  assert.equal(keepsTables([state.tr.split(2)]),false)
+  const range=state.tr.insertText('新',2)
+  range.setSelection(TextSelection.create(range.doc,1,3))
+  assert.equal(keepsTables([range]),false)
+  const table=state.tr.insertText('新',2)
+  table.setSelection(NodeSelection.create(table.doc,nested+1))
+  assert.equal(keepsTables([table]),false)
+  assert.equal(keepsTables([range,table]),false)
 })

@@ -23,6 +23,7 @@ import { TextSelection, type Transaction } from '@tiptap/pm/state'
 import type { EditorProps, EditorView } from '@tiptap/pm/view'
 import { manuscriptCore, manuscriptExtensions, validHref } from './editor/schema'
 import { applyFold, blockOffset, chapters, duplicateFragment, editedTextPath, headingAtLine, moveRange, moveSection, pendingKey, type Chapter } from './editor/sections'
+import { isRemotePlainParagraph } from './editor/remoteParagraph.js'
 import { storedFiles, storeFile, type PendingFile } from './editor/files'
 import { pasteMedia, samePicture, type PasteFile } from './editor/clipboard'
 import { manuscriptScroll } from './editor/scroll'
@@ -195,6 +196,7 @@ function Editor(props: Props & { ready:boolean; extensions:LiveSession['extensio
     },
     onUpdate({editor, transaction}) {
       const before = transaction.before, after = editor.state.doc
+      if (live && transaction.doc === after && isRemotePlainParagraph(transaction)) return
       const path = transaction.doc === after ? editedTextPath(transaction) : undefined
       // Live content already goes through Yjs. Do not serialize the changed
       // block (or a complete incoming document) for an unused local draft.

@@ -247,3 +247,22 @@ test('middle edits and removed formatting keep the original text reconciliation'
   assert.deepEqual(text.toDelta(), [{insert:'正中文末'}])
   assert(initProseMirrorDoc(root, schema).doc.eq(view.state.doc))
 })
+
+test('unchanged mapped document resolves a plain caret once and preserves ranges', t=>{
+  const bytes=seed()
+  for (const [anchor,head] of [[4,4],[6,6],[6,4]]) {
+    const results=[true,false].map(fast=>{
+      const {view,root,binding}=open(t,bytes,fast)
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc,anchor,head)))
+      let capture
+      binding.doc.transact(()=>{
+        const walks=t.mock.getter(root,'_first')
+        binding._prosemirrorChanged(view.state.doc)
+        capture={count:walks.mock.callCount(),selection:binding.beforeTransactionSelection}
+      },ySyncPluginKey)
+      return capture
+    })
+    assert.deepEqual(results[0].selection,results[1].selection)
+    assert.equal(results[0].count,anchor===head ? 1 : 2)
+  }
+})
