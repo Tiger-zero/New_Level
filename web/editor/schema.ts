@@ -3,6 +3,7 @@ import { Highlight } from './highlight'
 import { ContentsBlock } from './Contents'
 import { codeView } from './diagram'
 import { numberingPlugin } from './numbering'
+import { typingLayoutPlugin } from './typingLayout'
 import StarterKit from '@tiptap/starter-kit'
 import Image from '@tiptap/extension-image'
 import { Table, TableKit } from '@tiptap/extension-table'
@@ -135,6 +136,6 @@ export const manuscriptExtensions = [
   TaskList, PlannedTask, ManuscriptID,
   Extension.create({
     name: 'manuscriptChapterState',
-    addProseMirrorPlugins() { return [foldPlugin(), numberingPlugin(), uploadPositions(), new Plugin({props:{nodeViews:{codeBlock:codeView}}})] },
+    addProseMirrorPlugins() { return [foldPlugin(), numberingPlugin(), typingLayoutPlugin(), uploadPositions(), new Plugin({props:{nodeViews:{codeBlock:codeView}}})] },
   }),
 ]

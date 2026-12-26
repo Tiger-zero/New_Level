@@ -221,6 +221,98 @@ try {
   assert.ok(scrolling.restored >= 76, '光标仍被粘性工具栏挡住')
   assert.deepEqual(errors, [])
   console.log('PASS 可见段落跳过逐层滚动检查，靠近工具栏时保留原生选区滚动')
+
+  const long = { ...meta, id: randomUUID(), title: '长文输入', version: 1, position: 2 }
+  const content = Array.from({length: 2500}, (_, i) => paragraph('正文' + i))
+  await page.route('**/p/' + long.id, route => route.fulfill({path: fileURLToPath(new URL('index.html', root))}))
+  await page.route('**/api/pages', route => route.fulfill({json: [meta, long]}))
+  await page.route('**/api/pages/' + long.id, route => route.fulfill({
+    json: {...long, instanceId: initial.instanceId, doc: {type: 'doc', content}},
+  }))
+  await page.route('**/api/pages/' + long.id + '/content', route => {
+    const {patch} = route.request().postDataJSON()
+    for (const {index, block} of patch.paragraphs) content[index] = block
+    return route.fulfill({json: {version: ++long.version}})
+  })
+  await page.goto('/p/' + long.id)
+  const selector = '.tiptap > p[data-id="' + content[1250].attrs.id + '"]'
+  const middle = page.locator(selector)
+  await middle.click()
+  await page.keyboard.press('End')
+  // Observe the result in the same event, before a busy runner could miss
+  // the transient rule. Do not replace native input with editor commands.
+  await middle.evaluate(p => {
+    const observer = new MutationObserver(records => {
+      for (const record of records) for (const node of record.addedNodes) {
+        if (node.tagName === 'STYLE' && node.textContent.includes('contain-intrinsic-block-size')) window.reservations++
+      }
+    })
+    window.reservations = 0
+    observer.observe(document.head, {childList: true})
+    p.parentElement.addEventListener('input', () => { window.typingContain = getComputedStyle(p).contain })
+  })
+  const contained = () => page.evaluate(() => window.typingContain.split(' ').sort())
+  const height = () => middle.evaluate(p => {
+    const range = document.createRange()
+    range.selectNodeContents(p)
+    const box = p.getBoundingClientRect()
+    return range.getBoundingClientRect().bottom <= box.bottom + 1 &&
+      box.bottom <= p.nextElementSibling.getBoundingClientRect().top ? box.height : 0
+  })
+  const line = await height()
+  assert.ok(line > 0)
+  await middle.evaluate(p => p.parentElement.dispatchEvent(new InputEvent('input', {
+    bubbles: true, inputType: 'insertText', data: '假',
+  })))
+  assert.deepEqual(await contained(), ['none'])
+  await page.keyboard.insertText('甲')
+  assert.deepEqual(await contained(), ['layout', 'size'])
+  await page.waitForFunction(s => getComputedStyle(document.querySelector(s)).contain === 'none', selector,
+    {timeout: 2000})
+  await page.keyboard.type('ab')
+  assert.equal(await page.evaluate(() => window.reservations), 2, '同一行连续输入不应逐字重建布局规则')
+  assert.deepEqual(await contained(), ['layout', 'size'])
+  await page.keyboard.press('Backspace')
+  assert.deepEqual(await contained(), ['none'])
+  await page.keyboard.press('Shift+ArrowLeft')
+  assert.equal(await page.evaluate(() => getSelection().toString()), 'a')
+  await page.keyboard.insertText('乙')
+  await page.keyboard.insertText('丙')
+  await ime.send('Input.imeSetComposition', {text: 'pin', selectionStart: 3, selectionEnd: 3})
+  assert.equal(await middle.evaluate(p => getComputedStyle(p).contain), 'none')
+  await ime.send('Input.insertText', {text: '拼'})
+  await painted()
+  await page.keyboard.insertText('接')
+  // Multi-character commits must use intrinsic height even if the previous
+  // single-character edit temporarily reserved one line.
+  const continuation = '文'.repeat(76)
+  await page.keyboard.insertText(continuation)
+  assert.deepEqual(await contained(), ['none'])
+  assert.ok(await height() > line, '换行后正文溢出或与下一段重叠')
+  // Cross a line boundary using genuine single-character edits. The rule
+  // may already have been rearmed for the new height by the input callback.
+  const previous = await height()
+  let suffix = ''
+  while (suffix.length < 64 && await height() === previous) {
+    await page.keyboard.insertText('续')
+    suffix += '续'
+  }
+  assert.ok(await height() > previous, '逐字换行时段落高度应随文字增长')
+  await page.keyboard.insertText('末')
+  assert.deepEqual(await contained(), ['layout', 'size'])
+  await page.setViewportSize({width: 860, height: 720})
+  await painted()
+  assert.equal(await middle.evaluate(p => getComputedStyle(p).contain), 'none')
+  assert.ok(await height() > line, '缩窄窗口后正文溢出或与下一段重叠')
+  await status('已保存到服务器')
+  const result = '正文1250甲乙丙拼接' + continuation + suffix + '末'
+  assert.equal(content[1250].content[0].text, result)
+  await page.locator('.ws-page-link').getByText(meta.title, {exact: true}).click()
+  await target.waitFor()
+  await page.locator('.ws-page-link').getByText(long.title, {exact: true}).click()
+  assert.equal(await middle.textContent(), result)
+  assert.deepEqual(errors, [])
+  console.log('PASS 2500 段长文连续输入、闲置恢复、选区替换、删除、中文输入法、换行缩放和切页保存')
 } finally {
   await browser.close()
 }
