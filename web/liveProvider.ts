@@ -19,6 +19,18 @@ export class LiveProvider extends HocuspocusProvider {
     })
   }
 
+  // Called by the earlier Y.Doc listener for the first isolated edit with
+  // another participant. Wait until Hocuspocus has counted and buffered it.
+  // Never carry a scheduled flush across a lost connection or handshake.
+  flushPeerEdit() {
+    const connection = this.configuration.websocketProvider.webSocket
+    if (!this.receivedVector || !this.isAuthenticated || connection?.readyState !== WebSocket.OPEN) return
+    queueMicrotask(() => {
+      if (this.receivedVector && this.isAuthenticated && connection.readyState === WebSocket.OPEN &&
+          connection === this.configuration.websocketProvider.webSocket) this.flushPendingUpdates()
+    })
+  }
+
   override onClose() {
     this.receivedVector = false
     super.onClose()

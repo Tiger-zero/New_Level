@@ -105,7 +105,11 @@ export function useLive(pageId: string, enabled: boolean, token?: string): LiveS
       if (!transaction.local) return
       // Registered before Hocuspocus so its next fixed window sees this edit.
       const now = performance.now()
-      if (socket) socket.configuration.flushDelay = liveFlushDelay(now - lastEdit, pending || !connected, connected && solo)
+      if (socket) {
+        const delay = liveFlushDelay(now - lastEdit, pending || !connected, connected && solo)
+        socket.configuration.flushDelay = delay
+        if (connected && !solo && !pending && delay === firstFlushDelay) socket.flushPeerEdit()
+      }
       lastEdit = now
       if (pending) return
       pending = true

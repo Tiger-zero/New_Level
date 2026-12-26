@@ -80,6 +80,67 @@ test('only the exact committed room snapshot can supply the next isolated draft'
   assert.ok(stale.isDestroyed)
 })
 
+function paragraphs(count) {
+  return initialState({doc: {type: 'doc', content: Array.from({length:count}, () =>
+    block('paragraph', {}, [text('云端笔记与长文编辑器')]))}})
+}
+
+test('5,000 paragraph warm edits match cold snapshots and never alias previous results', () => {
+  const cache = new Candidates()
+  const room = {seq: 0, state: paragraphs(5000)}
+  const draft = cache.take(room)
+  try {
+    const first = prepareUpdate(room.state, update(root => root.get(2500).get(0).insert(2, '甲'), room.state), draft)
+    room.state = first.state
+    room.seq++
+    cache.keep(room, draft)
+    assert.equal(cache.take(room), draft)
+    first.doc.content[0].attrs.id = 'altered'
+    first.doc.content[2500].content[0].text = 'altered'
+    const payload = update(root => root.get(4999).get(0).insert(0, '乙😊'), room.state)
+    const next = prepareUpdate(room.state, payload, draft)
+    assert.deepEqual(next, prepareUpdate(room.state, payload))
+    assert.equal(first.doc.content[4999].content[0].text, '云端笔记与长文编辑器')
+  } finally { draft.destroy() }
+})
+
+test('warm validation preserves formatting, raw attributes and structural edits', () => {
+  for (const edit of [
+    root => root.get(0).get(0).format(0, 1, {bold:{}}),
+    root => root.get(1).setAttribute('unknown', 'preserve for Go'),
+    root => root.get(1).get(0).delete(0, 10),
+    root => root.delete(0, 1),
+    root => {
+      root.get(0).get(0).insert(2, '左')
+      root.get(1).get(0).insert(1, '右')
+    },
+  ]) {
+    const draft = new Y.Doc()
+    try {
+      const state = paragraphs(3)
+      const first = prepareUpdate(state, update(root => root.get(2).get(0).insert(0, '甲'), state), draft)
+      const payload = update(edit, first.state)
+      assert.deepEqual(prepareUpdate(first.state, payload, draft), prepareUpdate(first.state, payload))
+    } finally { draft.destroy() }
+  }
+})
+
+test('external transactions invalidate checked rows and invalid marks still fail', () => {
+  const draft = new Y.Doc()
+  try {
+    const state = paragraphs(3)
+    const first = prepareUpdate(state, update(root => root.get(0).get(0).insert(0, '甲'), state), draft)
+    draft.getXmlFragment('default').get(1).get(0).insert(0, '外部')
+    const changed = Y.encodeStateAsUpdate(draft)
+    const next = update(root => root.get(2).get(0).insert(0, '访客'), changed)
+    const second = prepareUpdate(changed, next, draft)
+    assert.deepEqual(second, prepareUpdate(changed, next))
+    const malformed = update(root => root.get(1).get(0).format(0, 1, {badMark:{}}), second.state)
+    assert.throws(() => prepareUpdate(second.state, malformed, draft))
+    assert.notDeepEqual(second.state, first.state)
+  } finally { draft.destroy() }
+})
+
 test('candidate eviction releases old, closed and oversized drafts', () => {
   const cache = new Candidates()
   const entries = Array.from({length:5}, () => {

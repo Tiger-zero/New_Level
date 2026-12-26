@@ -113,3 +113,52 @@ test('solo cursor redraws are skipped without suppressing outbound presence or p
     peer.doc.destroy()
   }
 })
+
+test('peer edits flush after buffering and wait for acknowledgement on the same connection', async ()=>{
+  const transport = new HocuspocusProviderWebsocket({url:'ws://localhost', autoConnect:false})
+  const socket = new LiveProvider({name:'room', websocketProvider:transport, awareness:null, flushDelay:1000})
+  const remote = new Doc(), sent = []
+  transport.send = bytes => sent.push(bytes)
+  socket.attach()
+  try {
+    transport.webSocket = {readyState:WebSocket.OPEN}
+    socket.startSync()
+    socket.authenticatedHandler('read-write')
+    const encoder = createEncoder()
+    writeVarString(encoder, 'room')
+    writeVarUint(encoder, MessageType.Sync)
+    writeSyncStep1(encoder, remote)
+    socket.onMessage({data:toUint8Array(encoder)})
+    socket.decrementUnsyncedChanges()
+    sent.length = 0
+    const text = socket.document.getText('body')
+    socket.flushPeerEdit()
+    text.insert(0,'甲')
+    text.insert(1,'乙')
+    assert.equal(sent.length, 0)
+    assert.equal(socket.unsyncedChanges, 1)
+    await Promise.resolve()
+    assert.equal(sent.length, 1)
+    assert.equal(socket.unsyncedChanges, 1)
+    const message = createDecoder(sent[0])
+    assert.equal(readVarString(message),'room')
+    assert.equal(readVarUint(message),MessageType.Sync)
+    readSyncMessage(message, createEncoder(), remote, socket)
+    assert.equal(remote.getText('body').toString(), '甲乙')
+    socket.decrementUnsyncedChanges()
+    assert.equal(socket.hasUnsyncedChanges, false)
+    socket.flushPeerEdit()
+    text.insert(2,'丙')
+    transport.webSocket = {readyState:WebSocket.OPEN}
+    await Promise.resolve()
+    assert.equal(sent.length, 1)
+    assert.equal(socket.hasUnsyncedChanges, true)
+    socket.onClose()
+  } finally {
+    transport.webSocket = null
+    socket.destroy()
+    socket.document.destroy()
+    remote.destroy()
+    transport.destroy()
+  }
+})

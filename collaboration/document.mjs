@@ -34,6 +34,7 @@ const schema = getSchema([
 ])
 
 export const limit = 16 * 1024 * 1024
+const draftBytes = 1024 * 1024
 export function initialState({ state, doc }) {
   if (state) return Buffer.from(state, 'base64')
   const seed = new Y.Doc()
@@ -71,7 +72,7 @@ export class Candidates {
   }
 
   keep(room, draft) {
-    if (room.closed || room.state.length > 1024 * 1024) return draft.destroy()
+    if (room.closed || room.state.length > draftBytes) return draft.destroy()
     let count = 0
     for (const items of draft.store.clients.values()) {
       count += items.length
@@ -81,6 +82,62 @@ export class Candidates {
     if (this.#entries.size >= 4) this.discard(this.#entries.keys().next().value)
     this.#entries.set(room, { seq: room.seq, state: room.state, draft })
   }
+}
+
+// Store only primitive values from a previously checked, entirely plain
+// document. The key is the isolated draft, never the public room or page ID.
+// Do not share objects with the JSON returned to the caller.
+const plainSnapshots = new WeakMap()
+
+// Observe the lifetime of the draft, including changes outside prepareUpdate.
+// Only a single transaction on a single text run can reuse its checked tree.
+function trackChange(transaction, draft) {
+  const snapshot = plainSnapshots.get(draft)
+  if (!snapshot) return
+  const [type] = transaction.changed.keys()
+  if (snapshot.changed || transaction.changed.size !== 1 || !(type instanceof Y.XmlText) ||
+      !(type.parent instanceof Y.XmlElement) || type.parent.nodeName !== 'paragraph') {
+    plainSnapshots.delete(draft)
+    return
+  }
+  snapshot.changed = type
+}
+
+function checkedDocument(draft, cacheable) {
+  const previous = plainSnapshots.get(draft)
+  plainSnapshots.delete(draft)
+  const root = draft.getXmlFragment('default')
+  if (cacheable && previous?.changed && previous.rows.length === root.length) {
+    const { changed, rows } = previous
+    const index = root.toArray().indexOf(changed.parent)
+    const delta = changed.toDelta()
+    if (index >= 0 && changed.parent.length === 1 && changed.parent.get(0) === changed &&
+        delta.length === 1 && !delta[0].attributes && typeof delta[0].insert === 'string') {
+      // Same checked doc structure and attributes. Validate the changed
+      // paragraph and send the complete raw document to Go as before.
+      rows[index].text = delta[0].insert
+      const content = rows.map(({ id, text }) => ({
+        type: 'paragraph', attrs: { id }, content: [{ type: 'text', text }],
+      }))
+      schema.nodeFromJSON(content[index]).check()
+      plainSnapshots.set(draft, { rows })
+      return { type: 'doc', content }
+    }
+  }
+
+  const doc = yDocToProsemirrorJSON(draft, 'default')
+  // Preserve the raw attributes for Go's allowlist. nodeFromJSON drops
+  // unknown attributes, so never use its normalized output for validation.
+  schema.nodeFromJSON(doc).check()
+  if (cacheable && doc.content.every(b => b.type === 'paragraph' &&
+    typeof b.attrs?.id === 'string' && Object.hasOwn(b.attrs, 'id') && Object.keys(b.attrs).length === 1 &&
+    b.content?.length === 1 && b.content[0].type === 'text' &&
+    typeof b.content[0].text === 'string' && !b.content[0].marks)) {
+    const rows = doc.content.map(b => ({ id: b.attrs.id, text: b.content[0].text }))
+    plainSnapshots.set(draft, { rows })
+    draft.on('afterTransaction', trackChange)
+  }
+  return doc
 }
 
 // Never apply an untrusted update to the shared room before Go authorizes
@@ -103,11 +160,11 @@ export function prepareUpdate(previous, payload, reusable) {
     if (!changed) return null
     const state = Y.encodeStateAsUpdate(draft)
     if (state.length > limit) throw new Error('Document too large')
-    const doc = yDocToProsemirrorJSON(draft, 'default')
-    // Preserve the raw attributes for Go's allowlist. nodeFromJSON drops
-    // unknown attributes, so never use its normalized output for validation.
-    schema.nodeFromJSON(doc).check()
+    const doc = checkedDocument(draft, reusable && state.length <= draftBytes)
     return { state, doc }
+  } catch (error) {
+    plainSnapshots.delete(draft)
+    throw error
   } finally {
     if (!reusable) draft.destroy()
   }
