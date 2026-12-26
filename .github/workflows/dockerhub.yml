@@ -53,26 +53,15 @@ jobs:
       - id: changes
         name: Select checks for the entire diff
         run: python3 -m scripts.ci_plan
-      - name: Verify test selection and release guards
-        if: steps.changes.outputs.tier != 'docs'
-        run: python3 -m unittest discover -s tests -p test_ci_plan.py
-      - name: Validate the standalone Compose template
-        if: steps.changes.outputs.tier != 'docs'
-        run: python3 scripts/check_compose.py
-      - name: Check changes to the deployment template and validator
-        if: steps.changes.outputs.compose_tests == 'true'
-        run: python3 -m unittest discover -s tests -p test_compose.py
-
-      - name: Install read-only registry client
-        if: contains(fromJSON('["ui","editor","full"]'), steps.changes.outputs.tier)
-        run: .github/scripts/install-crane.sh
-      - name: Select immutable inputs and reserve the release number
+      - name: Verify test selection and Compose alongside read-only image discovery
         id: images
-        if: contains(fromJSON('["ui","editor","full"]'), steps.changes.outputs.tier)
+        if: steps.changes.outputs.tier != 'docs'
         env:
+          TIER: ${{ steps.changes.outputs.tier }}
+          COMPOSE_TESTS: ${{ steps.changes.outputs.compose_tests }}
           REBUILD_ALL: ${{ github.event_name == 'schedule' || inputs.mode == 'full' || inputs.rebuild_all == true }}
           PUBLISH: ${{ steps.changes.outputs.publish }}
-        run: python3 -m scripts.publish_image plan
+        run: .github/scripts/plan-checks.sh
       - name: Include checks for rebuilt services
         id: checks
         env:
@@ -235,12 +224,19 @@ jobs:
         check: [browser, deployment]
     env:
       THINKFLOW_FAST_HEALTH: '1'
+      IMAGE_PLAN: ${{ needs.plan.outputs.images }}
+      ARCH: amd64
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Pre-pull pinned companion images during Node and artifact setup
+        if: fromJSON(env.IMAGE_PLAN).images.postgres.digest != '' || fromJSON(env.IMAGE_PLAN).images.collaboration.digest != ''
+        run: |
+          # prepare joins each pull and retries failures before checking identity.
+          python3 -m scripts.publish_image prefetch </dev/null >"$RUNNER_TEMP/prefetch.log" 2>&1 &
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
@@ -251,9 +247,6 @@ jobs:
           name: native-amd64
           path: ${{ runner.temp }}/tested/amd64
       - name: Prepare browser dependencies and verified images in parallel
-        env:
-          IMAGE_PLAN: ${{ needs.plan.outputs.images }}
-          ARCH: amd64
         run: |
           cmp "$RUNNER_TEMP/tested/amd64/plan.json" - <<< "$IMAGE_PLAN"
           chrome=$(command -v google-chrome)
@@ -332,18 +325,21 @@ jobs:
           fetch-depth: 0
       - name: Install crane for OCI publishing and verification
         run: .github/scripts/install-crane.sh
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+      - name: Download both native builds and three receipts in parallel
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         with:
-          name: native-amd64
-          path: ${{ runner.temp }}/tested/amd64
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
-        with:
-          name: native-arm64
-          path: ${{ runner.temp }}/tested/arm64
-      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
-        with:
-          pattern: receipt-*
+          pattern: '{native-amd64,native-arm64,receipt-core,receipt-features,receipt-deployment}'
+          merge-multiple: false
           path: ${{ runner.temp }}/tested
+      - name: Require all five artifacts from this run before logging in
+        run: |
+          cd "$RUNNER_TEMP/tested"
+          cmp native-amd64/plan.json - <<< "$IMAGE_PLAN"
+          for dir in native-arm64 receipt-core receipt-features receipt-deployment; do
+            test -s "$dir/tested.json" || { echo "::error::Missing $dir/tested.json"; exit 1; }
+          done
+          mv -T native-amd64 amd64
+          mv -T native-arm64 arm64
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}

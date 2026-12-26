@@ -2,17 +2,14 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { after, test } from 'node:test'
-import { chromium } from 'playwright-core'
+import { launchTimedBrowser } from './timed-browser.mjs'
 import { diagram } from './manual.mjs'
 
 const { E2E_ORIGIN: baseURL, E2E_USER: username, E2E_PASSWORD: password } = process.env
 assert(baseURL && username && password, '需要 E2E_ORIGIN、E2E_USER 和 E2E_PASSWORD')
 const desktop = { width: 1320, height: 850 }
-const browser = await chromium.launch({
-  executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',
-  args: ['--no-sandbox', '--disable-dev-shm-usage'],
-})
-after(() => browser.close())
+const { browser, closeBrowser } = await launchTimedBrowser('save-safety')
+after(closeBrowser)
 
 const doc = (...texts) => ({
   type: 'doc',

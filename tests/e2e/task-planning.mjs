@@ -68,7 +68,20 @@ try {
   assert.equal(await guest.getByLabel('仅提醒我').count(),0)
   await guest.getByLabel('待办状态').selectOption('todo')
   await button('保存安排',guest).click()
-  await button('刷新',tasks).click()
+  // Check the local edit before reading the live acknowledgement for this save.
+  await button('安排待办 · 未开始 · '+result.taskDate,body(guest)).waitFor()
+  await guest.locator('.live-bar[data-saved=true]').waitFor()
+  // Check the first request itself so a later 8 s poll cannot hide a stale read.
+  const [refresh]=await Promise.all([
+    page.waitForRequest(r=>r.method()==='GET' && new URL(r.url()).pathname==='/api/tasks'),
+    button('刷新',tasks).click(),
+  ])
+  const response=await refresh.response()
+  assert(response?.ok(),'刷新待办失败')
+  const updated=(await response.json()).find(t=>t.pageId===live && t.id===result.id)
+  assert.equal(updated?.taskState,'')
+  assert.equal(updated.checked,false)
+  assert.equal(updated.taskDate,result.taskDate)
   await tasks.locator('button[aria-label^="安排待办 · 未开始 · 20"]').waitFor()
   assert.deepEqual(errors,[])
   console.log('PASS 待办统计、私人提醒、看板和周历拖放、访客双向同步')

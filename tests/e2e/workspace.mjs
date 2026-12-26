@@ -1,13 +1,10 @@
 // Use a disposable account on a running production build.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { chromium } from 'playwright-core'
+import { launchTimedBrowser } from './timed-browser.mjs'
 
 const baseURL = process.env.E2E_ORIGIN || 'http://127.0.0.1:8923'
-const browser = await chromium.launch({
-  executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',
-  args: ['--no-sandbox', '--disable-dev-shm-usage'],
-})
+const { browser, closeBrowser } = await launchTimedBrowser('workspace')
 const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 } })
 const page = await context.newPage()
 const label = '页面管理验证 ' + randomUUID().slice(0, 8)
@@ -211,5 +208,5 @@ try {
     'PASS 登录、新建、跨段保存、响应丢失后的幂等重试、改名原链接、子页移出与移入、专注模式、子树回收恢复、旧链接与历史恢复',
   )
 } finally {
-  await browser.close()
+  await closeBrowser()
 }

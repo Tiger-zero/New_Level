@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Publish the checked-out commit under the workflow's repository-wide release lock."""
 
+import fcntl
 import hashlib
 import json
 import os
@@ -248,6 +249,39 @@ def select(registry, sha, *, force=False, check_only=False):
     return result
 
 
+def pull_pinned(image, digest, root, arch, *, background=False):
+    if arch not in PLATFORMS or not DIGEST.fullmatch(digest):
+        raise ValueError('Invalid pinned image or architecture')
+    reference = f'{image}@{digest}'
+    # Job-local locks live outside the uploaded architecture directories.
+    # Only a successful pull can satisfy a concurrent prepare for this ref.
+    with (root / f'.pull-{arch}-{digest}').open('a+') as marker:
+        fcntl.flock(marker, fcntl.LOCK_EX)
+        marker.seek(0)
+        if marker.read() == reference:
+            print(f'{arch} using prefetched {reference}')
+        else:
+            print(f'{arch} pulling {reference}')
+            subprocess.run(['docker', 'pull', '--platform', f'linux/{arch}', reference],
+                           check=True, timeout=60 if background else None)
+            marker.truncate(0)
+            marker.write(reference)
+    return reference
+
+
+def prefetch(plan, image, root, arch):
+    """Warm pinned dependencies while the verification job sets up Node and downloads artifacts."""
+    root.mkdir(exist_ok=True, parents=True)
+
+    def warm(service):
+        digest = plan['images'][service]['digest']
+        if digest:
+            pull_pinned(image, digest, root, arch, background=True)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(warm, ('postgres', 'collaboration')))
+
+
 def prepare(plan, image, root, arch):
     """Load each candidate once, before any of the three-service tests run."""
     if arch not in PLATFORMS:
@@ -260,8 +294,7 @@ def prepare(plan, image, root, arch):
         item = plan['images'][service]
         digest = item['digest']
         if digest:
-            reference = f'{image}@{digest}'
-            subprocess.run(['docker', 'pull', '--platform', f'linux/{arch}', reference], check=True)
+            reference = pull_pinned(image, digest, root, arch)
             subprocess.run(['docker', 'tag', reference, tag], check=True)
             info = json.loads(run('docker', 'image', 'inspect', tag))[0]
             labels = info['Config']['Labels']
@@ -424,7 +457,9 @@ def main():
     plan = json.loads(os.environ['IMAGE_PLAN'])
     if plan['commit'] != sha:
         raise ValueError('Unexpected plan commit')
-    if command == 'prepare':
+    if command == 'prefetch':
+        prefetch(plan, registry.image, root, os.environ['ARCH'])
+    elif command == 'prepare':
         prepare(plan, registry.image, root, os.environ['ARCH'])
     elif command == 'publish':
         publish(registry, plan, root)
@@ -436,5 +471,5 @@ def main():
 if __name__ == '__main__':
     try:
         main()
-    except (ValueError, KeyError, RuntimeError, subprocess.CalledProcessError) as error:
+    except (ValueError, KeyError, RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
         sys.exit(str(error))

@@ -19,6 +19,7 @@ IMAGE_TIERS = ('ui', 'editor', 'full')
 RELEASE_FILES = {
     'Dockerfile', '.dockerignore', 'index.html', 'go.mod', 'go.sum', SOURCE,
     'scripts/ci_plan.py', 'scripts/browser_suites.py', 'scripts/publish_image.py', '.github/workflows/dockerhub.yml',
+    '.github/scripts/plan-checks.sh',
     'scripts/image_inputs.py', 'scripts/verified_oci.py', '.github/scripts/install-crane.sh',
     '.github/scripts/smoke.sh', '.github/scripts/deployment-tests.sh',
     '.github/scripts/browser-tests.sh', '.github/scripts/verify-deps.mjs', '.github/scripts/test-project.sh',
