@@ -1,6 +1,7 @@
 import {Node} from '@tiptap/core'
 import type {Node as PMNode} from '@tiptap/pm/model'
-import {Plugin, PluginKey, TextSelection, type EditorState} from '@tiptap/pm/state'
+import {Plugin, PluginKey, TextSelection, type EditorState, type Transaction} from '@tiptap/pm/state'
+import {ReplaceStep} from '@tiptap/pm/transform'
 import {Decoration, DecorationSet, type EditorView} from '@tiptap/pm/view'
 import {uuid} from '../uuid.js'
 
@@ -11,7 +12,9 @@ export type NoteRange = {doc: PMNode, from: number, to: number}
 type Note = {id:string, number:number, pos:number, text:string, refs:number[]}
 type Notes = Map<string,Note>
 
-export function notesOf(doc: PMNode) {
+type Repair = {from:number, to:number}
+
+export function notesOf(doc: PMNode, repairs?:Repair[]) {
   const notes:Notes = new Map()
   doc.forEach((node,pos)=>{
     if (node.type.name==='footnote' && node.attrs.id) {
@@ -27,6 +30,14 @@ export function notesOf(doc: PMNode) {
     const href=node.marks.find(m=>m.type.name==='link')?.attrs.href
     const note=typeof href==='string' && href.startsWith('#b-') && notes.get(href.slice(3))
     if (!note) return
+    // Detect mixed link runs during the existing scan. Looking up every
+    // reference with nodeAt on each keystroke scales with refs × blocks.
+    if (repairs && node.text.length>1) {
+      for (const part of node.text.matchAll(/[^※]+/g)) {
+        const from=pos+part.index
+        repairs.push({from,to:from+part[0].length})
+      }
+    }
     if (!note.number) note.number=++number
     // Adjacent links to the same note can form one ProseMirror text node.
     for (let i=node.text.indexOf(noteMarker); i>=0; i=node.text.indexOf(noteMarker,i+1)) note.refs.push(pos+i)
@@ -59,7 +70,7 @@ export function insertFootnote(state:EditorState, {doc,from,to}:NoteRange, reuse
   return tr.setSelection(TextSelection.create(tr.doc,caret)).setStoredMarks([]).setMeta('preventAutolink',true)
 }
 
-type Index = {notes:Notes, decorations:DecorationSet, last:Map<string,number>}
+type Index = {notes:Notes, decorations:DecorationSet, last:Map<string,number>, repairs:Repair[]}
 const key=new PluginKey<Index>('footnotes')
 
 function jump(view:EditorView,id:string,from?:number) {
@@ -103,7 +114,8 @@ function noteButton(view:EditorView,note:Note,position?:()=>number|undefined) {
 }
 
 function indexNotes(doc:PMNode,last=new Map<string,number>()):Index {
-  const notes=notesOf(doc)
+  const repairs:Repair[]=[]
+  const notes=notesOf(doc,repairs)
   const items:Decoration[]=[]
   for (const note of notes.values()) {
     const {id,number,pos,refs}=note
@@ -119,7 +131,21 @@ function indexNotes(doc:PMNode,last=new Map<string,number>()):Index {
       items.push(Decoration.inline(ref,ref+1,{class:'tf-note-marker','aria-hidden':'true'}))
     }
   }
-  return {notes,last,decorations:DecorationSet.create(doc,items)}
+  return {notes,last,repairs,decorations:DecorationSet.create(doc,items)}
+}
+
+// A single inline replacement in a block without markers cannot add,
+// reorder or remove notes. A marker anywhere in that block can join the
+// inserted text via an inclusive link, so let the normal scan handle it.
+function canMapNotes(tr:Transaction, old:Index) {
+  const step=tr.steps[0]
+  if (old.repairs.length || tr.steps.length!==1 || !(step instanceof ReplaceStep) ||
+      step.slice.openStart || step.slice.openEnd) return false
+  const from=tr.before.resolve(step.from)
+  if (!from.parent.isTextblock || !from.sameParent(tr.before.resolve(step.to)) ||
+      from.parent.type.name==='footnote') return false
+  return !step.slice.content.content.some(n=>!n.isInline || n.text?.includes(noteMarker)) &&
+    !from.parent.content.content.some(n=>n.text?.includes(noteMarker))
 }
 
 export function footnotePlugin() {
@@ -136,7 +162,13 @@ export function footnotePlugin() {
           const next=tr.mapping.mapResult(pos)
           if (!next.deleted) mapped.set(id,next.pos)
         }
-        return indexNotes(tr.doc,mapped)
+        if (!canMapNotes(tr,old)) return indexNotes(tr.doc,mapped)
+        if (!old.notes.size || tr.before.content.size===tr.doc.content.size) return old
+        const notes:Notes=new Map()
+        for (const [id,note] of old.notes) {
+          notes.set(id,{...note,pos:tr.mapping.map(note.pos),refs:note.refs.map(pos=>tr.mapping.map(pos))})
+        }
+        return {notes,last:mapped,repairs:[],decorations:old.decorations.map(tr.mapping,tr.doc)}
       },
     },
     // Tiptap links are inclusive. After revisiting a note at the end of a
@@ -147,22 +179,9 @@ export function footnotePlugin() {
       // Browser DOM edits (including IME commits) and remote Yjs updates
       // can supply explicit marks and bypass storedMarks. Split only mixed
       // text runs pointing at real footnotes, keeping all other styles.
-      if (transactions.some(t=>t.docChanged)) {
+      if (index.repairs.length && transactions.some(t=>t.docChanged)) {
         const tr=state.tr
-        for (const {refs} of index.notes.values()) {
-          let lastEnd=-1
-          for (const ref of refs) {
-            if (ref<lastEnd) continue
-            const node=state.doc.nodeAt(ref)
-            if (!node?.text || node.text.length===1) continue
-            const start=ref-state.doc.resolve(ref).textOffset
-            lastEnd=start+node.nodeSize
-            for (const part of node.text.matchAll(/[^※]+/g)) {
-              const from=start+part.index
-              tr.removeMark(from,from+part[0].length,state.schema.marks.link)
-            }
-          }
-        }
+        for (const {from,to} of index.repairs) tr.removeMark(from,to,state.schema.marks.link)
         if (tr.docChanged) return tr.setMeta('preventAutolink',true)
       }
       if (state.storedMarks || !state.selection.empty ||

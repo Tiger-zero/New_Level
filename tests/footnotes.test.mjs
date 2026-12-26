@@ -66,3 +66,51 @@ test('浏览器和协作端传入带脚注链接的续写时，仅标记保留�
   state=state.apply(state.tr.insert(1,ordinary))
   assert(state.doc.firstChild.firstChild.eq(ordinary))
 })
+
+test('普通输入只映射已有脚注及返回位置，插删后与完整索引一致',()=>{
+  const plugin=footnotePlugin()
+  const doc=schema.node('doc',null,[paragraph('甲'),paragraph('乙'),paragraph('丙')])
+  let state=EditorState.create({doc,plugins:[plugin]})
+  state=state.apply(insertFootnote(state,at(state.doc,8),'','出处'))
+  const before=plugin.getState(state)
+  const note=before.notes.values().next().value
+  state=state.apply(state.tr.setMeta(plugin,{id:note.id,from:note.refs[0]}))
+  const widget=before.decorations.find().find(d=>d.spec.key?.startsWith('note-ref-'))
+  for (const tr of [s=>s.tr.insertText('中文',2),s=>s.tr.insertText('新',1,2),s=>s.tr.delete(1,3)]) {
+    state=state.apply(tr(state))
+    const index=plugin.getState(state)
+    assert.deepEqual(index.notes,notesOf(state.doc))
+    const ref=index.notes.get(note.id).refs[0]
+    assert.equal(index.last.get(note.id),ref)
+    // Mapping keeps the existing button renderer, even when its position moves.
+    const mapped=index.decorations.find().find(d=>d.spec.key===widget.spec.key)
+    assert.equal(mapped.from,ref)
+    assert.equal(mapped.type,widget.type)
+  }
+  assert.equal(note.refs[0],8)
+  const index=plugin.getState(state)
+  const atNote=index.notes.get(note.id).pos+1
+  state=state.apply(state.tr.insertText('新',atNote))
+  assert.equal(plugin.getState(state).notes.get(note.id).text,'新出处')
+  const ref=index.notes.get(note.id).refs[0]
+  state=state.apply(state.tr.delete(ref,ref+1))
+  assert.deepEqual(plugin.getState(state).notes,notesOf(state.doc))
+  assert.equal(plugin.getState(state).last.has(note.id),false)
+  assert.equal(plugin.getState(state).decorations.find().length,1)
+})
+
+test('单步插入引用、链接续写与撤销后，脚注编号与链接格式保持正确',()=>{
+  const plugin=footnotePlugin()
+  let state=EditorState.create({doc:start().doc,plugins:[plugin,history()]})
+  state=state.apply(insertFootnote(state,at(state.doc,5),'','出处'))
+  const marker=state.doc.child(1).lastChild
+  const noteId=state.doc.lastChild.attrs.id
+  state=state.apply(state.tr.insert(1,marker))
+  assert.deepEqual(plugin.getState(state).notes.get(noteId).refs,[1,6])
+  state=state.apply(state.tr.insert(2,schema.text('续写',marker.marks)))
+  assert.equal(state.doc.firstChild.firstChild.text,'※')
+  assert.equal(state.doc.firstChild.child(1).marks.length,0)
+  assert.deepEqual(plugin.getState(state).notes,notesOf(state.doc))
+  assert(undo(state,tr=>{state=state.apply(tr)}))
+  assert.deepEqual(plugin.getState(state).notes,notesOf(state.doc))
+})

@@ -192,10 +192,12 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     }
   }, [mobileRead, focus, rememberReadingPosition])
 
-  // Ordinary edits update only the status and alerts. Dialogs read the live
-  // document, while a baseline swap must remount the editor immediately.
-  useSyncExternalStore(active?.subscribe ?? noWriter, () =>
-    modal || active?.page.live || active?.paused ? active?.getRevision() : active?.initialKey)
+  // Only dialogs and recovery UI read each writer revision. During live
+  // typing the workspace needs connection transitions, not every save ACK.
+  useSyncExternalStore(active?.subscribe ?? noWriter, () => {
+    if (modal || active?.paused || active?.room?.lost) return active?.getRevision()
+    return active?.page.live ? active.room?.ready : active?.initialKey
+  })
 
   useLayoutEffect(() => {
     const anchor = scrollAnchor.current
@@ -911,7 +913,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
               canSwitch: () => !active.dirty && !active.saving && active.version === revision})
           }}>查看更新</button>
         </div>}
-        {active && <SaveAlerts writer={active} busy={busy} downloadDraft={downloadDraft}
+        {active && !active.page.live && <SaveAlerts writer={active} busy={busy} downloadDraft={downloadDraft}
           compare={() => manage('compare')} saveCopy={() => actionable(() => saveConflictCopy(active))} />}
         {active && drafts.length > 0 && (
           <div className="ws-notice">

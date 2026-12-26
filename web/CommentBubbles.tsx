@@ -46,28 +46,43 @@ export function CommentBubbles({role, total, open}: {
       return
     }
     let frame = 0
+    let targets: HTMLElement[] | undefined
     function measure() {
       frame = 0
       const prose = sheet!.querySelector<HTMLElement>('.editor-prose')
       if (!prose) return setMarkers([])
+      // Text and style changes can move every bubble without changing its
+      // block. Only refresh the target list when IDs or block nodes change.
+      targets ??= Array.from(prose.querySelectorAll<HTMLElement>('[data-id]'))
+        .filter(block => counts![block.dataset.id!])
       const origin = rail!.getBoundingClientRect()
       const next:Marker[] = []
-      for (const block of prose.querySelectorAll<HTMLElement>('[data-id]')) {
+      for (const block of targets) {
+        const rect = block.getClientRects()[0]
+        if (!rect) continue
         const id = block.dataset.id!
-        const count = counts![id]
-        if (!count || !block.getClientRects().length) continue
-        const top = block.getBoundingClientRect().top - origin.top
-        next.push({id,count,top,label:Array.from(block.textContent || '').slice(0,24).join('')})
+        const label = Array.from((block.textContent || '').slice(0,48)).slice(0,24).join('')
+        next.push({id,count:counts![id],top:rect.top-origin.top,label})
       }
       next.sort((a,b) => a.top-b.top)
       for (let i=1;i<next.length;i++) next[i].top = Math.max(next[i].top,next[i-1].top+23)
-      rail!.style.left = (prose.getBoundingClientRect().right - sheet!.getBoundingClientRect().left + sheet!.scrollLeft)+'px'
-      setMarkers(next)
+      const left = (prose.getBoundingClientRect().right - sheet!.getBoundingClientRect().left + sheet!.scrollLeft)+'px'
+      if (rail!.style.left !== left) rail!.style.left = left
+      setMarkers(old => old.length===next.length && old.every((m,i) => m.id===next[i].id &&
+        m.count===next[i].count && m.top===next[i].top && m.label===next[i].label) ? old : next)
     }
     const schedule = () => { if (!frame) frame=requestAnimationFrame(measure) }
     const resize = new ResizeObserver(schedule)
     const mutations = new MutationObserver(records => {
-      if (records.some(record => !rail.contains(record.target))) schedule()
+      for (const record of records) {
+        if (rail.contains(record.target)) continue
+        if (record.attributeName==='data-id' || (record.type==='childList' &&
+          [...record.addedNodes,...record.removedNodes].some(node =>
+            node instanceof Element && (node.hasAttribute('data-id') || node.querySelector('[data-id]'))))) {
+          targets = undefined
+        }
+        schedule()
+      }
     })
     resize.observe(sheet)
     if (sheet.firstElementChild) resize.observe(sheet.firstElementChild)

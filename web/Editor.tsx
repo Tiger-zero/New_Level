@@ -1,9 +1,9 @@
-import { Fragment as OptionGroup, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { Fragment as OptionGroup, createContext, memo, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { EditorContent, useEditor, useEditorState, type Editor as TiptapEditor } from '@tiptap/react'
 import { Fragment, type Node as PMNode } from '@tiptap/pm/model'
 import { uuid, type Doc, type Page, type RoomState } from './data'
 import { feature } from './feature'
-import { liveExtensions, LiveBar, useLive } from './live'
+import { liveExtensions, LiveBar, useLive, type LiveSession } from './live'
 import { excerptPlugin, embedLink } from './editor/embeds'
 import { useBlockReferences } from './editor/useBlockReferences'
 import { inlineCommand, localStamp, menuOptions, tableSize, typedCommand, type MenuQuery } from './editor/commands'
@@ -74,7 +74,20 @@ function currentBlock(view: EditorView) {
   return {pos, node: view.state.doc.nodeAt(pos)}
 }
 
-function Editor(props: Props) {
+// Only the status bar and the writer need each presence update and save
+// acknowledgement. The manuscript itself depends on editability and binding.
+const RoomContext = createContext<LiveSession | null>(null)
+function RoomStatus({editor,onRoom}:{editor:TiptapEditor | null; onRoom:NonNullable<Props['onRoom']>}) {
+  const live = useContext(RoomContext)
+  useLayoutEffect(() => {
+    if (!live || !editor) return
+    const {dirty, lost, ready, version} = live
+    onRoom({dirty, lost, ready, version, currentDoc: () => editor.getJSON() as Doc})
+  }, [editor,onRoom,live?.dirty,live?.lost,live?.ready,live?.version])
+  return live && <LiveBar live={live} editor={editor}/>
+}
+
+function Editor(props: Props & { ready:boolean; extensions:LiveSession['extensions'] }) {
   const propsRef = useRef(props)
   propsRef.current = props
   const shell = useRef<HTMLDivElement>(null)
@@ -124,10 +137,9 @@ function Editor(props: Props) {
   const gutterFrame = useRef(0)
   const locator = useRef<Animation | null>(null)
   const protection = useEditProtection(props.userId, props.pageId, props.readOnly)
-  const live = useLive(props.pageId, !!props.onRoom)
-  const ready = !live || (live.ready && !live.lost)
+  const {ready, extensions} = props
+  const live = !!props.onRoom
   const readOnly = !!props.readOnly || protection.locked || !ready
-  const extensions = useMemo(() => liveExtensions(manuscriptExtensions, live), [live?.extensions])
   const actions = useRef<{
     update:(view:EditorView)=>void, key:(e:KeyboardEvent, v:EditorView)=>boolean,
     fileDrop:(files:File[], pos:number)=>void, pasteFiles:(files:PasteFile[])=>void,
@@ -175,8 +187,9 @@ function Editor(props: Props) {
     onUpdate({editor, transaction}) {
       const before = transaction.before, after = editor.state.doc
       const path = transaction.doc === after ? editedTextPath(transaction) : undefined
-      const patch = blockEdit(before, after, path)
-      if (!patch) return
+      // Live content already goes through Yjs. Do not serialize the changed
+      // block (or a complete incoming document) for an unused local draft.
+      const patch = live ? undefined : blockEdit(before, after, path)
       if (path) {
         if (path.length === 1 && after.child(path[0]).type.name === 'heading') {
           const heading = after.child(path[0])
@@ -184,24 +197,20 @@ function Editor(props: Props) {
             ? {...c, title:heading.textContent || '未命名章节'} : c))
         }
       } else {
-        let headings = patch.blocks.some(block => block.type === 'heading')
-        for (let i = patch.from; !headings && i < patch.from + patch.removed; i++)
-          headings = before.child(i).type.name === 'heading'
+        let headings = live
+        if (patch) {
+          headings = patch.blocks.some(block => block.type === 'heading')
+          for (let i = patch.from; !headings && i < patch.from + patch.removed; i++)
+            headings = before.child(i).type.name === 'heading'
+        }
         if (headings) {
           const next = chapters(after)
           setOutline(old => equalOutline(old,next) ? old : next)
         }
       }
-      // A room handles both local and remote transactions. Only ordinary
-      // pages feed the positional patches into the local draft journal.
-      if (!live) propsRef.current.onChange(patch, before, after)
+      if (patch) propsRef.current.onChange(patch, before, after)
     },
   })
-  useLayoutEffect(() => {
-    if (!live || !editor) return
-    const {dirty, lost, ready, version} = live
-    props.onRoom?.({dirty, lost, ready, version, currentDoc: () => editor.getJSON() as Doc})
-  }, [editor,props.onRoom,live?.dirty,live?.lost,live?.ready,live?.version])
   useLayoutEffect(() => {
     props.activeEditor.current = editor
     return () => { props.activeEditor.current = null }
@@ -882,7 +891,7 @@ function Editor(props: Props) {
   const isHeadingMenu=blockMenu && outline.find(c=>c.id===blockMenu.id)
   return <div className={'editor-manuscript'+(props.desktopOutline?'':' outline-closed')+(outline.length || props.subpages.length?'':' outline-empty')+(readOnly?' is-reading':'')}>
     <div className="editor-work">
-      {live && <LiveBar live={live} editor={editor}/>}
+      {props.onRoom && <RoomStatus onRoom={props.onRoom} editor={editor}/>}
       <div className="ws-doc-heading">
         <h1 title={props.title}>{props.title}</h1>
         {editor && <PageDetails editor={editor} locked={protection.locked} toggle={props.readOnly ? undefined : protection.toggle}/>}
@@ -1054,4 +1063,13 @@ function Editor(props: Props) {
   </div>
 }
 
-export default memo(Editor)
+const Manuscript = memo(Editor)
+
+export default memo(function EditorSession(props: Props) {
+  const live = useLive(props.pageId, !!props.onRoom)
+  const ready = !live || (live.ready && !live.lost)
+  const extensions = useMemo(() => liveExtensions(manuscriptExtensions, live), [live?.extensions])
+  return <RoomContext.Provider value={live}>
+    <Manuscript {...props} ready={ready} extensions={extensions}/>
+  </RoomContext.Provider>
+})
