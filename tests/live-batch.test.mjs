@@ -1,11 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { getEventListeners } from 'node:events'
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, removeAwarenessStates } from 'y-protocols/awareness'
-import { caretAwareness, hasPeers, liveFlushDelay } from '../web/liveBatch.ts'
+import { caretAwareness, hasPeers, liveFlushDelay, watchPresence } from '../web/liveBatch.ts'
 import { HocuspocusProviderWebsocket, MessageType } from '@hocuspocus/provider'
 import { Doc } from 'yjs'
 import { createEncoder, toUint8Array, writeVarString, writeVarUint } from 'lib0/encoding'
-import { createDecoder, readVarString, readVarUint } from 'lib0/decoding'
+import { createDecoder, readVarString, readVarUint, readVarUint8Array } from 'lib0/decoding'
 import { readSyncMessage, writeSyncStep1 } from 'y-protocols/sync'
 import { LiveProvider } from '../web/liveProvider.ts'
 
@@ -242,8 +243,102 @@ function peerRoom(t) {
     type(char)
     await Promise.resolve()
   }
-  return {socket, remote, sent, type, edit}
+  return {socket, remote, peer, sent, type, edit}
 }
+
+test('a cached editor rejoins once without replaying its old selection or editing the document', t => {
+  const {socket, peer, sent} = peerRoom(t)
+  const user = {name:'作者', color:'#1466bc'}
+  const scope = new EventTarget()
+  const local = socket.awareness
+  const view = caretAwareness(local)
+  const presence = watchPresence(scope, local, () => user)
+  t.after(() => presence.destroy())
+  const receive = () => {
+    socket.flushPendingUpdates()
+    assert.equal(sent.length, 1)
+    const msg = createDecoder(sent.shift())
+    assert.equal(readVarString(msg), 'room')
+    assert.equal(readVarUint(msg), MessageType.Awareness)
+    applyAwarenessUpdate(peer, readVarUint8Array(msg), 'remote')
+    return peer.getStates().get(local.clientID)
+  }
+  const old = {anchor:{tname:'default', assoc:0}, head:{tname:'default', assoc:0}}
+  view.setLocalState({user, cursor:old, lastSelection:{default:old}})
+  assert.deepEqual(receive().cursor,old)
+  socket.pageHide()
+  assert.equal(receive(), undefined)
+  scope.dispatchEvent(Object.assign(new Event('pageshow'), {persisted:false}))
+  assert.equal(view.getLocalState(), null)
+  scope.dispatchEvent(Object.assign(new Event('pageshow'), {persisted:true}))
+  assert.deepEqual(receive(),{user})
+  // The caret plugin can now publish a new selection on focus. Duplicate
+  // pageshow/focus notifications must neither clear it nor resend it.
+  const cursor = {anchor:{tname:'default', assoc:-1}, head:{tname:'default', assoc:-1}}
+  view.setLocalStateField('cursor',cursor)
+  assert.deepEqual(receive(),{user,cursor})
+  scope.dispatchEvent(Object.assign(new Event('pageshow'), {persisted:true}))
+  scope.dispatchEvent(new Event('focus'))
+  socket.flushPendingUpdates()
+  assert.equal(sent.length,0)
+  assert.equal(view.getLocalState().cursor,cursor)
+  assert.equal(socket.hasUnsyncedChanges,false)
+})
+
+test('focus and reconnect wait for a current identity and never rejoin after loss or unmount', t => {
+  const {socket, sent} = peerRoom(t)
+  const scope = new EventTarget()
+  const local = socket.awareness
+  let identity
+  const presence = watchPresence(scope, local, () => identity)
+  socket.pageHide()
+  sent.length = 0
+  scope.dispatchEvent(Object.assign(new Event('pageshow'), {persisted:true}))
+  scope.dispatchEvent(new Event('focus'))
+  assert.equal(local.getLocalState(),null)
+  identity = {name:'访客 3', color:'#7b48bf'}
+  presence.refresh()
+  assert.deepEqual(local.getLocalState(),{user:identity})
+  socket.pageHide()
+  scope.dispatchEvent(new Event('focus'))
+  assert.deepEqual(local.getLocalState(),{user:identity})
+  socket.pageHide()
+  identity = undefined // the session is no longer authorized
+  sent.length = 0
+  scope.dispatchEvent(Object.assign(new Event('pageshow'), {persisted:true}))
+  scope.dispatchEvent(new Event('focus'))
+  presence.refresh()
+  assert.equal(local.getLocalState(),null)
+  for (const event of ['pageshow','focus']) assert.equal(getEventListeners(scope,event).length,1)
+  presence.destroy()
+  for (const event of ['pageshow','focus']) assert.equal(getEventListeners(scope,event).length,0)
+  socket.flushPendingUpdates()
+  assert.equal(sent.length,0)
+})
+
+test('the first authenticated roster restores idle peers without waiting for another heartbeat', t => {
+  const {socket, peer, sent} = peerRoom(t)
+  const local = socket.awareness
+  const presence = watchPresence(new EventTarget(), local, () => undefined)
+  t.after(() => presence.destroy())
+  socket.on('authenticated', presence.authenticated)
+  const snapshot = encodeAwarenessUpdate(peer, [peer.clientID])
+  socket.pageHide()
+  const localClock = local.meta.get(local.clientID).clock
+  sent.length = 0
+  socket.onClose()
+  assert.equal(hasPeers(local),false)
+  socket.authenticatedHandler('read-write')
+  applyAwarenessUpdate(local, snapshot, socket)
+  assert.deepEqual(local.getStates().get(peer.clientID),peer.getLocalState())
+  assert.equal(local.getLocalState(),null)
+  assert.equal(local.meta.get(local.clientID).clock,localClock)
+  const peerClock = local.meta.get(peer.clientID).clock
+  socket.authenticatedHandler('read-write')
+  assert.equal(local.meta.get(peer.clientID).clock,peerClock)
+  socket.flushPendingUpdates()
+  assert.equal(sent.length,0)
+})
 
 test('a slow peer commit coalesces edits until its receipt or the deadline, without delaying page hide', t=>{
   const {socket, remote, sent, type} = peerRoom(t)

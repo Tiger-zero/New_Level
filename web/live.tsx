@@ -9,10 +9,9 @@ import { Awareness } from 'y-protocols/awareness'
 import { ObservableV2 } from 'lib0/observable'
 import { api, HttpError, uuid } from './data'
 import { visitor } from './Participation'
-import { caretAwareness, firstFlushDelay, hasPeers, liveFlushDelay } from './liveBatch'
+import { caretAwareness, firstFlushDelay, hasPeers, liveFlushDelay, watchPresence, type Participant } from './liveBatch'
 import './live.css'
 
-type Participant = { name: string; color: string }
 type Ticket = { room: string; ticket: string }
 type State = {
   ready: boolean; lost: boolean; dirty: boolean; version: number; status: string
@@ -70,6 +69,8 @@ export function useLive(pageId: string, enabled: boolean, token?: string): LiveS
     let retry: number | undefined
     let previous = ''
     let identity: Participant | undefined
+    const presence = watchPresence(window, awareness, () =>
+      !disposed && !stopped && connected && socket?.isAuthenticated ? identity : undefined)
     setState(initial)
     const update = (change: Partial<State>) => {
       if (!disposed && !stopped) setState(old => ({ ...old, ...change }))
@@ -82,6 +83,7 @@ export function useLive(pageId: string, enabled: boolean, token?: string): LiveS
     }
     function offline() {
       connected = false
+      identity = undefined
       lastEdit = -Infinity
       socket?.resetPeerPace()
       update({ online: false, status: pending ? '连接中断，修改尚未同步' : '正在重新连接' })
@@ -155,11 +157,13 @@ export function useLive(pageId: string, enabled: boolean, token?: string): LiveS
           if (grant.room !== room) stop()
           return stopped || disposed ? '' : grant.ticket
         },
+        onAuthenticated: presence.authenticated,
         onAuthenticationFailed: reconnect,
         onDisconnect: offline,
         onSynced() {
           if (!connected) lastEdit = -Infinity
           connected = true
+          presence.refresh()
           provider.emit('synced', [])
           update({ ready: true, online: true, status: pending ? '同步中' : '已同步' })
         },
@@ -173,7 +177,7 @@ export function useLive(pageId: string, enabled: boolean, token?: string): LiveS
           if (reason) return stop(reason === 'invalid')
           if (user) {
             identity = user
-            awareness.setLocalStateField('user', user)
+            presence.refresh()
             participants()
             update({ me: user.name })
           }
@@ -185,6 +189,7 @@ export function useLive(pageId: string, enabled: boolean, token?: string): LiveS
     return () => {
       disposed = true
       clearTimeout(retry)
+      presence.destroy()
       awareness.off('change', participants)
       socket?.destroy()
       provider.destroy()

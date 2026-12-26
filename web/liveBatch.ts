@@ -15,6 +15,41 @@ export function hasPeers(awareness: Awareness) {
   return states.size > (states.has(awareness.clientID) ? 1 : 0)
 }
 
+export type Participant = { name: string; color: string }
+
+// Hocuspocus removes local awareness on pagehide. A cached page can resume
+// with the same editor and socket, but setLocalStateField ignores null.
+// Rejoin with only the assigned identity. The cursor plugin publishes its
+// current selection when the editor has focus, never the pre-hide selection.
+export function watchPresence(scope: Window, awareness: Awareness, currentUser: () => Participant | undefined) {
+  const refresh = () => {
+    const user = currentUser()
+    if (!user) return
+    const local = awareness.getLocalState()
+    if (local?.user !== user) awareness.setLocalState({ ...local, user })
+  }
+  const show = (event: PageTransitionEvent) => { if (event.persisted) refresh() }
+  scope.addEventListener('pageshow', show)
+  scope.addEventListener('focus', refresh)
+  return {
+    refresh,
+    // Disconnect removed remote states but left their clocks. The server
+    // sends a fresh roster immediately after authentication. An idle peer
+    // still has the same clock and Yjs would ignore it until its heartbeat.
+    // Keep our own clock (even after pagehide) and all active peers.
+    authenticated() {
+      const states = awareness.getStates()
+      for (const id of awareness.meta.keys()) {
+        if (id !== awareness.clientID && !states.has(id)) awareness.meta.delete(id)
+      }
+    },
+    destroy() {
+      scope.removeEventListener('pageshow', show)
+      scope.removeEventListener('focus', refresh)
+    },
+  }
+}
+
 // A local edit can move or clear remote decorations. Keep y-tiptap's refresh
 // whenever it has a peer cursor to resolve, even if that peer hasn't moved.
 // Only filter the view's change listener, never outbound updates or heartbeats.
