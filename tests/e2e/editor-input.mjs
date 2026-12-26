@@ -265,12 +265,21 @@ try {
     bubbles: true, inputType: 'insertText', data: '假',
   })))
   assert.deepEqual(await contained(), ['none'])
+  // A completed native caret move can prepare layout without an edit.
+  await page.keyboard.press('Home')
+  await page.keyboard.press('End')
+  await page.waitForFunction(s => getComputedStyle(document.querySelector(s)).contain.includes('size'), selector)
+  const armed = await page.evaluate(() => window.reservations)
+  assert.ok(armed >= 1)
+  assert.equal(await middle.textContent(), '正文1250')
+  assert.equal(long.version, 1)
   await page.keyboard.insertText('甲')
   assert.deepEqual(await contained(), ['layout', 'size'])
+  assert.equal(await page.evaluate(() => window.reservations), armed, '首字应复用光标定位时准备的段落高度')
   await page.waitForFunction(s => getComputedStyle(document.querySelector(s)).contain === 'none', selector,
     {timeout: 2000})
   await page.keyboard.type('ab')
-  assert.equal(await page.evaluate(() => window.reservations), 2, '同一行连续输入不应逐字重建布局规则')
+  assert.equal(await page.evaluate(() => window.reservations), armed + 1, '同一行连续输入不应逐字重建布局规则')
   assert.deepEqual(await contained(), ['layout', 'size'])
   await page.keyboard.press('Backspace')
   assert.deepEqual(await contained(), ['none'])

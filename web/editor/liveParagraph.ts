@@ -33,14 +33,33 @@ function paragraph(binding: ProsemirrorBinding, tr: Transaction) {
   const text = element.length ? element.get(0) : undefined
   if (element.length > 1 || (text && !(text instanceof XmlText)) ||
       (text?.length ?? 0) !== before.content.size) return
-  return { element, after, index }
+  return { element, after, index, before, text, atEnd: step.from === step.to && from.parentOffset === before.content.size }
+}
+
+type Paragraph = NonNullable<ReturnType<typeof paragraph>>
+
+// For an append the diff is unambiguous even if the last character repeats.
+// Stay inside the binding's undo-aware transaction. Never bypass reconciliation
+// for deleted format boundaries, embeds, extra attributes or mismatched text.
+function appendPlain(binding: ProsemirrorBinding, target: Paragraph) {
+  const {element, text, after, before, atEnd} = target
+  const previous = before.firstChild?.text, next = after.firstChild?.text
+  if (!atEnd || !previous || !next || next.length <= previous.length || !next.startsWith(previous) ||
+      !(text instanceof XmlText) || text._hasFormatting !== false ||
+      Object.keys(element.getAttributes()).length !== 1 || Object.keys(before.attrs).length !== 1) return false
+  const runs = text.toDelta()
+  if (runs.length !== 1 || runs[0].attributes || runs[0].insert !== previous) return false
+  text.insert(text.length, next.slice(previous.length))
+  binding.mapping.set(element, after)
+  binding.mapping.set(text, [after.firstChild!])
+  return true
 }
 
 // In one mapped text run the cursor offset already is the Y.XmlText offset.
 // Match y-tiptap's left association and absolute fallbacks without walking
 // from the document root separately for the anchor and head. An empty
 // paragraph can retain a deleted text run, so let the library resolve it.
-function paragraphCaret(binding: ProsemirrorBinding, target: NonNullable<ReturnType<typeof paragraph>>, selection: Selection) {
+function paragraphCaret(binding: ProsemirrorBinding, target: Paragraph, selection: Selection) {
   const cursor = selection instanceof TextSelection ? selection.$cursor : null
   const {element, after, index} = target
   if (!cursor || cursor.depth !== 1 || cursor.index(0) !== index || cursor.parent !== after ||
@@ -69,15 +88,21 @@ export function liveParagraphPlugin() {
       const original = binding._prosemirrorChanged
       const update: typeof original = (doc, changes) => {
         const sync = ySyncPluginKey.getState(view.state)
-        const target = changes?.length === 1 && changes[0].doc === doc &&
-          view.state.doc === doc && binding.prosemirrorView === view &&
-          sync?.binding === binding && !sync.isChangeOrigin && !sync.isUndoRedoOperation &&
-          sync.snapshot == null && sync.prevSnapshot == null && binding.invalidContentError === null &&
-          paragraph(binding, changes[0])
+        if (view.state.doc !== doc || binding.prosemirrorView !== view ||
+            sync?.binding !== binding || sync.isChangeOrigin || sync.isUndoRedoOperation ||
+            sync.snapshot != null || sync.prevSnapshot != null || binding.invalidContentError !== null)
+          return original.call(binding, doc, changes)
+        // Focus, caret and awareness changes can call the binding with the very
+        // same immutable document. A remote transaction clears this mapping.
+        if (!changes && binding.mapping.get(binding.type) === doc && binding.type.length === doc.childCount) {
+          binding.beforeTransactionSelection = getRelativeSelection(binding, view.state)
+          return
+        }
+        const target = changes?.length === 1 && changes[0].doc === doc && paragraph(binding, changes[0])
         if (!target) return original.call(binding, doc, changes)
         binding.doc.transact(() => {
           binding.mapping.set(binding.type, doc)
-          updateYFragment(binding.doc, target.element, target.after, binding)
+          if (!appendPlain(binding, target)) updateYFragment(binding.doc, target.element, target.after, binding)
           binding.beforeTransactionSelection = paragraphCaret(binding, target, view.state.selection)
             ?? getRelativeSelection(binding, view.state)
         }, ySyncPluginKey)

@@ -180,3 +180,70 @@ test('non-history edits stay out of undo and detaching restores just this bindin
   assert.equal(a.scans(), 1)
   assert.equal(b.scans(), 0)
 })
+
+test('caret and metadata changes skip only an identical reconciled document', t=>{
+  const initial = seed()
+  const a = open(t, initial)
+  const changes = []
+  a.y.on('update', bytes=>changes.push(bytes))
+  const {view, root, binding} = a
+  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 5)))
+  view.dispatch(view.state.tr.setMeta('focus', true))
+  assert.equal(a.scans(), 0)
+  assert.equal(changes.length, 0)
+  assert.equal(view.state.selection.from, 5)
+  binding.mapping.delete(root)
+  view.dispatch(view.state.tr.setMeta('focus', true))
+  assert.equal(a.scans(), 1)
+  assert.equal(changes.length, 0)
+  assert.equal(binding.mapping.get(root), view.state.doc)
+  const b = open(t, initial, false)
+  b.view.dispatch(b.view.state.tr.insertText('远端', 5))
+  applyUpdate(a.y, encodeStateAsUpdate(b.y), 'remote')
+  assert(view.state.doc.eq(b.view.state.doc))
+  view.dispatch(view.state.tr.setMeta('focus', true))
+  assert.equal(binding.mapping.get(root), view.state.doc)
+  assert.equal(changes.length, 1)
+})
+
+test('plain appends on first edit match Yjs update bytes, selection, undo and redo', t=>{
+  const initial = seed()
+  const direct = open(t, initial), full = open(t, initial, false)
+  full.y.clientID = direct.y.clientID
+  const results = [direct, full].map(({view, y, binding, root})=>{
+    const updates = [], selections = []
+    const delta = t.mock.method(root.get(1).get(0), 'applyDelta')
+    y.on('update', bytes=>{
+      updates.push(bytes)
+      selections.push(binding.beforeTransactionSelection)
+    })
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 6)))
+    for (const value of ['文','文','😀','合并输入']) view.dispatch(view.state.tr.insertText(value))
+    const count = delta.mock.callCount()
+    assert.equal(view.state.doc.child(1).textContent, '正文文文😀合并输入')
+    assert(undo(view.state))
+    assert.equal(view.state.doc.child(1).textContent, '正文')
+    assert(redo(view.state))
+    assert.equal(view.state.doc.child(1).textContent, '正文文文😀合并输入')
+    return {updates, selections, count}
+  })
+  assert.equal(results[0].count, 0)
+  assert.equal(results[1].count, 4)
+  assert.deepEqual(results[0].updates, results[1].updates)
+  assert.deepEqual(results[0].selections, results[1].selections)
+})
+
+test('middle edits and removed formatting keep the original text reconciliation', t=>{
+  const {view, root} = open(t, seed())
+  const text = root.get(1).get(0)
+  const delta = t.mock.method(text, 'applyDelta')
+  view.dispatch(view.state.tr.insertText('中', 5))
+  assert.equal(delta.mock.callCount(), 1)
+  view.dispatch(view.state.tr.addMark(4, 6, schema.mark('bold')))
+  view.dispatch(view.state.tr.removeMark(4, 6, schema.marks.bold))
+  const count = delta.mock.callCount()
+  view.dispatch(view.state.tr.insertText('末', 7))
+  assert.equal(delta.mock.callCount(), count + 1)
+  assert.deepEqual(text.toDelta(), [{insert:'正中文末'}])
+  assert(initProseMirrorDoc(root, schema).doc.eq(view.state.doc))
+})

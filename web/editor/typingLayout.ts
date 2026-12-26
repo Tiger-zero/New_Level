@@ -1,3 +1,4 @@
+import { DOMParser } from '@tiptap/pm/model'
 import { Plugin, TextSelection } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 
@@ -6,6 +7,7 @@ import type { EditorView } from '@tiptap/pm/view'
 // No paragraph is clipped, removed from the DOM or given a second editing host.
 const minBlocks = 2000
 const idleMs = 350
+const placementMs = 1200
 
 function trackTyping(view: EditorView) {
   const root = view.dom, doc = root.ownerDocument
@@ -19,8 +21,15 @@ function trackTyping(view: EditorView) {
   const range = doc.createRange()
   let active: {p: HTMLElement, id: string, text: string, width: number, height: number, ink: number} | undefined
   let timer: number | undefined
+  let frame: number | undefined
+
+  function cancelPlacement() {
+    if (frame !== undefined) cancelAnimationFrame(frame)
+    frame = undefined
+  }
 
   function release() {
+    cancelPlacement()
     if (!active) return
     active = undefined
     clearTimeout(timer)
@@ -39,6 +48,7 @@ function trackTyping(view: EditorView) {
       event.inputType === 'insertText' && !event.isComposing && !view.composing && event.data?.length === 1 && !/[\r\n]/.test(event.data)
   }
   function before(event: Event) {
+    cancelPlacement()
     if (active && !inserting(event)) release()
   }
   function inkHeight(p: HTMLElement) {
@@ -56,9 +66,29 @@ function trackTyping(view: EditorView) {
     if (inkHeight(p) !== active.ink || p.scrollHeight > p.clientHeight + 1) return release()
     active.text = text
   }
+  // A click or completed caret move gives us a clean layout to measure.
+  // Run once after the native selection settles. Never move the selection
+  // ourselves or dispatch a transaction just to prepare for the first edit.
+  function place(event: Event) {
+    if (!event.isTrusted || view.state.doc.childCount < minBlocks || !view.editable || view.composing ||
+        (event instanceof KeyboardEvent && (event.isComposing || !/^(Arrow(Up|Down|Left|Right)|Home|End)$/.test(event.key)))) return
+    cancelPlacement()
+    // Chromium can deliver selectionchange after the first frame following
+    // keyup. Let ProseMirror read it before checking the model's caret.
+    frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        frame = undefined
+        if (view.hasFocus() && !view.composing) reserve(true)
+      })
+    })
+  }
   function input(event: Event) {
+    if (!inserting(event)) return release()
+    reserve(false)
+  }
+  function reserve(placing: boolean) {
     const {selection, doc: model} = view.state
-    if (model.childCount < minBlocks || !view.editable || !inserting(event) ||
+    if (model.childCount < minBlocks || !view.editable ||
         !(selection instanceof TextSelection) || !selection.$cursor || selection.$cursor.depth !== 1) return release()
     const native = doc.getSelection(), focus = native?.focusNode
     const p = focus?.parentElement
@@ -66,6 +96,14 @@ function trackTyping(view: EditorView) {
         p.parentElement !== root || p.childNodes.length !== 1 || !p.dataset.id ||
         p.dataset.id !== selection.$cursor.parent.attrs.id) return release()
 
+    if (placing) {
+      const {parent, parentOffset} = selection.$cursor
+      if (parent.type.name !== 'paragraph' || parent.childCount !== 1 || !parent.firstChild?.isText ||
+          parent.firstChild.marks.length || parent.firstChild.text !== focus.nodeValue ||
+          native.focusOffset !== parentOffset) return release()
+      // ProseMirror lazily builds and caches this parser on first DOM input.
+      DOMParser.fromSchema(view.state.schema)
+    }
     if (active) {
       checkText(p)
       if (!active) return
@@ -82,8 +120,10 @@ function trackTyping(view: EditorView) {
       observer.observe(p)
     }
     clearTimeout(timer)
-    timer = window.setTimeout(release, idleMs)
+    timer = window.setTimeout(release, placing ? placementMs : idleMs)
   }
+  root.addEventListener('click', place)
+  root.addEventListener('keyup', place)
   root.addEventListener('beforeinput', before, true)
   root.addEventListener('input', input, true)
   root.addEventListener('compositionstart', release, true)
@@ -101,6 +141,8 @@ function trackTyping(view: EditorView) {
     },
     destroy() {
       release()
+      root.removeEventListener('click', place)
+      root.removeEventListener('keyup', place)
       root.removeEventListener('beforeinput', before, true)
       root.removeEventListener('input', input, true)
       root.removeEventListener('compositionstart', release, true)
