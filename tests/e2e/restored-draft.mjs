@@ -53,14 +53,28 @@ async function leaveDraft(page, snapshot) {
   await context.setOffline(false)
 }
 
+async function setAppPort(site, address) {
+  const file = join(root, site, 'docker-compose.yml')
+  const yaml = await readFile(file, 'utf8')
+  assert(yaml.includes('127.0.0.1:0:8080'))
+  await writeFile(file, yaml.replace('127.0.0.1:0:8080', address + ':8080'))
+}
+
 let browser
 try {
   for (const site of [source, target]) await writeTestCompose(join(root, site), site)
+  // Docker picks a free source port. Keep it out of the automatic port pool
+  // so a parallel project cannot claim it between stop(source) and up(target).
+  if (process.platform === 'linux') {
+    const [low, high] = (await readFile('/proc/sys/net/ipv4/ip_local_port_range', 'utf8')).trim().split(/\s+/).map(Number)
+    assert(low > 18099 || high < 18080, '草稿演练端口与动态端口范围重叠')
+  }
+  await setAppPort(source, '127.0.0.1:18080-18099')
   up(source)
   runCompose(join(root, source), source, ['exec', '-T', 'app', 'thinkflow', 'init', credentials.username],
     credentials.password + '\n')
   const address = compose(source, 'port', 'app', '8080')
-  assert.match(address, /^127\.0\.0\.1:\d+$/)
+  assert.match(address, /^127\.0\.0\.1:180[89]\d$/)
   const baseURL = 'http://' + address
   browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',
@@ -96,10 +110,7 @@ try {
   assert.deepEqual(await api(client, 'GET', 'me'), account)
 
   compose(source, 'stop', 'app')
-  const file = join(root, target, 'docker-compose.yml')
-  const yaml = await readFile(file, 'utf8')
-  assert(yaml.includes('127.0.0.1:0:8080'))
-  await writeFile(file, yaml.replace('127.0.0.1:0:8080', address + ':8080'))
+  await setAppPort(target, address)
   up(target, 'postgres')
   compose(target, 'run', '--rm', '--no-deps', '--pull', 'never', '-T', '-v', source + '_backups:/backups:ro',
     'app', 'thinkflow', 'restore', backup)

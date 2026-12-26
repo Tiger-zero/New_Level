@@ -20,7 +20,11 @@ suite() {
 sequence() {
   local name
   for name in "$@"; do
-    suite "$name"
+    if [[ $name == postgres-init ]]; then
+      suite "$name" "$THINKFLOW_POSTGRES_IMAGE"
+    else
+      suite "$name"
+    fi
   done
 }
 
@@ -31,37 +35,28 @@ join_pair() {
   return "$result"
 }
 
+# Start the longest waits first. Each queue advances independently, including
+# across the restored-draft cutover, which uses its own loopback port range.
 case "${1:-}" in
   ui)
     suite nas-compose
+    exit 0
     ;;
-  editor|full)
-    # restored-draft reuses a specific loopback port across a restart.
-    # postgres-init does not bind a host port.
-    suite restored-draft &
-    draft=$!
-    if [[ $1 == full ]]; then
-      suite postgres-init "$THINKFLOW_POSTGRES_IMAGE" &
-      join_pair "$draft" "$!"
-      # Keep the NAS drill off the longer queue. The real timer adds
-      # about a minute, during which the other queue can finish its work.
-      backups=(backup-compose)
-      recovery=(nas-permissions restore-compose backup-concurrency)
-      if [[ ${E2E_BACKUP_TRIGGER:-timer} == cli ]]; then
-        backups+=(nas-compose)
-      else
-        recovery+=(nas-compose)
-      fi
-      sequence "${backups[@]}" &
-      backup=$!
-      sequence "${recovery[@]}" &
-      join_pair "$backup" "$!"
+  editor)
+    first=(restored-draft)
+    second=(nas-compose restore-compose)
+    ;;
+  full)
+    if [[ ${E2E_WAIT_RETENTION:-0} == 1 ]]; then
+      # The weekly/manual run waits for both real minute timers.
+      first=(backup-compose restored-draft nas-permissions)
+      second=(nas-compose postgres-init restore-compose backup-concurrency)
+    elif [[ ${E2E_BACKUP_TRIGGER:-timer} == cli ]]; then
+      first=(backup-compose postgres-init nas-permissions backup-concurrency)
+      second=(restored-draft nas-compose restore-compose)
     else
-      wait "$draft"
-      suite restore-compose &
-      restore=$!
-      suite nas-compose &
-      join_pair "$restore" "$!"
+      first=(backup-compose restore-compose)
+      second=(postgres-init restored-draft nas-compose nas-permissions backup-concurrency)
     fi
     ;;
   *)
@@ -69,3 +64,8 @@ case "${1:-}" in
     exit 2
     ;;
 esac
+
+sequence "${first[@]}" &
+first_pid=$!
+sequence "${second[@]}" &
+join_pair "$first_pid" "$!"

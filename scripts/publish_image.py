@@ -166,8 +166,13 @@ class Inventory:
         for version, revision in self.git.items():
             self.record(version, revision)
         tags = registry.tags()
-        self.latest = {s: read_image(registry, s, tag) for s, tag in TAGS.items()}
-        self.current = {s: read_image(registry, s, fixed(s, sha)) for s in TAGS}
+        # Only independent reads may overlap. Keep version assignment, orphan
+        # detection, uploads and tag promotion in their original order.
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            latest = {s: pool.submit(read_image, registry, s, tag) for s, tag in TAGS.items()}
+            current = {s: pool.submit(read_image, registry, s, fixed(s, sha)) for s in TAGS}
+            self.latest = {s: future.result() for s, future in latest.items()}
+            self.current = {s: future.result() for s, future in current.items()}
         observed = [*self.latest.values(), *self.current.values()]
         # Older immutable tags with a Git tag are complete. Look for orphans
         # left by failed pushes, including those without a numeric alias yet.
@@ -368,9 +373,10 @@ def publish(registry, plan, root):
         subprocess.run(['git', 'push', 'origin', f'{sha}:refs/tags/v{version}'], check=True)
     if git_versions().get(version) != sha:
         raise ValueError(f'Git tag v{version} failed verification')
-    for tag, digest in expected.items():
-        if registry.digest(tag) != digest:
-            raise ValueError(f'Digest mismatch after publication: {tag}')
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        for tag, actual in zip(expected, pool.map(registry.digest, expected)):
+            if actual != expected[tag]:
+                raise ValueError(f'Digest mismatch after publication: {tag}')
     print(f'v{version} {sha} stable tags: {"verified" if inv.promote else "preserved newer release"}')
     for service, image in releases.items():
         print(f'{service}: {fixed(service, image.sha)}@{image.digest} linux/amd64 linux/arm64')

@@ -1,4 +1,5 @@
 """Decide whether a released image still matches the current build inputs."""
+from concurrent.futures import ThreadPoolExecutor
 from functools import cache
 import hashlib
 import json
@@ -64,9 +65,11 @@ def _digest(image):
 
 def base_fingerprint(service: str) -> str:
     # Digest-pinned FROM changes are already covered by the source comparison.
-    bases = {name: _digest(name) for name in _floating(service)}
-    if not bases:
+    names = _floating(service)
+    if not names:
         return ''
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        bases = dict(zip(names, pool.map(_digest, names)))
     return 'sha256:' + hashlib.sha256(json.dumps(bases, sort_keys=True).encode()).hexdigest()
 
 

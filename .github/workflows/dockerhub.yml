@@ -114,48 +114,21 @@ jobs:
         with:
           go-version: '1.26.x'
           check-latest: true
-      - run: npm ci --no-audit --no-fund
-      - run: npm ci --prefix collaboration --no-audit --no-fund
-      - run: npm test --prefix collaboration
-      - name: Use matching PostgreSQL tools for backup and restore tests
-        if: needs.plan.outputs.backend != 'false'
-        run: |
-          # Reuse the production clients and their matching libpq, even on
-          # runners that have an older PostgreSQL client installation.
-          client="$RUNNER_TEMP/pg-client"
-          docker build --target pgclient --output "type=local,dest=$client" .
-          for tool in pg_dump pg_restore; do
-            # The backup subprocess gets a restricted environment.
-            printf '#!/bin/sh\nexport LD_LIBRARY_PATH="%s/lib"\nexec "%s/bin/%s" "$@"\n' \
-              "$client" "$client" "$tool" > "$client/$tool"
-            chmod +x "$client/$tool"
-            "$client/$tool" --version | grep -F '(PostgreSQL) 18.7 '
-          done
-          echo "$client" >> "$GITHUB_PATH"
-      - run: npm test
-      - name: Run Go API, database and backup tests
-        if: needs.plan.outputs.backend != 'false'
-        run: |
-          go mod verify
-          go vet ./...
-          go test -count=1 ./...
+      - name: Run project checks (Go and PostgreSQL in parallel with frontend when selected)
         env:
+          BACKEND: ${{ needs.plan.outputs.backend }}
+          TIER: ${{ needs.plan.outputs.tier }}
           TEST_DATABASE_URL: postgres://postgres:integration-test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
+        run: .github/scripts/test-project.sh
       - name: Check image selection, OCI validation and release recovery
         run: |
           python3 -m unittest discover -s tests -p test_ci_summary.py
           python3 -m unittest discover -s tests -p test_browser_runner.py
+          python3 -m unittest discover -s tests -p test_deployment_runner.py
+          python3 -m unittest discover -s tests -p test_project_runner.py
           python3 -m unittest discover -s tests -p test_image_inputs.py
           python3 -m unittest discover -s tests -p test_verified_oci.py
           python3 -m unittest discover -s tests -p test_publish_image.py
-      - name: Check backups, editor input and writing in Chromium
-        if: needs.plan.outputs.tier != 'unit'
-        run: |
-          npm run build
-          export CHROMIUM_PATH="$(command -v google-chrome)"
-          node tests/e2e/backup-ui.mjs
-          node tests/e2e/editor-input.mjs
-          node tests/e2e/writing-tools.mjs
 
   image_amd64:
     needs: plan

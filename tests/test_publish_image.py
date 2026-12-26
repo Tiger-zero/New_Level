@@ -147,6 +147,21 @@ class ReleaseTest(unittest.TestCase):
         self.enterContext(patch.object(pub, 'run', self.read_git))
         self.enterContext(patch.object(pub.subprocess, 'run', self.push_git))
 
+    def test_registry_reads_overlap_and_network_failure_stops_planning(self):
+        started = Barrier(3, timeout=5)
+
+        def lookup(tag):
+            if tag in pub.TAGS.values():
+                started.wait()
+            if tag == pub.fixed('collaboration', OLD):
+                raise RuntimeError('registry unavailable')
+            return None
+
+        with patch.object(self.registry, 'digest', lookup), self.assertRaisesRegex(RuntimeError, 'registry unavailable'):
+            self.candidate()
+        self.assertEqual(self.registry.uploads, [])
+        self.assertEqual(self.registry.assigned, [])
+
     def read_git(self, *args):
         if args == ('git', 'rev-parse', 'HEAD'):
             return self.head
