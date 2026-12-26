@@ -82,11 +82,17 @@ export function useLive(pageId: string, enabled: boolean, token?: string): LiveS
     }
     function offline() {
       connected = false
+      lastEdit = -Infinity
+      socket?.resetPeerPace()
       update({ online: false, status: pending ? '连接中断，修改尚未同步' : '正在重新连接' })
     }
     function participants() {
       const wasSolo = solo
       solo = !hasPeers(awareness)
+      if (wasSolo !== solo) {
+        lastEdit = -Infinity
+        socket?.resetPeerPace()
+      }
       if (wasSolo && !solo && socket) {
         socket.configuration.flushDelay = firstFlushDelay
         if (connected) socket.flushPendingUpdates()
@@ -106,9 +112,9 @@ export function useLive(pageId: string, enabled: boolean, token?: string): LiveS
       // Registered before Hocuspocus so its next fixed window sees this edit.
       const now = performance.now()
       if (socket) {
-        const delay = liveFlushDelay(now - lastEdit, pending || !connected, connected && solo)
-        socket.configuration.flushDelay = delay
-        if (connected && !solo && !pending && delay === firstFlushDelay) socket.flushPeerEdit()
+        const elapsed = now - lastEdit
+        socket.configuration.flushDelay = liveFlushDelay(elapsed, pending || !connected, connected && solo)
+        if (connected && !solo) socket.preparePeerEdit(elapsed, pending)
       }
       lastEdit = now
       if (pending) return
@@ -152,6 +158,7 @@ export function useLive(pageId: string, enabled: boolean, token?: string): LiveS
         onAuthenticationFailed: reconnect,
         onDisconnect: offline,
         onSynced() {
+          if (!connected) lastEdit = -Infinity
           connected = true
           provider.emit('synced', [])
           update({ ready: true, online: true, status: pending ? '同步中' : '已同步' })

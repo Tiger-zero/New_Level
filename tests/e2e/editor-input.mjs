@@ -322,6 +322,73 @@ try {
   assert.equal(await middle.textContent(), result)
   assert.deepEqual(errors, [])
   console.log('PASS 2500 段长文连续输入、闲置恢复、选区替换、删除、中文输入法、换行缩放和切页保存')
+
+  // Borrow the running bundle's ProseMirror constructors from a block
+  // selection. Let the view render its own widgets and trailing break hacks.
+  const split = page.locator('.tiptap > p[data-id="' + content[1251].attrs.id + '"]')
+  await page.setViewportSize({width: 1280, height: 720})
+  await split.evaluate(p => p.scrollIntoView({block:'center'}))
+  await split.hover()
+  await painted()
+  await page.getByRole('button', {name: '块操作与拖动', exact: true}).click()
+  await page.locator('.tiptap > .editor-marked-block').waitFor()
+  const peer = await split.evaluateHandle(p => {
+    const editor = p.closest('.tiptap').editor
+    const {view} = editor
+    const marks = view.someProp('decorations', get => {
+      const set = get(view.state)
+      if (set?.find?.().length) return set
+    })
+    const DecorationSet = marks.constructor, Decoration = marks.find()[0].constructor
+    const sample = view.state.plugins.find(plugin => plugin.spec.key)
+    const Plugin = sample.constructor, PluginKey = sample.spec.key.constructor
+    const key = new PluginKey('test-peer-caret')
+    const start = view.posAtDOM(p, 0)
+    let offset = 2
+    editor.registerPlugin(new Plugin({key, props: {
+      decorations(state) {
+        return DecorationSet.create(state.doc, [Decoration.widget(start + offset, () => {
+          const caret = document.createElement('span')
+          caret.className = 'live-caret'
+          caret.dataset.name = '访客'
+          caret.style.setProperty('--cursor', '#009876')
+          caret.setAttribute('aria-hidden', 'true')
+          return caret
+        }, {key: 'peer', side: 10})])
+      },
+    }}))
+    return {
+      move(next) { offset = next; view.dispatch(view.state.tr) },
+      remove() { editor.unregisterPlugin(key) },
+    }
+  })
+  await page.keyboard.press('Escape')
+  await split.click()
+  await page.keyboard.press('End')
+  await split.locator(':scope > .live-caret.ProseMirror-widget').waitFor({state: 'attached'})
+  const reservation = await page.waitForFunction(id => {
+    const p = document.querySelector('.tiptap > p[data-id="' + id + '"]')
+    if (getComputedStyle(p).contain.includes('size'))
+      return Array.from(document.head.querySelectorAll('style')).find(rule => rule.textContent.includes(CSS.escape(id)))
+  }, content[1251].attrs.id)
+  await page.keyboard.insertText('访')
+  assert.deepEqual(await split.evaluate((p, rule) => [
+    p.firstChild.nodeValue, p.lastChild.nodeValue, rule.isConnected,
+  ], reservation), ['正文', '1251访', true])
+  await reservation.dispose()
+  await peer.evaluate(caret => caret.move(3))
+  assert.equal(await split.evaluate(p => getComputedStyle(p).contain), 'none')
+  await peer.evaluate(caret => caret.move(7))
+  await split.locator('.ProseMirror-trailingBreak').waitFor({state: 'attached'})
+  await page.keyboard.press('Home')
+  await painted()
+  assert.equal(await split.evaluate(p => getComputedStyle(p).contain), 'none')
+  await peer.evaluate(caret => caret.remove())
+  await peer.dispose()
+  await status('已保存到服务器')
+  assert.equal(content[1251].content[0].text, '正文1251访')
+  assert.deepEqual(errors, [])
+  console.log('PASS 同段固定光标允许局部排版，光标移动和段末辅助节点恢复自然高度')
 } finally {
   await browser.close()
 }

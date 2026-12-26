@@ -15,12 +15,18 @@ export function hasPeers(awareness: Awareness) {
   return states.size > (states.has(awareness.clientID) ? 1 : 0)
 }
 
-// The caret plugin schedules an extra editor transaction for every awareness
-// change, even when there are no remote decorations. Filter only its local
-// change notifications. The provider still publishes selections and heartbeats.
+// A local edit can move or clear remote decorations. Keep y-tiptap's refresh
+// whenever it has a peer cursor to resolve, even if that peer hasn't moved.
+// Only filter the view's change listener, never outbound updates or heartbeats.
 export function caretAwareness(source: Awareness) {
-  type Listener = (changes: {removed: number[]}, origin: unknown) => void
+  type Listener = (changes: {added: number[]; updated: number[]; removed: number[]}, origin: unknown) => void
   const listeners = new Map<Listener, Listener>()
+  function hasRemoteCursor() {
+    if (!hasPeers(source)) return false
+    for (const [id, state] of source.getStates())
+      if (id !== source.clientID && state.cursor != null) return true
+    return false
+  }
   return {
     states: source.states,
     getStates: source.getStates.bind(source),
@@ -31,7 +37,10 @@ export function caretAwareness(source: Awareness) {
       if (event !== 'change') return source.on(event, listener)
       if (listeners.has(listener)) return
       const filtered: Listener = (changes, origin) => {
-        if (origin !== 'local' || changes.removed.length || hasPeers(source)) listener(changes, origin)
+        const {added, updated, removed} = changes
+        if (origin === 'local' && !added.length && !removed.length &&
+            updated.length === 1 && updated[0] === source.clientID && !hasRemoteCursor()) return
+        listener(changes, origin)
       }
       listeners.set(listener, filtered)
       source.on(event, filtered)

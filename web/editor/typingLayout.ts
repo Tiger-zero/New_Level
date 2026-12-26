@@ -9,6 +9,22 @@ const minBlocks = 2000
 const idleMs = 350
 const placementMs = 1200
 
+// One stationary peer caret can split a single text run into two DOM
+// nodes. It has no document width. Never ignore selection wrappers, actual
+// breaks, or the separator and trailing break at the end of a paragraph.
+function textRun(p: HTMLElement) {
+  const first = p.firstChild
+  if (!first || first.nodeType !== Node.TEXT_NODE || !first.nodeValue) return
+  const caret = first.nextSibling
+  if (!caret) return {text: first.nodeValue, split: 0, caret: null}
+  const last = caret.nextSibling
+  if (!(caret instanceof HTMLSpanElement) || caret.hasChildNodes() ||
+      !caret.classList.contains('live-caret') || !caret.classList.contains('ProseMirror-widget') ||
+      caret.contentEditable !== 'false' || caret.getAttribute('aria-hidden') !== 'true' ||
+      !last || last.nextSibling || last.nodeType !== Node.TEXT_NODE || !last.nodeValue) return
+  return {text: first.nodeValue + last.nodeValue, split: first.nodeValue.length, caret}
+}
+
 function trackTyping(view: EditorView) {
   const root = view.dom, doc = root.ownerDocument
   if (!/Chrome\//.test(navigator.userAgent) || /Android/.test(navigator.userAgent) ||
@@ -19,7 +35,7 @@ function trackTyping(view: EditorView) {
   const rule = doc.createElement('style')
   rule.media = 'screen'
   const range = doc.createRange()
-  let active: {p: HTMLElement, id: string, text: string, width: number, height: number, ink: number} | undefined
+  let active: {p: HTMLElement, id: string, run: NonNullable<ReturnType<typeof textRun>>, width: number, height: number, ink: number} | undefined
   let timer: number | undefined
   let frame: number | undefined
   let warmup: number | undefined
@@ -72,13 +88,13 @@ function trackTyping(view: EditorView) {
   // ProseMirror's mutation observer can flush before the native input event.
   // Check a changed text run only once, whichever callback gets there first.
   // The range follows natural wrapping even while the outer box is contained.
-  function checkText(p: HTMLElement) {
+  function checkText(p: HTMLElement, run = textRun(p)) {
     if (!active) return
-    const text = p.firstChild?.nodeValue
-    if (p !== active.p || p.dataset.id !== active.id || p.childNodes.length !== 1 || !text) return release()
-    if (text === active.text) return
+    if (p !== active.p || p.dataset.id !== active.id || !run ||
+        run.split !== active.run.split || run.caret !== active.run.caret) return release()
+    if (run.text === active.run.text) return
     if (inkHeight(p) !== active.ink || p.scrollHeight > p.clientHeight + 1) return release()
-    active.text = text
+    active.run = run
   }
   // A click or completed caret move gives us a clean layout to measure.
   // Run once after the native selection settles. Never move the selection
@@ -107,17 +123,20 @@ function trackTyping(view: EditorView) {
     const native = doc.getSelection(), focus = native?.focusNode
     const p = focus?.parentElement
     if (!native?.isCollapsed || focus?.nodeType !== Node.TEXT_NODE || !p || p.tagName !== 'P' ||
-        p.parentElement !== root || p.childNodes.length !== 1 || !p.dataset.id ||
+        p.parentElement !== root || !p.dataset.id ||
         p.dataset.id !== selection.$cursor.parent.attrs.id) return release()
 
+    const run = textRun(p)
+    if (!run) return release()
     if (placing) {
       const {parent, parentOffset} = selection.$cursor
+      const offset = native.focusOffset + (focus === p.firstChild ? 0 : run.split)
       if (parent.type.name !== 'paragraph' || parent.childCount !== 1 || !parent.firstChild?.isText ||
-          parent.firstChild.marks.length || parent.firstChild.text !== focus.nodeValue ||
-          native.focusOffset !== parentOffset) return release()
+          parent.firstChild.marks.length || parent.firstChild.text !== run.text ||
+          offset !== parentOffset) return release()
     }
     if (active) {
-      checkText(p)
+      checkText(p, run)
       if (!active) return
     } else {
       const ink = inkHeight(p)
@@ -125,7 +144,7 @@ function trackTyping(view: EditorView) {
       const line = parseFloat(getComputedStyle(p).lineHeight)
       const lines = height / line
       if (!ink || !width || !Number.isInteger(lines) || lines < 1 || lines > 12) return
-      active = {p, id: p.dataset.id, text: focus.nodeValue!, width, height, ink}
+      active = {p, id: p.dataset.id, run, width, height, ink}
       rule.textContent = '.editor-prose[contenteditable=true]:focus > p[data-id="' + CSS.escape(p.dataset.id) +
         '"] { contain: size layout; contain-intrinsic-block-size: ' + lines + 'lh }'
       doc.head.appendChild(rule)
