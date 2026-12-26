@@ -1,18 +1,23 @@
 FROM --platform=$BUILDPLATFORM node:24-bookworm-slim AS web
 WORKDIR /build
 COPY package.json package-lock.json ./
-RUN --mount=type=secret,id=npm_ca \
-    if [ -r /run/secrets/npm_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/npm_ca; fi && npm ci --no-audit --no-fund
+# Keep npm's tarballs out of the exported node_modules layer.
+RUN --mount=type=cache,target=/root/.npm --mount=type=secret,id=npm_ca \
+    if [ -r /run/secrets/npm_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/npm_ca; fi && npm ci --prefer-offline --no-audit --no-fund
 RUN --mount=type=bind,source=web,target=/build/web \
     --mount=type=bind,source=public,target=/build/public \
     --mount=type=bind,source=index.html,target=/build/index.html \
     --mount=type=bind,source=vite.config.ts,target=/build/vite.config.ts \
     --mount=type=bind,source=tsconfig.json,target=/build/tsconfig.json npm run build
 
+# A backend-only rebuild needs just the frontend output from the remote cache.
+FROM scratch AS webdist
+COPY --from=web /build/dist/ /dist/
+
 FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS backend
 ARG TARGETOS TARGETARCH
 RUN --mount=type=bind,target=/src \
-    --mount=type=bind,from=web,source=/build/dist,target=/go/src/thinkflow/dist \
+    --mount=type=bind,from=webdist,source=/dist,target=/go/src/thinkflow/dist \
     --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     --mount=type=secret,id=npm_ca \
