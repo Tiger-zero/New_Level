@@ -82,7 +82,7 @@ docker build -t localhost/thinkflow:postgres-18.7 ./deploy/postgres
 
 ### 自动测试与手动运行
 
-[分级测试规则](scripts/ci_plan.py)会检查整次推送或合并的文件，混合改动取最高档。在 Actions 的运行摘要中可查看 `tier`、`backup` 和 `publish`。对比基准缺失时执行全量检查并暂停发布。
+[分级测试规则](scripts/ci_plan.py)会检查整次推送或合并的文件，混合改动取最高档。准备发布时还会检查上次成功发布至今的改动，避免下一次界面更新跳过之前失败的数据库或备份演练。在 Actions 的运行摘要中可查看 `tier`、`backup` 和 `publish`。对比基准缺失时执行全量检查并暂停发布。
 
 | 变更 | 检查范围 |
 | --- | --- |

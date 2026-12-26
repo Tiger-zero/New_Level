@@ -71,6 +71,23 @@ class SelectionTest(unittest.TestCase):
                              Plan('full', compose_tests=True, timer=True, retention=True))
         diff.assert_called_with('previous')
 
+    @patch('scripts.ci_plan.subprocess.check_output')
+    @patch('scripts.ci_plan.changes')
+    def test_failed_push_cannot_bypass_deployment_checks(self, diff, git):
+        base, last = 'a' * 40, 'b' * 40
+        ui = classify(['web/Theme.tsx'])
+        for path in ('deploy/postgres/entrypoint.sh', 'server/backup_jobs.go',
+                     'collaboration/server.mjs', 'web/Editor.tsx', 'server/retention.go'):
+            pending = classify([path, 'web/Theme.tsx'])
+            diff.side_effect = [ui, pending]
+            git.side_effect = ['v0.0.16', last]
+            self.assertEqual(plan('push', {'before': base}), pending)
+            diff.assert_called_with(last)
+        diff.side_effect = [ui, Plan('docs')]
+        git.side_effect = ['v0.0.16', base]
+        self.assertEqual(plan('push', {'before': base}), ui)
+        self.assertEqual(plan('push', {'before': base}), Plan('docs'))
+
     def test_scheduled_and_manual_runs(self):
         weekly = Plan('full', compose_tests=True, timer=True, retention=True)
         self.assertEqual(plan('schedule', {}), weekly)

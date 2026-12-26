@@ -113,6 +113,28 @@ def changes(base):
     return classify(paths, comments=comments)
 
 
+def pending_checks(base, current):
+    # Only an actual release should inherit checks for earlier failed pushes.
+    # Pick the latest release on the base's first-parent chain, not the
+    # largest version (a late rerun may have assigned it to an older commit).
+    try:
+        tag = subprocess.check_output(['git', 'describe', '--first-parent', '--tags', '--abbrev=0',
+                                       '--match', 'v0.00', '--match', 'v0.0.[0-9]*', base],
+                                      stderr=subprocess.PIPE, text=True).strip()
+        if not re.fullmatch(r'v0\.00|v0\.0\.[1-9][0-9]*', tag):
+            raise ValueError('Unexpected release tag')
+        previous = subprocess.check_output(['git', 'rev-parse', f'refs/tags/{tag}^{{commit}}'], text=True).strip()
+        if previous == base:
+            return current
+        pending = changes(previous)
+    except (ValueError, OSError, subprocess.CalledProcessError):
+        # A fresh repository has no release tag yet.
+        return Plan('full', publish=True, compose_tests=True, timer=True, retention=True)
+    return Plan(max(current.tier, pending.tier, key=TIERS.index), True,
+                current.compose_tests or pending.compose_tests, current.timer or pending.timer,
+                current.retention or pending.retention)
+
+
 def plan(event, payload):
     if event == 'schedule':
         return Plan('full', compose_tests=True, timer=True, retention=True)
@@ -125,7 +147,10 @@ def plan(event, payload):
         raise ValueError('Unsupported event')
     base = payload.get('before') if event == 'push' else payload['pull_request']['base']['sha']
     try:
-        return changes(base)
+        current = changes(base)
+        if event == 'push' and current.publish:
+            return pending_checks(base, current)
+        return current
     except (ValueError, OSError, subprocess.CalledProcessError):
         print('::warning::Cannot establish the diff. Running all checks without publishing.')
         return Plan('full', compose_tests=True, timer=True, retention=True)
