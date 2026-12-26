@@ -36,6 +36,15 @@ func (a *App) backupSession(ctx context.Context, maintenance bool, fn func(*pgx.
 	if !acquired {
 		return errBackupBusy
 	}
+	// Close sends Terminate without waiting for PostgreSQL to release locks.
+	// On this dedicated session, release both job and maintenance locks before
+	// a subsequent request can see a spurious conflict. Close remains the
+	// fallback for a broken connection or an aborted transaction.
+	defer func() {
+		release, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_, _ = conn.Exec(release, "SELECT pg_advisory_unlock_all()")
+	}()
 	if maintenance {
 		if _, err = conn.Exec(ctx, "SELECT pg_advisory_lock(792614)"); err != nil {
 			return err

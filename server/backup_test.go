@@ -104,6 +104,35 @@ func backupSQL(t *testing.T, a *App, sql string, args ...any) {
 	}
 }
 
+func TestBackupSessionReleasesLocksBeforeReturn(t *testing.T) {
+	a := testApp(t)
+	ctx := t.Context()
+	// A following request can use an already-connected pool session immediately.
+	probe, err := a.db.Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer probe.Release()
+	check := func(available bool) {
+		t.Helper()
+		var job, writes bool
+		err := probe.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock(792616), pg_try_advisory_xact_lock(792614)").Scan(&job, &writes)
+		if err != nil || job != available || writes != available {
+			t.Fatalf("want available=%v, job=%v writes=%v: %v", available, job, writes, err)
+		}
+	}
+	for _, result := range []error{nil, errMissingPackage} {
+		err := a.backupSession(ctx, true, func(*pgx.Conn) error {
+			check(false)
+			return result
+		})
+		if !errors.Is(err, result) {
+			t.Fatal(err)
+		}
+		check(true)
+	}
+}
+
 func TestBackupAPI(t *testing.T) {
 	a := testApp(t)
 	ctx := t.Context()
