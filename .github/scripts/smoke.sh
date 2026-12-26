@@ -9,7 +9,7 @@ database=${2:-localhost/thinkflow:postgres-18.7}
 collaboration=${3:-localhost/thinkflow:collaboration}
 root=$(cd "$(dirname "$0")/../.." && pwd)
 if [[ -n ${CHROMIUM_PATH:-} ]]; then
-  # Local runs default to both projects. CI assigns each to a separate runner.
+  # Local runs default to both projects. CI invokes one process per group.
   if [[ ! -v THINKFLOW_SUITE ]]; then
     THINKFLOW_SUITE=core bash "$0" "$@"
     THINKFLOW_SUITE=features bash "$0" "$@"
@@ -125,6 +125,9 @@ if [[ -n "${CHROMIUM_PATH:-}" ]]; then
     echo "Starting $suite"
     node "$root/tests/e2e/$suite.mjs"
     elapsed=$((SECONDS - start))
+    if [[ -n ${THINKFLOW_PASSED_SUITES:-} ]]; then
+      printf '%s\n' "$suite" >> "$THINKFLOW_PASSED_SUITES"
+    fi
     echo "PASS $suite (${elapsed}s)"
     if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
       printf '| %s | %ss |\n' "$suite" "$elapsed" >> "$GITHUB_STEP_SUMMARY"

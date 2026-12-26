@@ -46,7 +46,8 @@ class SelectionTest(unittest.TestCase):
                      'web/Workspace.tsx', 'web/OfflineLibrary.tsx', 'public/sw.js'):
             self.assertEqual(classify([path, 'web/workspace.css']), Plan('editor', publish=True, backend=False))
         for path in ('server/pages.go', 'collaboration/document.mjs', 'go.sum', 'package-lock.json',
-                     'web/Backups.tsx', '.github/scripts/smoke.sh', 'scripts/browser_suites.py'):
+                     'web/Backups.tsx', '.github/scripts/smoke.sh', 'scripts/browser_suites.py',
+                     '.github/scripts/browser-tests.sh', '.github/scripts/verify-deps.mjs'):
             self.assertEqual(classify(['web/Editor.tsx', path, 'web/Search.tsx']), Plan('full', publish=True))
 
     def test_module_selection_and_backend_gate(self):

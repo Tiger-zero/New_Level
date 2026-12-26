@@ -144,6 +144,7 @@ jobs:
       - name: Check image selection, OCI validation and release recovery
         run: |
           python3 -m unittest discover -s tests -p test_ci_summary.py
+          python3 -m unittest discover -s tests -p test_browser_runner.py
           python3 -m unittest discover -s tests -p test_image_inputs.py
           python3 -m unittest discover -s tests -p test_verified_oci.py
           python3 -m unittest discover -s tests -p test_publish_image.py
@@ -242,7 +243,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [core, features, deployment]
+        check: [browser, deployment]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -252,8 +253,8 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
-          cache: npm
-          cache-dependency-path: package-lock.json
+          # Only the test job restores/saves the full npm cache.
+          package-manager-cache: false
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         with:
           name: native-amd64
@@ -266,18 +267,17 @@ jobs:
           cmp "$RUNNER_TEMP/tested/amd64/plan.json" - <<< "$IMAGE_PLAN"
           chrome=$(command -v google-chrome)
           echo "CHROMIUM_PATH=$chrome" >> "$GITHUB_ENV"
-          npm ci --ignore-scripts --no-audit --no-fund &
+          node .github/scripts/verify-deps.mjs &
           deps=$!
           status=0
           python3 -m scripts.publish_image prepare || status=1
           wait "$deps" || status=1
           exit "$status"
-      - name: Run browser checks in an isolated three-service project
-        if: matrix.check != 'deployment'
+      - name: Run both browser groups on isolated three-service projects
+        if: matrix.check == 'browser'
         env:
-          THINKFLOW_SUITE: ${{ matrix.check }}
           THINKFLOW_BROWSER_SUITES: ${{ needs.plan.outputs.suites }}
-        run: .github/scripts/smoke.sh new-level:smoke new-level:postgres-smoke new-level:collaboration-smoke
+        run: .github/scripts/browser-tests.sh new-level:smoke new-level:postgres-smoke new-level:collaboration-smoke
       - name: Run deployment checks (${{ needs.plan.outputs.tier }})
         if: matrix.check == 'deployment'
         env:
@@ -288,10 +288,29 @@ jobs:
           E2E_BACKUP_TRIGGER: ${{ needs.plan.outputs.backup }}
           E2E_WAIT_RETENTION: ${{ needs.plan.outputs.retention }}
         run: .github/scripts/deployment-tests.sh "$TIER"
-      - name: Record the verified AMD64 digests
+      - name: Record the verified AMD64 digests (core)
+        if: matrix.check == 'browser'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: receipt-${{ matrix.check }}
+          name: receipt-core
+          path: ${{ runner.temp }}/receipt-core/tested.json
+          retention-days: 3
+          if-no-files-found: error
+          overwrite: true
+      - name: Record the verified AMD64 digests (features)
+        if: matrix.check == 'browser'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: receipt-features
+          path: ${{ runner.temp }}/receipt-features/tested.json
+          retention-days: 3
+          if-no-files-found: error
+          overwrite: true
+      - name: Record the verified AMD64 digests (deployment)
+        if: matrix.check == 'deployment'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: receipt-deployment
           path: ${{ runner.temp }}/tested/amd64/tested.json
           retention-days: 3
           if-no-files-found: error
