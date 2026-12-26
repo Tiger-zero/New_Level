@@ -2,21 +2,27 @@ package server
 
 import "slices"
 
+const (
+	maxCachedDoc    = 2 << 20
+	maxCachedBlocks = 10000
+)
+
 // Cache only the derived index of committed snapshots. The page lock, room
 // generation and DB sequence must all match before comparing with it. A cold
 // process, eviction or a commit made elsewhere uses full reconciliation.
 type roomIndex struct {
-	room   string
-	seq    int64
-	blocks []indexedBlock
+	room      string
+	seq       int64
+	blocks    []indexedBlock
+	plainSize int // zero unless eligible for a single plain paragraph commit
 }
 
-func (c *collaboration) previousIndex(room string, seq int64) []indexedBlock {
+func (c *collaboration) previousIndex(room string, seq int64) *roomIndex {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, entry := range c.indexes {
 		if entry.room == room && entry.seq == seq {
-			return entry.blocks
+			return &entry
 		}
 	}
 	return nil

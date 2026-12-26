@@ -27,6 +27,8 @@ test('ambiguous commit reloads every peer and replays once', { timeout: 15000 },
     if (gzip) compressed++
     assert.equal(req.room,room)
     assert.equal(request.headers.authorization,'Bearer ' + secret)
+    assert.equal(request.headers['content-type'], 'application/json')
+    assert.equal(request.headers['x-thinkflow-profile'], undefined)
     if (req.action === 'join') {
       assert.equal(req.stateOnly, true)
       joins++
@@ -49,6 +51,7 @@ test('ambiguous commit reloads every peer and replays once', { timeout: 15000 },
   process.env.APP_URL = 'http://127.0.0.1:' + app.address().port
   process.env.BIND_HOST = '127.0.0.1'
   process.env.COLLAB_SECRET = secret
+  delete process.env.THINKFLOW_LIVE_PROFILE
   const { server } = await import('./server.mjs')
   server.configuration.port = 0
   await server.listen()

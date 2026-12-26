@@ -17,14 +17,55 @@ const rooms = new WeakMap()
 const candidates = new Candidates()
 
 const compress = promisify(gzip)
+const profiling = process.env.THINKFLOW_LIVE_PROFILE === '1'
+let profileID = 0
 
-async function call(action, context, data) {
-  const headers = { Authorization: authorization, 'Content-Type': 'application/json' }
-  let body = JSON.stringify({ action, room: context.room, ticket: context.ticket, ...data })
-  // Older app images and small edits keep the existing JSON transport.
-  if (context.gzip && action === 'commit' && Buffer.byteLength(body) >= 256 * 1024) {
+function report(profile, result) {
+  const ms = n => Math.round(n * 1000) / 1000
+  // Never serialize the response, context, or a client-supplied identifier.
+  const go = {}
+  for (const key of ['decode', 'queue', 'authorize', 'validate', 'index', 'write', 'commit', 'total']) {
+    const value = result.timing?.[key]
+    if (Number.isFinite(value) && value >= 0) go[key] = ms(value)
+  }
+  console.log('TF_PROFILE ' + JSON.stringify({
+    id: ++profileID, seq: result.seq, mode: profile.mode, queue: ms(profile.queue),
+    prepare: ms(profile.prepare), pack: ms(profile.pack), request: ms(profile.request),
+    total: ms(performance.now() - profile.start), bytes: profile.bytes, go,
+  }))
+}
+
+function binaryBody(metadata, state) {
+  const json = JSON.stringify(metadata)
+  const length = Buffer.byteLength(json)
+  const body = Buffer.alloc(4 + length + state.byteLength)
+  body.writeUInt32BE(length)
+  body.write(json, 4, length, 'utf8')
+  body.set(state, 4 + length)
+  return body
+}
+
+async function call(action, context, data, profile) {
+  const start = profile && performance.now()
+  const binary = action === 'commit' && context.binaryCommit
+  const headers = { Authorization: authorization,
+    'Content-Type': binary ? 'application/vnd.thinkflow.commit' : 'application/json' }
+  const { state, ...fields } = data ?? {}
+  const metadata = { action, room: context.room, ticket: context.ticket, ...fields }
+  if (!binary && state) metadata.state = Buffer.from(state).toString('base64')
+  let body = binary ? binaryBody(metadata, state) : JSON.stringify(metadata)
+  // The binary service hop is normally local. Avoid gzip latency for
+  // ordinary snapshots while keeping the legacy JSON compression threshold.
+  const threshold = binary ? 4 * 1024 * 1024 : 256 * 1024
+  if (context.gzip && action === 'commit' && Buffer.byteLength(body) >= threshold) {
     body = await compress(body, { level: 1 })
     headers['Content-Encoding'] = 'gzip'
+  }
+  const sent = profile && performance.now()
+  if (profile) {
+    headers['X-Thinkflow-Profile'] = '1'
+    profile.pack += sent - start
+    profile.bytes += Buffer.byteLength(body)
   }
   const res = await fetch(endpoint, {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
@@ -34,7 +75,9 @@ async function call(action, context, data) {
     await res.body?.cancel()
     throw Object.assign(new Error('Collaboration request failed'), { status: res.status })
   }
-  return res.json()
+  const result = await res.json()
+  if (profile) profile.request += performance.now() - sent
+  return result
 }
 
 function stop(connection, reason) {
@@ -143,7 +186,8 @@ export const server = new Server({
   async onAuthenticate({ token, documentName: room }) {
     if (!/^[\da-f-]{36}:[\da-f-]{36}$/.test(room) || !/^[\w-]{43}$/.test(token)) throw new Error('Invalid ticket')
     const join = await call('join', { room, ticket: token }, { stateOnly: true })
-    return { room, ticket: join.permit, guest: join.guest, gzip: join.gzip, join }
+    return { room, ticket: join.permit, guest: join.guest, gzip: join.gzip,
+      binaryCommit: join.binaryCommit === true, join }
   },
   async onLoadDocument({ document, context }) {
     const { seq, version } = context.join
@@ -190,23 +234,41 @@ export const server = new Server({
     if (type === 0) return
     if (type !== 1 && type !== 2) throw new Error('Invalid sync message')
     const room = rooms.get(document)
+    const profile = profiling && { start: performance.now(), pack: 0, request: 0, bytes: 0 }
     context.release = await acquire(room)
+    if (profile) profile.queue = performance.now() - profile.start
     if (room.closed || !document.hasConnection(connection)) throw new Error('Closed room')
     let draft = candidates.take(room)
     try {
       let candidate
       try {
-        candidate = prepareUpdate(room.state, payload, draft)
+        candidate = prepareUpdate(room.state, payload, draft, context.binaryCommit)
       } catch {
         stop(connection, 'invalid')
         throw new Error('Invalid edit')
       }
       if (!candidate) return
       try {
-        const result = await call('commit', context, {
-          seq: room.seq, state: Buffer.from(candidate.state).toString('base64'), doc: candidate.doc,
-        })
-        if (room.closed || !Number.isSafeInteger(result.seq) || result.seq !== room.seq + 1) {
+        const { state, paragraph, doc } = candidate
+        const seq = room.seq
+        if (profile) {
+          profile.prepare = performance.now() - profile.start - profile.queue
+          profile.mode = paragraph ? 'paragraph' : context.binaryCommit ? 'binary' : 'json'
+        }
+        let result = await call('commit', context, { seq, state, paragraph, doc }, profile)
+        // Only an explicit cache miss means Go definitely did not commit.
+        // Retain the room lock and send the same sequence and Yjs bytes once.
+        if (paragraph && result.needDoc === true && result.seq === undefined &&
+            !room.closed && document.hasConnection(connection)) {
+          const start = profile && performance.now()
+          const full = candidate.fullDoc()
+          if (profile) {
+            profile.mode = 'fallback'
+            profile.prepare += performance.now() - start
+          }
+          result = await call('commit', context, { seq, state, doc: full }, profile)
+        }
+        if (room.closed || result.needDoc || !Number.isSafeInteger(result.seq) || result.seq !== seq + 1) {
           throw new Error('Stale commit')
         }
         room.seq = result.seq
@@ -216,6 +278,7 @@ export const server = new Server({
           candidates.keep(room, draft)
           draft = null
         }
+        if (profile) report(profile, result)
       } catch (error) {
         if ([403, 404, 401].includes(error.status)) stop(connection, 'expired')
         else if ([400, 413, 422].includes(error.status)) stop(connection, 'invalid')

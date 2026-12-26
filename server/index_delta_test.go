@@ -25,13 +25,13 @@ func TestIndexChanges(t *testing.T) {
 		}
 	}
 	c := &collaboration{}
-	c.rememberIndex(roomIndex{"r", 3, a})
-	c.rememberIndex(roomIndex{"r", 2, a})
+	c.rememberIndex(roomIndex{room: "r", seq: 3, blocks: a})
+	c.rememberIndex(roomIndex{room: "r", seq: 2, blocks: a})
 	if c.previousIndex("r", 3) == nil || c.previousIndex("r", 2) != nil || c.previousIndex("s", 3) != nil {
 		t.Fatal("reused stale snapshot")
 	}
 	for _, key := range []string{"a", "b", "c", "d"} {
-		c.rememberIndex(roomIndex{key, 1, a})
+		c.rememberIndex(roomIndex{room: key, seq: 1, blocks: a})
 	}
 	if c.previousIndex("r", 3) != nil || len(c.indexes) != 4 {
 		t.Fatal("index cache was not bounded")

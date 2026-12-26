@@ -194,11 +194,19 @@ type liveRequest struct {
 	Seq                  *int64
 	Doc                  json.RawMessage
 	State                []byte
+	timing               *liveTiming
+	paragraph            *liveParagraph
+	checked              *document
+	plainSize            int
 }
 
 func (a *App) liveInternal(w http.ResponseWriter, r *http.Request) error {
 	if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+a.live.secret)) != 1 {
 		return fail(403, "协作服务验证失败")
+	}
+	var b liveRequest
+	if r.Header.Get("X-Thinkflow-Profile") == "1" {
+		b.timing = startLiveTiming()
 	}
 	// Bound both the wire body (in routes) and the decompressed JSON.
 	switch r.Header.Get("Content-Encoding") {
@@ -213,8 +221,7 @@ func (a *App) liveInternal(w http.ResponseWriter, r *http.Request) error {
 	default:
 		return fail(415, "不支持的协作数据编码")
 	}
-	var b liveRequest
-	if err := decode(r, &b); err != nil {
+	if err := b.read(r); err != nil {
 		return err
 	}
 	join := b.Action == "join"
@@ -222,11 +229,19 @@ func (a *App) liveInternal(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	b.timing.mark("decode")
+	var inspectionErr error
+	if b.Action == "commit" && b.paragraph == nil {
+		inspectionErr = b.inspect(g.guest)
+		b.timing.mark("validate")
+	}
 	var result M
 	var next roomIndex
 	ctx := r.Context()
 	err = a.write(ctx, func(tx pgx.Tx) error {
+		b.timing.mark("queue")
 		room, err := authorizeRoom(ctx, tx, g)
+		b.timing.mark("authorize")
 		if err != nil {
 			return err
 		}
@@ -238,15 +253,25 @@ func (a *App) liveInternal(w http.ResponseWriter, r *http.Request) error {
 			}
 			result["guest"] = g.guest
 			result["gzip"] = true
+			result["binaryCommit"] = true
 		case "check":
 		case "commit", "checkpoint":
 			if b.Seq == nil || *b.Seq != room.seq {
 				return fail(409, "协作文档已更新，请重新连接")
 			}
 			if b.Action == "commit" {
+				if inspectionErr != nil {
+					return inspectionErr
+				}
 				room.prior = a.live.previousIndex(g.room, room.seq)
+				if b.paragraph != nil && !b.applyParagraph(room.prior) {
+					// A cache miss does not advance seq. Only this explicit
+					// response permits a full retry at the same sequence.
+					result["needDoc"] = true
+					return nil
+				}
 				err = room.commit(ctx, tx, b, g.guest)
-				next = roomIndex{g.room, room.seq, room.indexed}
+				next = roomIndex{room: g.room, seq: room.seq, blocks: room.indexed, plainSize: b.plainSize}
 			} else {
 				err = room.checkpointIndexed(ctx, tx)
 			}
@@ -262,6 +287,11 @@ func (a *App) liveInternal(w http.ResponseWriter, r *http.Request) error {
 	})
 	if err != nil {
 		return err
+	}
+	if b.timing != nil && b.Action == "commit" {
+		b.timing.mark("commit")
+		b.timing.ms["total"] = float64(b.timing.last.Sub(b.timing.start)) / float64(time.Millisecond)
+		result["timing"] = b.timing.ms
 	}
 	if next.blocks != nil {
 		a.live.rememberIndex(next)

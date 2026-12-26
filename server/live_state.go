@@ -15,10 +15,11 @@ const currentPage = ` FROM pages p JOIN page_versions v ON (v.page_id,v.version)
     LEFT JOIN live_documents d ON d.page_id=p.id `
 
 type liveRoom struct {
-	page, owner    string
-	version        int
-	seq            int64
-	prior, indexed []indexedBlock
+	page, owner string
+	version     int
+	seq         int64
+	prior       *roomIndex
+	indexed     []indexedBlock
 }
 
 // All writers (including legacy saves, restore, delete and link rotation)
@@ -63,33 +64,42 @@ func (room liveRoom) snapshot(ctx context.Context, tx pgx.Tx, result M, stateOnl
 }
 
 func (room *liveRoom) commit(ctx context.Context, tx pgx.Tx, b liveRequest, guest bool) error {
-	if len(b.State) == 0 {
-		return fail(400, "缺少协作文档状态")
-	}
-	if len(b.State) > 16<<20 || len(b.Doc) > 16<<20 {
-		return fail(413, "协作文档过大")
-	}
-	// Never assign IDs here: the indexed JSON and the structures sent to
-	// Yjs peers must carry exactly the same block identities.
-	doc, err := inspectWrite(b.Doc, false, guest)
-	if err != nil {
-		return err
-	}
-	if guest {
-		if err = checkSharedAssets(ctx, tx, room.page, doc.assets); err != nil {
+	if b.checked == nil {
+		if err := b.inspect(guest); err != nil {
 			return err
 		}
 	}
-	doc.changes = indexChanges(room.prior, doc.blocks)
-	if len(doc.raw) <= 2<<20 && len(doc.blocks) <= 10000 {
+	doc := *b.checked
+	if guest {
+		if err := checkSharedAssets(ctx, tx, room.page, doc.assets); err != nil {
+			return err
+		}
+	}
+	if room.prior != nil && doc.changes == nil {
+		doc.changes = indexChanges(room.prior.blocks, doc.blocks)
+	}
+	if len(doc.raw) <= maxCachedDoc && len(doc.blocks) <= maxCachedBlocks {
 		room.indexed = doc.blocks
 	}
-	if err = indexDocument(ctx, tx, room.page, room.owner, doc); err != nil {
+	b.timing.mark("validate")
+	if err := indexDocument(ctx, tx, room.page, room.owner, doc); err != nil {
 		return err
 	}
-	err = tx.QueryRow(ctx, `UPDATE live_documents SET seq=seq+1,state=$2,pending=$3,
+	b.timing.mark("index")
+	var err error
+	if p := b.paragraph; p != nil {
+		// Prefer pending: a page version can lag many edits. A checkpoint
+		// clears pending and promotes that exact tree without changing seq.
+		err = tx.QueryRow(ctx, `UPDATE live_documents d SET seq=seq+1,state=$2,
+			pending=jsonb_set(COALESCE(d.pending,(SELECT doc FROM page_versions WHERE page_id=d.page_id AND version=$6)),
+			ARRAY['content',$7::int::text,'content','0','text'],to_jsonb($3::text),false),
+			guest=guest OR $4,asset_ids='{}'
+			WHERE page_id=$1 AND seq=$5 RETURNING seq`, room.page, b.State, p.Text, guest, room.seq, room.version, *p.Index).Scan(&room.seq)
+	} else {
+		err = tx.QueryRow(ctx, `UPDATE live_documents SET seq=seq+1,state=$2,pending=$3,
         guest=guest OR $4,asset_ids=COALESCE($5::text[]::uuid[],'{}')
         WHERE page_id=$1 AND seq=$6 RETURNING seq`, room.page, b.State, doc.raw, guest, doc.assets, room.seq).Scan(&room.seq)
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return fail(409, "协作文档已更新，请重新连接")
 	}
@@ -97,6 +107,7 @@ func (room *liveRoom) commit(ctx context.Context, tx pgx.Tx, b liveRequest, gues
 		return err
 	}
 	_, err = tx.Exec(ctx, "UPDATE pages SET updated_at=now() WHERE id=$1", room.page)
+	b.timing.mark("write")
 	return err
 }
 

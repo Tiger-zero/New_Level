@@ -120,7 +120,7 @@ test('warm validation preserves formatting, raw attributes and structural edits'
       const state = paragraphs(3)
       const first = prepareUpdate(state, update(root => root.get(2).get(0).insert(0, '甲'), state), draft)
       const payload = update(edit, first.state)
-      assert.deepEqual(prepareUpdate(first.state, payload, draft), prepareUpdate(first.state, payload))
+      assert.deepEqual(prepareUpdate(first.state, payload, draft, true), prepareUpdate(first.state, payload))
     } finally { draft.destroy() }
   }
 })
@@ -133,11 +133,33 @@ test('external transactions invalidate checked rows and invalid marks still fail
     draft.getXmlFragment('default').get(1).get(0).insert(0, '外部')
     const changed = Y.encodeStateAsUpdate(draft)
     const next = update(root => root.get(2).get(0).insert(0, '访客'), changed)
-    const second = prepareUpdate(changed, next, draft)
+    const second = prepareUpdate(changed, next, draft, true)
     assert.deepEqual(second, prepareUpdate(changed, next))
     const malformed = update(root => root.get(1).get(0).format(0, 1, {badMark:{}}), second.state)
-    assert.throws(() => prepareUpdate(second.state, malformed, draft))
+    assert.throws(() => prepareUpdate(second.state, malformed, draft, true))
     assert.notDeepEqual(second.state, first.state)
+  } finally { draft.destroy() }
+})
+
+test('negotiated plain edits retain an exact full fallback across later changes', () => {
+  const state = paragraphs(3)
+  const draft = new Y.Doc()
+  try {
+    const first = prepareUpdate(state, update(root => root.get(1).get(0).insert(0, '甲'), state), draft, true)
+    assert.equal(first.paragraph, undefined)
+    const payload = update(root => root.get(2).get(0).insert(0, '乙'), first.state)
+    const full = prepareUpdate(first.state, payload)
+    const patch = prepareUpdate(first.state, payload, draft, true)
+    assert.equal(patch.doc, undefined)
+    assert.deepEqual(patch.state, full.state)
+    const block = full.doc.content[2]
+    assert.deepEqual(patch.paragraph, {index: 2, id: block.attrs.id, text: block.content[0].text})
+    const next = update(root => root.get(2).get(0).insert(0, '丙'), patch.state)
+    const third = prepareUpdate(patch.state, next, draft, true)
+    assert.notEqual(third.paragraph.text, patch.paragraph.text)
+    patch.paragraph.text = 'ignored'
+    assert.deepEqual(patch.fullDoc(), full.doc)
+    assert.deepEqual(third.fullDoc(), prepareUpdate(patch.state, next).doc)
   } finally { draft.destroy() }
 })
 

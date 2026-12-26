@@ -103,7 +103,11 @@ function trackChange(transaction, draft) {
   snapshot.changed = type
 }
 
-function checkedDocument(draft, cacheable) {
+function plainBlock({ id, text }) {
+  return { type: 'paragraph', attrs: { id }, content: [{ type: 'text', text }] }
+}
+
+function checkedDocument(draft, cacheable, allowParagraph) {
   const previous = plainSnapshots.get(draft)
   plainSnapshots.delete(draft)
   const root = draft.getXmlFragment('default')
@@ -113,15 +117,16 @@ function checkedDocument(draft, cacheable) {
     const delta = changed.toDelta()
     if (index >= 0 && changed.parent.length === 1 && changed.parent.get(0) === changed &&
         delta.length === 1 && !delta[0].attributes && typeof delta[0].insert === 'string') {
-      // Same checked doc structure and attributes. Validate the changed
-      // paragraph and send the complete raw document to Go as before.
-      rows[index].text = delta[0].insert
-      const content = rows.map(({ id, text }) => ({
-        type: 'paragraph', attrs: { id }, content: [{ type: 'text', text }],
-      }))
-      schema.nodeFromJSON(content[index]).check()
-      plainSnapshots.set(draft, { rows })
-      return { type: 'doc', content }
+      // The checked tree differs in one text run only. Retain an immutable
+      // view of this sequence for a possible cache miss on the Go side.
+      const row = { id: rows[index].id, text: delta[0].insert }
+      schema.nodeFromJSON(plainBlock(row)).check()
+      const next = rows.slice()
+      next[index] = row
+      plainSnapshots.set(draft, { rows: next })
+      const fullDoc = () => ({ type: 'doc', content: next.map(plainBlock) })
+      if (allowParagraph) return { paragraph: { index, ...row }, fullDoc }
+      return { doc: fullDoc() }
     }
   }
 
@@ -137,12 +142,12 @@ function checkedDocument(draft, cacheable) {
     plainSnapshots.set(draft, { rows })
     draft.on('afterTransaction', trackChange)
   }
-  return doc
+  return { doc }
 }
 
 // Never apply an untrusted update to the shared room before Go authorizes
 // the resulting content. A rejected edit must not appear in a peer's editor.
-export function prepareUpdate(previous, payload, reusable) {
+export function prepareUpdate(previous, payload, reusable, allowParagraph = false) {
   const draft = reusable ?? new Y.Doc()
   try {
     if (!draft.share.size) {
@@ -160,8 +165,7 @@ export function prepareUpdate(previous, payload, reusable) {
     if (!changed) return null
     const state = Y.encodeStateAsUpdate(draft)
     if (state.length > limit) throw new Error('Document too large')
-    const doc = checkedDocument(draft, reusable && state.length <= draftBytes)
-    return { state, doc }
+    return { state, ...checkedDocument(draft, reusable && state.length <= draftBytes, allowParagraph) }
   } catch (error) {
     plainSnapshots.delete(draft)
     throw error
