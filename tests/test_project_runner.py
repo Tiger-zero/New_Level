@@ -49,7 +49,7 @@ fi
     def test_selection(self):
         go = ['go mod verify', 'go vet ./...', 'go test -count=1 ./...']
         web = ['npm run build', 'node tests/e2e/backup-ui.mjs', 'node tests/e2e/editor-input.mjs',
-               'node tests/e2e/writing-tools.mjs']
+               'node tests/e2e/writing-tools.mjs', 'node tests/e2e/shell.mjs']
         for tier, backend in [('full', True), ('unit', True), ('unit', False), ('ui', False), ('editor', True)]:
             with self.subTest(tier=tier, backend=backend):
                 calls = self.run_checks(tier, backend)

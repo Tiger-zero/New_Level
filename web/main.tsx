@@ -16,9 +16,24 @@ const release = Array.from(document.querySelectorAll('script[src], link[rel="sty
 
 function prepareOffline() {
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return
-  void navigator.serviceWorker
-    .register('/sw.js?v=' + encodeURIComponent(release), { updateViaCache: 'none' })
-    .catch((err) => console.warn('离线应用壳注册失败', err))
+  // Avoid competing with the first editor import and document request.
+  // Empty workspaces and read-only pages also need an offline shell.
+  const ready = () => {
+    observer.disconnect()
+    clearTimeout(fallback)
+    const register = () => void navigator.serviceWorker
+      .register('/sw.js?v=' + encodeURIComponent(release), { updateViaCache: 'none' })
+      .catch((err) => console.warn('离线应用壳注册失败', err))
+    if (window.requestIdleCallback) window.requestIdleCallback(register, { timeout: 1500 })
+    else setTimeout(register, 100)
+  }
+  const check = () => {
+    if (document.querySelector('.editor-prose[contenteditable="true"]')) ready()
+  }
+  const observer = new MutationObserver(check)
+  const fallback = setTimeout(ready, 5000)
+  observer.observe(document.getElementById('root')!, { childList: true, subtree: true })
+  check()
 }
 
 const SharedPage = feature('分享页面', () => import('./SharedPage'))

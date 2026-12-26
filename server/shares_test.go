@@ -57,6 +57,35 @@ func (c shareClient) call(t *testing.T, method, path string, body M, status int)
 	return w.Body.Bytes()
 }
 
+func TestShareLiveBootstrap(t *testing.T) {
+	a, owner, node, _ := liveApp(t)
+	id := owner.create(t, "共享页面", nil)
+	guest := shareClient{api: node.api, cookie: owner.cookie}
+	check := func(path, mode string, live, wantDoc bool) {
+		t.Helper()
+		page := parsePageResult[M](t, guest.call(t, "GET", path, nil, 200))
+		doc, hasDoc := page["doc"]
+		if page["id"] != id || page["mode"] != mode || page["live"] != live || page["instanceId"] == nil ||
+			page["title"] != "共享页面" || page["version"] != float64(1) || hasDoc != wantDoc || (wantDoc && doc == nil) {
+			t.Fatal("incorrect share bootstrap for", mode, path)
+		}
+	}
+	const bootstrap = "share?live=1"
+	guest.call(t, "GET", bootstrap, nil, 404)
+	guest.token = grantLink(t, owner, id, "read")
+	check(bootstrap, "read", false, true)
+	form := parsePageResult[M](t, owner.call(t, "PUT", "pages/"+id+"/share", M{"mode": "write", "formOnly": true}, 200))
+	guest.token = form["token"].(string)
+	check(bootstrap, "form", false, true)
+	guest.token = grantLink(t, owner, id, "write")
+	check(bootstrap, "write", true, false)
+	check("share", "write", true, true)
+	a.live = nil
+	check(bootstrap, "write", false, true)
+	owner.call(t, "DELETE", "pages/"+id+"/share", nil, 200)
+	guest.call(t, "GET", bootstrap, nil, 404)
+}
+
 func TestSharePermissions(t *testing.T) {
 	a := testApp(t)
 	owner, other := newPagesClient(t, a), newPagesClient(t, a)

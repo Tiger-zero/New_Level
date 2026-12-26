@@ -2,11 +2,13 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"image"
 	"image/jpeg"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -92,5 +94,65 @@ func TestThumbnailLateMetadata(t *testing.T) {
 		if staticImage(bytes.NewReader(data), test.kind) != test.safe || staticImage(bytes.NewReader(data[:end]), test.kind) {
 			t.Errorf("metadata check %s %x", test.kind, test.end)
 		}
+	}
+}
+
+func TestThumbnailBusyCache(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "*.jpg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err = jpeg.Encode(f, image.NewRGBA(image.Rect(0, 0, 640, 640)), nil); err != nil {
+		t.Fatal(err)
+	}
+	n, err := f.Seek(0, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	var c thumbnailCache
+	hit := c.get(ctx, f, "ready", "image/jpeg", n)
+	if len(hit) == 0 {
+		t.Fatal("missing initial thumbnail")
+	}
+	// Hold both slots until the cold request is queued. Neither a warm hit
+	// nor a cancelled waiter on the same key should need a free slot.
+	if err = c.slots.Acquire(ctx, 2); err != nil {
+		t.Fatal(err)
+	}
+	blocked, cancel := context.WithCancel(ctx)
+	defer cancel()
+	out := make(chan []byte, 1)
+	go func() { out <- c.get(blocked, f, "cold", "image/jpeg", n) }()
+	limit, stop := context.WithTimeout(ctx, 5*time.Second)
+	defer stop()
+	for {
+		c.mu.Lock()
+		waiting := c.pending["image/jpegcold"] != nil
+		c.mu.Unlock()
+		if waiting {
+			break
+		}
+		if limit.Err() != nil {
+			t.Fatal("not queued")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if !bytes.Equal(c.get(limit, f, "ready", "image/jpeg", n), hit) {
+		t.Fatal("hit waited for a decode slot")
+	}
+	wait, release := context.WithTimeout(ctx, 10*time.Millisecond)
+	defer release()
+	if c.get(wait, f, "cold", "image/jpeg", n) != nil || wait.Err() == nil {
+		t.Fatal("waiter did not honor cancellation")
+	}
+	cancel()
+	if <-out != nil {
+		t.Fatal("cancelled decode returned data")
+	}
+	c.slots.Release(2)
+	if !bytes.Equal(c.get(limit, f, "cold", "image/jpeg", n), hit) || len(c.order) != 2 {
+		t.Fatal("retry failed after cancellation")
 	}
 }

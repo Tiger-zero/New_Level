@@ -33,6 +33,7 @@ frontend() {
     node tests/e2e/backup-ui.mjs
     node tests/e2e/editor-input.mjs
     node tests/e2e/writing-tools.mjs
+    node tests/e2e/shell.mjs
   fi
 }
 

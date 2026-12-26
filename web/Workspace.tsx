@@ -61,6 +61,7 @@ const SharePanel = feature('分享与协作', () => import('./SharePanel'))
 type OpenOptions = {
   refresh?: boolean
   selectedDraft?: string
+  directory?: Promise<Page[]>
   afterRestore?: boolean
   canSwitch?: () => boolean
 }
@@ -206,7 +207,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     if (anchor && frame) frame.scrollTop += anchor.element.getBoundingClientRect().top - anchor.top
   }, [leftClosed, desktopOutline, focus, wide, font, reference])
 
-  const actionable = async (fn: () => Promise<void>) => {
+  const actionable = useCallback(async (fn: () => Promise<void>) => {
     if (busy) return
     setBusy(true)
     setError('')
@@ -217,7 +218,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     } finally {
       setBusy(false)
     }
-  }
+  }, [busy])
   const close = () => {
     setMenu('')
     setModal(undefined)
@@ -334,12 +335,12 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     e.preventDefault()
     setMenu('')
   })
-  async function pagesList() {
+  const pagesList = useCallback(async () => {
     const key = user.id + '/pages'
     try {
       const all = await api<Page[]>('pages')
       setPages(all)
-      await store([[key, all]]).catch(() => {})
+      void store([[key, all]]).catch(() => {})
       return all
     } catch (e) {
       if (!(e instanceof TypeError)) throw e
@@ -347,7 +348,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
       setPages(all)
       return all
     }
-  }
+  }, [user.id])
   // A save may finish after navigation. Only retire the same inactive writer,
   // after the receipt and its local checkpoint have both been confirmed.
   const releaseInactive = useCallback((writer: Writer) => {
@@ -361,7 +362,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
   }, [])
   const open = useCallback(async function open(
     id: string, block?: string, mode: 'push' | 'replace' | 'pop' = 'push',
-    { selectedDraft, afterRestore, canSwitch, refresh }: OpenOptions = {},
+    { selectedDraft, afterRestore, canSwitch, refresh, directory }: OpenOptions = {},
   ) {
     const canLeave = () => {
       const previous = activeRef.current
@@ -388,18 +389,19 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
       // unresolved save. Reuse them even during the final IndexedDB write.
       if (!w || selectedDraft || refresh) {
         const key = user.id + '/page/' + id
-        let page: Snapshot | undefined
         // After a committed restore the cached snapshot is known to be stale.
         if (afterRestore) await store([[key, undefined]]).catch(() => {})
-        try {
-          page = await api<Snapshot>('pages/' + id)
-          await store([[key, page]]).catch(() => {})
-        } catch (e) {
+        const snapshot = api<Snapshot>('pages/' + id).catch(e => {
           if (afterRestore || refresh || !(e instanceof TypeError)) throw e
-          page = await read<Snapshot>(key)
           fromCache = true
-        }
+          return read<Snapshot>(key)
+        })
+        // A direct link starts both reads immediately. A rejected directory
+        // must still prevent caching the response or opening a local draft.
+        const [page] = await Promise.all([snapshot, directory])
+        if (counter !== request.current) return
         if (!page) throw new Error('本机还没有这个页面的离线副本')
+        if (!fromCache) await store([[key, page]]).catch(() => {})
         if (counter !== request.current) return
         const next = await Writer.open(user, page, selectedDraft)
         if (!fromCache) next.checkBaseline()
@@ -459,23 +461,22 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     }
   }, [user, manage, releaseInactive])
   useEffect(() => {
-    let live = true
-    void pagesList()
-      .then(async (all) => {
-        if (!live) return
-        const deep = location.pathname.match(/^\/p\/([^/]+)\/?$/)?.[1]
-        const id =
-          deep ||
-          recent.find((id) => all.some((p) => p.id === id && !p.deletedAt)) ||
-          all.find((p) => !p.deletedAt)?.id
-        if (id)
-          await open(id, location.hash.startsWith('#b-') ? location.hash.slice(3) : undefined, 'replace')
-        else setLoading(false)
-      })
-      .catch((e) => {
-        setError(String(e))
-        setLoading(false)
-      })
+    const initial = request.current
+    const deep = location.pathname.match(/^\/p\/([^/]+)\/?$/)?.[1]
+    const block = location.hash.startsWith('#b-') ? location.hash.slice(3) : undefined
+    const directory = pagesList()
+    if (deep) void open(deep, block, 'replace', { directory })
+    else void directory.then(all => {
+      if (request.current !== initial) return
+      const id = recent.find(id => all.some(p => p.id === id && !p.deletedAt)) ||
+        all.find(p => !p.deletedAt)?.id
+      if (id) void open(id, block, 'replace')
+      else setLoading(false)
+    }).catch(e => {
+      if (request.current !== initial) return
+      setError(String(e))
+      setLoading(false)
+    })
     const move = () => {
       const id = location.pathname.split('/')[2]
       if (id) void open(id, location.hash.slice(3) || undefined, 'pop')
@@ -526,7 +527,6 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     addEventListener('keydown', key)
     media.addEventListener('change', resize)
     return () => {
-      live = false
       request.current++
       writers.current.forEach((w) => w.stop())
       removeEventListener('popstate', move)

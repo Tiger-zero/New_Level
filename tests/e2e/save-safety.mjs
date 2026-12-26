@@ -322,3 +322,23 @@ test('切页释放干净草稿锁，后台保存完成后再释放未确认页�
   await navigate(page, id, '甲修改离线')
   await expectDraftLocks(page, id)
 })
+
+test('直达正文与目录并发读取，目录拒绝时不打开缓存，后续导航优先', async t => {
+  const { page, api, path, editor } = await fixture(t, '原页面')
+  const other = await api('pages', 'POST', { title: randomUUID(), doc: doc('后续导航') })
+  const pending = Promise.withResolvers()
+  await page.route('**/api/pages', route => pending.resolve(route), { times: 1 })
+  await Promise.all([page.waitForResponse('**/api/' + path), page.reload()])
+  const directory = await pending.promise
+  await directory.fulfill({ status: 403, json: { message: '无权读取目录' } })
+  await page.getByText('无权读取目录').waitFor()
+  assert.equal(await editor.count(), 0)
+  const delayed = Promise.withResolvers()
+  await page.route('**/api/pages', route => delayed.resolve(route), { times: 1 })
+  await Promise.all([page.waitForResponse('**/api/' + path), page.reload()])
+  await navigate(page, other.id, '后续导航')
+  await (await delayed.promise).continue()
+  await page.locator('.ws-page-link[aria-current=page]').waitFor()
+  assert.equal(await editor.textContent(), '后续导航')
+  assert.equal(new URL(page.url()).pathname, '/p/' + other.id)
+})

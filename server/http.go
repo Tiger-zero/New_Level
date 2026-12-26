@@ -11,6 +11,7 @@ import (
 	"mime"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -171,9 +172,33 @@ func (a *App) routes(web fs.FS) http.Handler {
 			if p == "/" || p == "/index.html" || p == "/share" || strings.HasPrefix(p, "/p/") && validUUID(strings.TrimSuffix(p[3:], "/")) {
 				w.Header().Set("Cache-Control", "no-cache")
 				r.URL.Path = "/"
-			} else if info, err := fs.Stat(web, strings.TrimPrefix(p, "/")); err != nil || !info.Mode().IsRegular() {
+			} else if info, err := fs.Stat(web, strings.TrimPrefix(p, "/")); err != nil || !info.Mode().IsRegular() ||
+				strings.HasSuffix(p, ".gz") && fingerprintedAsset.MatchString(strings.TrimSuffix(p, ".gz")) {
 				writeError(w, fail(404, "未找到此资源"))
 				return
+			}
+			if fingerprintedAsset.MatchString(p) {
+				w.Header().Add("Vary", "Accept-Encoding")
+				gzip, identity := assetEncodings(r.Header.Values("Accept-Encoding"))
+				// Prefer identity for byte ranges so offsets still refer to the
+				// original file. A client may explicitly forbid identity.
+				if gzip && (r.Header.Get("Range") == "" || !identity) {
+					if gz, err := fs.Stat(web, p[1:]+".gz"); err == nil && gz.Mode().IsRegular() {
+						w.Header().Set("Content-Encoding", "gzip")
+						w.Header().Set("Content-Length", strconv.FormatInt(gz.Size(), 10))
+						r.URL.Path += ".gz"
+					}
+				}
+				if !identity && r.URL.Path == p {
+					w.WriteHeader(http.StatusNotAcceptable)
+					return
+				}
+				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				if strings.HasSuffix(p, ".css") {
+					w.Header().Set("Content-Type", "text/css; charset=utf-8")
+				} else {
+					w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+				}
 			}
 			files.ServeHTTP(w, r)
 		})
@@ -182,4 +207,40 @@ func (a *App) routes(web fs.FS) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		root.ServeHTTP(w, r)
 	})
+}
+
+// Vite emits an eight-character content hash. Never infer immutability from
+// /assets/ alone: OCR workers, models and other public files are unversioned.
+var fingerprintedAsset = regexp.MustCompile(`^/assets/[\w.-]+-[\w-]{8}\.(?:m?js|css)$`)
+
+// RFC 9110 §12.5.3. Explicit codings override the wildcard. Unmentioned
+// identity is an acceptable fallback unless excluded by *;q=0.
+func assetEncodings(headers []string) (gzip, identity bool) {
+	gz, plain, wildcard := -1.0, -1.0, -1.0
+	for _, line := range headers {
+		for token := range strings.SplitSeq(line, ",") {
+			name, params, hasParams := strings.Cut(token, ";")
+			q := 1.0
+			if hasParams {
+				key, value, ok := strings.Cut(params, "=")
+				n, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+				if !ok || !strings.EqualFold(strings.TrimSpace(key), "q") || err != nil || !(n >= 0 && n <= 1) {
+					n = 0
+				}
+				q = n
+			}
+			switch strings.ToLower(strings.TrimSpace(name)) {
+			case "gzip", "x-gzip":
+				gz = q
+			case "identity":
+				plain = q
+			case "*":
+				wildcard = q
+			}
+		}
+	}
+	if gz < 0 {
+		gz = wildcard
+	}
+	return gz > 0 && gz >= plain, plain > 0 || plain < 0 && wildcard != 0
 }

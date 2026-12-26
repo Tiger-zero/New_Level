@@ -17,11 +17,11 @@ export function message(e: unknown) {
 
 // Carry the capability only in same-origin request headers. Visiting one's
 // own link must confer exactly the same rights as a signed-out browser.
-export async function visitorFetch(token: string, suffix: string, method = 'GET', data?: unknown) {
+export async function visitorFetch(token: string, suffix: string, method = 'GET', data?: unknown, signal?: AbortSignal) {
   const headers = new Headers({ Authorization: 'Bearer ' + token })
   if (data !== undefined) headers.set('Content-Type', 'application/json')
   const result = await fetch('/api/share' + suffix, {
-    method, headers, credentials: 'omit', cache: 'no-store', redirect: 'error',
+    method, headers, signal, credentials: 'omit', cache: 'no-store', redirect: 'error',
     referrerPolicy: 'no-referrer', body: data === undefined ? undefined : JSON.stringify(data),
   })
   if (!result.ok) throw new HttpError(result.status, await result.json().catch(() => ({})))

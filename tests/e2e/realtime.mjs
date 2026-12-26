@@ -84,17 +84,25 @@ try {
       constructor(...args) { super(...args); window.currentSocket = this }
     }
   })
+  let imageReads = 0
   guest.on('request', request => {
     const url = new URL(request.url())
+    if (url.pathname === '/api/share/assets/' + assetId) imageReads++
     if (request.url().includes(write.token)) problems.push('Link secret leaked in URL')
     if (url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/share') && url.pathname !== '/api/live/socket') {
       problems.push('Private API request by guest')
     }
   })
+  const bootstrap = guest.waitForResponse(res => new URL(res.url()).pathname === '/api/share')
   await guest.goto('/share#' + write.token)
   await saved(guest)
+  assert.equal('doc' in await (await bootstrap).json(), false)
   await Promise.all([owner, guest].map(page => page.locator('.live-bar').getByText('2 人在线').waitFor()))
+  assert.equal(imageReads, 0)
+  await guest.locator('.tiptap img').scrollIntoViewIfNeeded()
   await guest.waitForFunction(() => document.querySelector('.tiptap img')?.naturalWidth > 0)
+  assert.equal(imageReads, 1)
+  console.log('PASS 读写访客通过实时协作加载正文，滚动到图片才通过访客接口读取')
   assert.equal((await guest.context().cookies()).length, 0)
   await first(guest).click()
   await guest.keyboard.press('End')
@@ -152,7 +160,7 @@ try {
   await guest.locator('.live-bar[data-saved=false]').waitFor()
   await guest.locator('.live-follow').waitFor({state:'detached'})
   await append(guest,first(guest),'离线')
-  // Separate batches across the provider's 35 ms outgoing window.
+  // Separate batches across the provider's outgoing window.
   for (const text of ['一','二','三']) {
     await guest.waitForTimeout(80)
     await guest.keyboard.insertText(text)
@@ -225,11 +233,25 @@ try {
   assert.equal((await join(new URL(limited).hash.slice(1),other)).status(),403)
   const reader = await share('read')
   await other.goto('about:blank')
+  await other.addInitScript(() => {
+    const original = window.fetch
+    window.fetch = (path, init) => {
+      if (!String(path).startsWith('/api/share/assets/')) return original(path, init)
+      window.imageSignal = init.signal
+      return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason)))
+    }
+  })
   await other.goto('/share#' + reader.token)
   await other.locator('.tiptap[contenteditable=false]').waitFor()
   assert.equal(await other.locator('.live-bar').count(),0)
   assert.equal((await join(reader.token,other)).status(),403)
   assert.equal((await api(path)).doc.content[0].content[0].text,final)
+  await other.locator('.tiptap img').scrollIntoViewIfNeeded()
+  await other.waitForFunction(() => window.imageSignal?.aborted === false)
+  await share('read')
+  await other.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await other.locator('.tiptap').waitFor({state:'detached'})
+  assert.equal(await other.evaluate(() => window.imageSignal.aborted), true)
   assert.deepEqual(problems,[])
   console.log('PASS 降级后关闭在线访客，旧链接失效，只读用户无法加入协作')
 } catch (error) {

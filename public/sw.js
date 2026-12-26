@@ -32,8 +32,13 @@ self.addEventListener('install', (event) =>
           if (/^assets\/[\w.-]+$/.test(file)) files.add('/' + file)
         }
       }
+      // Finish the small modules first. Keep both stages inside install so
+      // an interrupted PDF or diagram download cannot replace a working shell.
+      const large = [...files].filter(path => /^\/assets\/(?:mermaid\.min|pdf(?:\.worker\.min)?)-/.test(path))
+      for (const path of large) files.delete(path)
       const cache = await caches.open(current)
       await cache.addAll([...files])
+      await cache.addAll(large.map(path => new Request(path, { priority: 'low' })))
       await cache.put('/', root)
       await self.skipWaiting()
     })(),

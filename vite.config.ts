@@ -1,5 +1,7 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { join } from 'node:path'
+import { gzipSync } from 'node:zlib'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 
@@ -34,8 +36,24 @@ function localOcr(): Plugin {
   }
 }
 
+// Write sidecars after Vite has finalized the files and manifest. Only
+// fingerprinted text assets are negotiated by the Go server.
+function precompress(): Plugin {
+  return {
+    name: 'precompress-assets',
+    writeBundle({ dir }, bundle) {
+      if (!dir) return
+      for (const name of Object.keys(bundle)) {
+        if (!/^assets\/[\w.-]+-[\w-]{8}\.(?:m?js|css)$/.test(name)) continue
+        const file = join(dir, name)
+        writeFileSync(file + '.gz', gzipSync(readFileSync(file), { level: 6 }))
+      }
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react(), localOcr()],
+  plugins: [react(), localOcr(), precompress()],
   build: {manifest: 'manifest.json'},
   server: {proxy: {'/api': {target: 'http://127.0.0.1:8923', ws: true}}},
 })

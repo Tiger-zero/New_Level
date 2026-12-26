@@ -168,13 +168,20 @@ func (a *App) sharedPage(w http.ResponseWriter, r *http.Request) error {
 	var id, title, instance, mode string
 	var version, unresolved int
 	var doc json.RawMessage
-	err := a.db.QueryRow(r.Context(), `SELECT p.id,p.title,p.head_version,p.share_instance_id,p.share_mode,COALESCE(d.pending,v.doc),`+guestCommentCount+currentPage+`
-	    WHERE `+liveShare, shareDigest(r)).Scan(&id, &title, &version, &instance, &mode, &doc, &unresolved)
+	// Only clients opting into live bootstrap can seed from Yjs instead.
+	// Check the grant and decide whether to read the body in the same snapshot.
+	liveBootstrap := a.live != nil && r.URL.Query().Get("live") == "1"
+	err := a.db.QueryRow(r.Context(), `SELECT p.id,p.title,p.head_version,p.share_instance_id,p.share_mode,
+	    CASE WHEN $2 AND p.share_mode='write' THEN NULL ELSE COALESCE(d.pending,v.doc) END,`+guestCommentCount+currentPage+`
+	    WHERE `+liveShare, shareDigest(r), liveBootstrap).Scan(&id, &title, &version, &instance, &mode, &doc, &unresolved)
 	if err != nil {
 		return shareError(err)
 	}
 	result := a.shareStatus(mode, version, unresolved)
-	result["id"], result["title"], result["instanceId"], result["doc"] = id, title, instance, doc
+	result["id"], result["title"], result["instanceId"] = id, title, instance
+	if doc != nil {
+		result["doc"] = doc
+	}
 	return respond(w, 200, result)
 }
 

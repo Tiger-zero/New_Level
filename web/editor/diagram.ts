@@ -24,19 +24,42 @@ function diagramFrame(source: string, output: HTMLElement) {
   frame.sandbox.add('allow-scripts')
   frame.referrerPolicy = 'no-referrer'
   const nonce = uuid()
-  frame.onload = () => frame.contentWindow?.postMessage({source, dark: document.documentElement.dataset.theme === 'dark'}, '*')
+  // An opaque sandbox cannot use the workspace service worker. Fetch the
+  // fixed, fingerprinted script in the controlled page and hand its bytes to
+  // the sandbox. Only the sandbox creates an executable URL or runs the code.
+  frame.onload = async () => {
+    try {
+      const response = await fetch(renderer)
+      if (!response.ok) throw new Error()
+      const script = await response.blob()
+      frame.contentWindow?.postMessage({source, script, dark: document.documentElement.dataset.theme === 'dark'}, '*')
+    } catch {
+      if (frame.parentElement === output) output.textContent = '图表加载失败，请检查网络后重试。'
+    }
+  }
   frame.srcdoc = `<!doctype html><meta charset="utf-8">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
     <style>body{margin:0;display:grid;place-items:center;min-height:100vh;font:14px system-ui;color:#777}
       svg{max-height:96vh;max-width:100%;pointer-events:none}a{pointer-events:none}</style>
     <body>正在加载图表…
-    <script nonce="${nonce}" src="${renderer}"></script>
     <script nonce="${nonce}">
       addEventListener('message', async function render(e) {
         if (e.source !== parent) return
         removeEventListener('message', render)
         const fail = () => document.body.textContent = '图表无法显示，请检查 Mermaid 语法或网络后重试。'
         try {
+          const script = document.createElement('script')
+          script.nonce = '${nonce}'
+          script.src = URL.createObjectURL(e.data.script)
+          try {
+            await new Promise((resolve, reject) => {
+              script.onload = resolve
+              script.onerror = reject
+              document.head.append(script)
+            })
+          } finally {
+            URL.revokeObjectURL(script.src)
+          }
           mermaid.initialize({startOnLoad:false, securityLevel:'strict', theme:e.data.dark?'dark':'default',
             htmlLabels:false, flowchart:{htmlLabels:false}, maxTextSize:12000, maxEdges:150, suppressErrorRendering:true})
           const {svg} = await mermaid.render('preview', e.data.source)

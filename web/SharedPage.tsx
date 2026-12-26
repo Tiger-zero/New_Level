@@ -14,7 +14,7 @@ import { Discussion, GuestForm, message, visitor, visitorFetch } from './Partici
 import { liveExtensions, LiveBar, useLive } from './live'
 import './editor/editor.css'
 
-type Shared = { id: string; title: string; doc: Doc; version: number; instanceId: string; mode: 'read' | 'write' | 'form'; live?: boolean; unresolved?: number }
+type Shared = { id: string; title: string; doc?: Doc; version: number; instanceId: string; mode: 'read' | 'write' | 'form'; live?: boolean; unresolved?: number }
 type Props = { token: string }
 type Session = { page: Shared; draft?: Doc; generation?: number }
 const expired = '分享链接无效或已关闭，请向分享者索取新链接。'
@@ -22,21 +22,50 @@ const isExpired = (e: unknown) => e instanceof HttpError && [403,404].includes(e
 
 // Never point an image or attachment at the authenticated asset endpoint, even
 // momentarily. Blob URLs belong to the view, not to the stored ProseMirror doc.
-function sharedExtensions(token: string, notice: (text: string) => void) {
+function sharedExtensions(token: string, notice: (text: string) => void, revoked: AbortSignal) {
+  const pending = new WeakMap<Element, () => void>()
+  const observer = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(entries => {
+    for (const {target, isIntersecting} of entries) {
+      if (isIntersecting) pending.get(target)?.()
+    }
+  }, {rootMargin:'400px 0px'})
   const picture = ManuscriptImage.extend({
     addNodeView() {
       return ({node}) => {
         const dom = document.createElement('img')
         dom.alt = node.attrs.alt || '分享图片'
         const id = node.attrs.assetId || hostedImage(node.attrs.src)
-        let active = true, url = ''
-        void visitorFetch(token,'/assets/' + encodeURIComponent(id)).then(async response => {
-          const blob = await response.blob()
-          if (!active) return
-          if (!blob.type.startsWith('image/')) throw new Error()
-          dom.src = url = URL.createObjectURL(blob)
-        }).catch(() => { if (active) dom.alt = '图片暂时无法读取' })
-        return {dom, destroy() { active = false; if (url) URL.revokeObjectURL(url) }}
+        dom.decoding = 'async'
+        const request = new AbortController()
+        let url = ''
+        function unobserve() {
+          observer?.unobserve(dom)
+          pending.delete(dom)
+        }
+        function load() {
+          unobserve()
+          void visitorFetch(token,'/assets/' + encodeURIComponent(id),'GET',undefined,request.signal).then(async response => {
+            const blob = await response.blob()
+            if (request.signal.aborted) return
+            if (!blob.type.startsWith('image/')) throw new Error()
+            dom.src = url = URL.createObjectURL(blob)
+          }).catch(() => { if (!request.signal.aborted) dom.alt = '图片暂时无法读取' })
+        }
+        function destroy() {
+          unobserve()
+          revoked.removeEventListener('abort', destroy)
+          request.abort()
+          if (url) URL.revokeObjectURL(url)
+          url = ''
+        }
+        if (!revoked.aborted && id) {
+          revoked.addEventListener('abort', destroy, {once:true})
+          if (observer) {
+            pending.set(dom, load)
+            observer.observe(dom)
+          } else load()
+        }
+        return {dom, destroy}
       }
     },
   })
@@ -88,7 +117,13 @@ function Manuscript({page, draft, generation = 0, token, revoke, replace}: Props
   const [restored,setRestored] = useState<Session>()
   const [attempt,retry] = useState(0)
   const canEdit = editable && (!live || (live.ready && !live.lost))
-  const extensions = useMemo(() => liveExtensions(sharedExtensions(token,setError), live), [token,live?.extensions])
+  // During recovery the editor can outlive its view for unsynced text export.
+  const images = useMemo(() => new AbortController(), [token])
+  useLayoutEffect(() => {
+    if (live?.lost) images.abort()
+    return () => images.abort()
+  }, [images, live?.lost])
+  const extensions = useMemo(() => liveExtensions(sharedExtensions(token,setError,images.signal), live), [token,images,live?.extensions])
   const editor = useEditor({
     immediatelyRender: false,
     content: live ? undefined : draft ?? page.doc,
@@ -181,7 +216,7 @@ function Manuscript({page, draft, generation = 0, token, revoke, replace}: Props
   },[unsaved])
 
   async function save() {
-    if (live || !editor || !editable || !dirty || busy || conflict) return
+    if (live || !page.doc || !editor || !editable || !dirty || busy || conflict) return
     setBusy(true)
     setError('')
     const key = requestKey.current ||= uuid()
@@ -343,7 +378,7 @@ export default function SharedPage({token}: Props) {
   useEffect(() => {
     if (!/^[\w-]{43}$/.test(token)) { setError(expired); return }
     let live = true
-    visitor<Shared>(token).then(data => { if (live) setSession({page:data}) },
+    visitor<Shared>(token,'?live=1').then(data => { if (live) setSession({page:data}) },
       e => { if (live) setError(isExpired(e) ? expired : message(e)) })
     return () => { live = false }
   },[token])
