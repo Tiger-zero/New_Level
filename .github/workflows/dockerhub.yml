@@ -143,6 +143,7 @@ jobs:
           TEST_DATABASE_URL: postgres://postgres:integration-test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
       - name: Check image selection, OCI validation and release recovery
         run: |
+          python3 -m unittest discover -s tests -p test_ci_summary.py
           python3 -m unittest discover -s tests -p test_image_inputs.py
           python3 -m unittest discover -s tests -p test_verified_oci.py
           python3 -m unittest discover -s tests -p test_publish_image.py
@@ -342,3 +343,21 @@ jobs:
           path: ${{ runner.temp }}/docker-compose.yml
           if-no-files-found: error
           overwrite: true
+
+  report:
+    needs: [plan, test, image, verify, publish]
+    if: always()
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 3
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Summarize elapsed time, concurrent jobs and slow steps
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -m scripts.ci_summary

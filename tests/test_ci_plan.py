@@ -195,6 +195,7 @@ class DeploymentTest(unittest.TestCase):
             log = Path(directory) / 'suites'
             result = subprocess.run(['.github/scripts/deployment-tests.sh', tier], capture_output=True,
                                     env={**os.environ, 'PATH': directory + os.pathsep + os.environ['PATH'],
+                                         'GITHUB_STEP_SUMMARY': str(Path(directory) / 'summary'),
                                          'THINKFLOW_POSTGRES_IMAGE': 'test', 'LOG': str(log), 'E2E_BACKUP_TRIGGER': trigger,
                                          'FAIL': f'tests/e2e/{fail}.mjs'})
             self.assertEqual(result.returncode, int(bool(fail)), result.stderr)

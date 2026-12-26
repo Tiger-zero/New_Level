@@ -82,16 +82,23 @@ docker build -t localhost/thinkflow:postgres-18.7 ./deploy/postgres
 
 ### 自动测试与手动运行
 
-[分级测试规则](scripts/ci_plan.py)会检查整次推送或合并的文件，混合改动取最高档。准备发布时还会检查上次成功发布至今的改动，避免下一次界面更新跳过之前失败的数据库或备份演练。在 Actions 的运行摘要中可查看 `tier`、`backup` 和 `publish`。对比基准缺失时执行全量检查并暂停发布。
+[分级测试规则](scripts/ci_plan.py)检查整次推送或合并的文件，准备发布时还会纳入上次成功发布以来的改动。混合改动取最高测试级别，合并各模块需要的浏览器套件。对比基准缺失时执行全量检查并暂停发布。
+
+基础测试和双架构构建同时启动。ARM64 直接启动三个服务验证。两组浏览器回归与部署演练在三台独立的 AMD64 运行器上并行执行，使用同一份构建产物和相同的依赖镜像摘要。发布前必须通过所有必需任务，并核对三组测试记录、发布计划及两个架构的镜像摘要。缺少记录或摘要不一致会阻止发布。
 
 | 变更 | 检查范围 |
 | --- | --- |
-| 仅文档 | 只判断改动范围 |
+| 仅文档 | 判断改动范围并记录耗时 |
 | 仅 Compose 备注或模板校验代码 | 校验唯一模板、三个服务、权限、目录与凭据，运行模板回归测试 |
-| 仅单元测试或独立前端浏览器测试 | 运行基础测试，涉及浏览器时加前端构建与对应浏览器检查，跳过镜像 |
-| 普通界面 | 前后端和协作测试、前端构建、AMD64 与 ARM64 三服务启动、AMD64 两组浏览器回归及 NAS 初始化与重建 |
+| 仅单元测试或独立前端浏览器测试 | 运行基础测试，涉及浏览器时加前端构建和浏览器检查，跳过镜像 |
+| 普通界面 | 前端与协作测试、前端构建、双架构三服务验证、浏览器回归、NAS 初始化与重建，跳过独立的 Go 和 PostgreSQL 集成测试 |
 | 编辑器、草稿、离线保存和版本恢复 | 在界面检查上增加草稿与整站恢复演练 |
-| 后端、数据库、协作服务、备份面板、部署、依赖和工作流 | 在编辑器检查上增加数据库初始化、NAS 权限、备份恢复与并发写入演练 |
+| 服务端任务规划、片段、搜索 | 保留 Go 和数据库集成测试，按模块选测浏览器，搜索另加恢复演练 |
+| 其他后端代码、数据库、协作、备份面板、部署、依赖和发布工作流 | 全部浏览器套件和完整部署演练，包括数据库初始化、NAS 权限、备份恢复与并发写入 |
+
+仅对规则明确列出的模块缩小[浏览器套件](scripts/browser_suites.py)范围。例如思维导图变更会检查思维导图、大纲，以及每次都保留的工作区、保存安全、分享和实时协作。共享编辑器、全局样式和未列出的应用模块运行两组全部套件。只要本次需要重建 PostgreSQL 或协作镜像，就升级到完整检查。
+
+在 Actions 运行摘要中查看测试级别 `tier`、后端检查 `backend`、浏览器套件 `suites`（`*` 表示全部）、备份触发方式 `backup` 和发布开关 `publish`。浏览器和部署任务分别记录每项耗时。`report` 汇总本次尝试的任务状态、最慢步骤和并行时间，统计截止到最后一项检查或发布完成，不含报告任务自身。统计接口不可用时仍按测试结果决定发布。
 
 仅调整测试不会发布镜像。涉及容器的端到端测试脚本变更仍运行全量检查。普通全量检查通过 `thinkflow backup-due` 触发到期备份，涉及调度入口、备份服务、迁移、部署配置或发布工作流时等待真实定时器。每周日北京时间 04:17 计划执行完整 CI 检查，包括定时备份与历史自动清理，不发布。
 
@@ -151,7 +158,7 @@ docker build -t localhost/thinkflow:postgres-18.7 ./deploy/postgres
 | --- | --- | --- |
 | 个人写作和知识关联 | 段落引用、参考页、关系图、待办、表格、图片、图表、演示与资料包 | `node tests/e2e/knowledge.mjs`、`node tests/e2e/planner.mjs`、`node tests/e2e/reading-extras.mjs` |
 | 实时协作 | 光标和选区、并发编辑、本地撤销、重连、恢复历史、撤销权限 | `npm --prefix collaboration test`、`node tests/e2e/realtime.mjs` |
-| 编辑与保存 | 上传期间切换窄屏、分批上传重试、历史恢复后读取失败、冲突另存期间继续输入、旧回执重试 | `node tests/e2e/save-safety.mjs` 和 `node tests/e2e/upload-queue.mjs`。在 x86-64 镜像发布前自动运行。用本地镜像复测可执行 `CHROMIUM_PATH=/usr/bin/chromium .github/scripts/smoke.sh localhost/thinkflow:local localhost/thinkflow:postgres-18.7 localhost/thinkflow:collaboration`，脚本会创建并清理独立测试项目。 |
+| 编辑与保存 | 上传期间切换窄屏、分批上传重试、历史恢复后读取失败、冲突另存期间继续输入、旧回执重试 | `node tests/e2e/save-safety.mjs` 和 `node tests/e2e/upload-queue.mjs`。保存安全为必测项，上传队列按改动范围选测。用本地镜像复测可执行 `CHROMIUM_PATH=/usr/bin/chromium .github/scripts/smoke.sh localhost/thinkflow:local localhost/thinkflow:postgres-18.7 localhost/thinkflow:collaboration`，脚本会创建并清理独立测试项目。 |
 | 个人写作 | 快捷命令和帮助、目录与标题编号、页面引用、模板复用、筛选及子页面跳转 | `node tests/e2e/contents.mjs` 和 `node tests/e2e/templates.mjs` |
 | 整站恢复与草稿 | 同一地址切换到恢复站、旧登录失效、同号版本冲突、旧草稿人工合并 | `node tests/e2e/restored-draft.mjs`，使用独立的源站与恢复站 |
 | 数据库初始化 | 缺失配置、特殊字符密码、中途退出、新站重启、普通账号与管理员认证 | `node tests/e2e/postgres-init.mjs localhost/thinkflow:postgres-18.7`，仅使用临时卷 |
