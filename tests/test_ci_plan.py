@@ -40,11 +40,12 @@ class SelectionTest(unittest.TestCase):
                      'web/Workspace.tsx', 'web/OfflineLibrary.tsx', 'public/sw.js'):
             self.assertEqual(classify([path, 'web/Theme.tsx']), Plan('editor', publish=True))
         for path in ('server/pages.go', 'collaboration/document.mjs', 'go.sum', 'package-lock.json',
-                     'web/Backups.tsx', '.github/workflows/dockerhub.yml', '.github/scripts/deployment-tests.sh'):
+                     'web/Backups.tsx', '.github/scripts/smoke.sh'):
             self.assertEqual(classify(['web/Editor.tsx', path, 'web/Search.tsx']), Plan('full', publish=True))
 
     def test_scheduler_paths_use_real_timer(self):
         for path in ('server/backup_jobs.go', 'main.go', 'server/app.go', 'server/command.go',
+                     '.github/scripts/deployment-tests.sh', '.github/workflows/dockerhub.yml',
                      'deploy/postgres/Dockerfile', 'migrations/004.sql', 'Dockerfile'):
             self.assertEqual(classify([path]), Plan('full', publish=True, timer=True))
         self.assertTrue(classify(['server/retention.go']).retention)
@@ -85,7 +86,7 @@ class SelectionTest(unittest.TestCase):
 
 
 class DeploymentTest(unittest.TestCase):
-    def simulate(self, tier, fail=''):
+    def simulate(self, tier, fail='', trigger='timer'):
         # Stub node to check the shell's wait/exit behavior without running Docker.
         with tempfile.TemporaryDirectory() as directory:
             node = Path(directory) / 'node'
@@ -94,7 +95,7 @@ class DeploymentTest(unittest.TestCase):
             log = Path(directory) / 'suites'
             result = subprocess.run(['.github/scripts/deployment-tests.sh', tier], capture_output=True,
                                     env={**os.environ, 'PATH': directory + os.pathsep + os.environ['PATH'],
-                                         'THINKFLOW_POSTGRES_IMAGE': 'test', 'LOG': str(log),
+                                         'THINKFLOW_POSTGRES_IMAGE': 'test', 'LOG': str(log), 'E2E_BACKUP_TRIGGER': trigger,
                                          'FAIL': f'tests/e2e/{fail}.mjs'})
             self.assertEqual(result.returncode, int(bool(fail)), result.stderr)
             return [Path(path).stem for path in log.read_text().splitlines()]
@@ -104,7 +105,8 @@ class DeploymentTest(unittest.TestCase):
         full = editor + ['postgres-init', 'nas-permissions', 'backup-compose', 'backup-concurrency']
         self.assertEqual(self.simulate('ui'), ['nas-compose'])
         self.assertCountEqual(self.simulate('editor'), editor)
-        self.assertCountEqual(self.simulate('full'), full)
-        for suite in full:
-            with self.subTest(suite=suite):
-                self.simulate('full', suite)
+        for trigger in ('timer', 'cli'):
+            self.assertCountEqual(self.simulate('full', trigger=trigger), full)
+            for suite in full:
+                with self.subTest(suite=suite, trigger=trigger):
+                    self.simulate('full', suite, trigger)

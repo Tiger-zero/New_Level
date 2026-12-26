@@ -150,7 +150,12 @@ jobs:
           load: true
           tags: new-level:smoke
           cache-from: type=gha,scope=app-${{ runner.arch }}
-          cache-to: type=gha,scope=app-${{ runner.arch }},mode=max,ignore-error=true
+          # Exporting every intermediate layer can cost more than a cold build.
+          # Let the weekly check (or a manual full check on main) refresh them.
+          cache-to: >-
+            ${{ (github.event_name == 'schedule' ||
+                (github.event_name == 'workflow_dispatch' && inputs.mode == 'full' && github.ref == 'refs/heads/main'))
+                && format('type=gha,scope=app-{0},mode=max,ignore-error=true', runner.arch) || '' }}
         env:
           DOCKER_BUILD_RECORD_UPLOAD: 'false'
       - name: Build the companion images and verify the three services

@@ -27,6 +27,7 @@ EDITOR = {
 BACKUP = {'Backups.tsx', 'BackupNotice.tsx', 'backups.css', 'backup-notice.css'}
 COMPOSE_CHECKS = {'scripts/check_compose.py', 'tests/test_compose.py', '.github/workflows/compose.yml'}
 TIMER = {
+    '.github/scripts/deployment-tests.sh', '.github/workflows/dockerhub.yml',
     'main.go', 'server/app.go', 'server/command.go', 'server/retention.go',
     'tests/e2e/backup-compose.mjs', 'tests/e2e/compose-helper.mjs', 'Dockerfile', SOURCE,
 }

@@ -9,6 +9,13 @@ suite() {
   echo "PASS $1 ($((SECONDS - start))s)"
 }
 
+sequence() {
+  local name
+  for name in "$@"; do
+    suite "$name"
+  done
+}
+
 join_pair() {
   local result=0
   wait "$1" || result=1
@@ -28,9 +35,18 @@ case "${1:-}" in
     if [[ $1 == full ]]; then
       suite postgres-init "$THINKFLOW_POSTGRES_IMAGE" &
       join_pair "$draft" "$!"
-      (suite backup-compose; suite nas-compose) &
+      # Keep the NAS drill off the longer queue. The real timer adds
+      # about a minute, during which the other queue can finish its work.
+      backups=(backup-compose)
+      recovery=(nas-permissions restore-compose backup-concurrency)
+      if [[ ${E2E_BACKUP_TRIGGER:-timer} == cli ]]; then
+        backups+=(nas-compose)
+      else
+        recovery+=(nas-compose)
+      fi
+      sequence "${backups[@]}" &
       backup=$!
-      (suite nas-permissions; suite restore-compose; suite backup-concurrency) &
+      sequence "${recovery[@]}" &
       join_pair "$backup" "$!"
     else
       wait "$draft"
