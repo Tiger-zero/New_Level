@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { Editor } from '@tiptap/core'
 import { HocuspocusProvider } from '@hocuspocus/provider'
 import { Doc } from 'yjs'
-import { api, HttpError, uuid, type Snapshot, type Writer } from './data'
+import { api, HttpError, rejectedPatch, uuid, type Snapshot, type Writer } from './data'
 import {
   findTask, matchesTask, staleTask, toggleInRoom, localDate, openTask, reminderDue, setStatus, shiftDate,
   statusOf, taskLabels, taskStatuses, timeInput, weekStart, type Task, type TaskFields,
@@ -74,10 +74,26 @@ async function updateTask(task: Task, patch:Partial<TaskFields>, {userId, active
     if (active.dirty) throw new Error('修改尚未保存，请到原页核对草稿。')
     return
   }
+  // Apply only the selected attributes to the exact page version in the list.
   const path = 'pages/' + task.pageId
+  if (task.version && task.instanceId) {
+    try {
+      await api(path + '/content', 'PUT', {
+        baseVersion: task.version, baseInstanceId: task.instanceId, key: uuid(),
+        patch: {task: {id: task.id, set: patch}},
+      })
+      return
+    } catch (error) {
+      if (!rejectedPatch(error)) throw error
+    }
+  }
+  // Legacy lists have no version fields. A rejected patch may only retry
+  // against its original baseline, even when the task still looks identical.
   const page = await api<Snapshot>(path)
   const node = findTask(page.doc, task.id)
-  if (page.live || !node?.attrs || !matchesTask(node,task)) throw new Error(staleTask)
+  if (page.live || (task.version !== undefined && page.version !== task.version) ||
+      (task.instanceId !== undefined && page.instanceId !== task.instanceId) ||
+      !node?.attrs || !matchesTask(node,task)) throw new Error(staleTask)
   Object.assign(node.attrs,patch)
   await api(path + '/content', 'PUT', {
     baseVersion: page.version, baseInstanceId: page.instanceId, key: uuid(), doc: page.doc,

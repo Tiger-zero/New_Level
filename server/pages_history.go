@@ -21,6 +21,7 @@ type pageWrite struct {
 	BaseInstanceID string          `json:"baseInstanceId"`
 	Key            string          `json:"key"`
 	Doc            json.RawMessage `json:"doc"`
+	Patch          json.RawMessage `json:"patch"`
 }
 
 func positiveVersion(raw string) (int, error) {
@@ -91,7 +92,15 @@ func (a *App) writePage(w http.ResponseWriter, r *http.Request, guest bool) erro
 	}
 	// Hash the request before materializing server-assigned block IDs. A
 	// retried restore also consumes its own key, even after the source expires.
-	input, err := json.Marshal([]any{body.BaseVersion, restore, body.Doc})
+	identity := []any{body.BaseVersion, restore, body.Doc}
+	if body.Patch != nil {
+		if guest || restore > 0 || body.Doc != nil {
+			return fail(400, "仅普通页面可单独提交块修改")
+		}
+		// Preserve the original hash format for full saves and restores.
+		identity = append(identity, body.Patch)
+	}
+	input, err := json.Marshal(identity)
 	if err != nil {
 		return fail(400, "无效的保存请求")
 	}
@@ -187,15 +196,17 @@ func (a *App) writePage(w http.ResponseWriter, r *http.Request, guest bool) erro
 				}
 			}
 		}
-		doc, err := inspectDocument(raw, true)
-		doc.historical = restore > 0
+		var doc document
+		if body.Patch != nil {
+			doc, err = inspectPatch(ctx, tx, id, head, body.Patch)
+		} else {
+			doc, err = inspectWrite(raw, true, guest)
+			doc.historical = restore > 0
+		}
 		if err != nil {
 			return err
 		}
 		if guest {
-			if err := validateSharedDocument(doc.raw); err != nil {
-				return err
-			}
 			if err := checkSharedAssets(ctx, tx, id, doc.assets); err != nil {
 				return err
 			}

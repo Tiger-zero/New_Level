@@ -47,6 +47,9 @@ try {
     if (path === '/api/pages/' + meta.id) return route.fulfill({ json: initial })
     if (path === '/api/pages/' + meta.id + '/content' && req.method() === 'PUT') {
       saves.push(req.postDataJSON())
+      // Version 3 commits, but the browser never receives its first receipt.
+      if (saves.length === 2) return route.abort('failed')
+      if (saves.length === 3) return route.fulfill({ json: {version: 3, headVersion: 3} })
       return route.fulfill({ json: { version: saves.length + 1 } })
     }
     const file = new URL(path === '/' || path === '/p/' + meta.id ? 'index.html' : '.' + path, root)
@@ -115,8 +118,35 @@ try {
     )
     await page.waitForFunction(id => document.querySelector('.editor-outline-row.active')?.dataset.outlineId === id, id)
   }
-  assert.deepEqual(errors, [])
   console.log('PASS 正文上下滚动时大纲高亮跟随当前章节')
+  await page.locator('.tiptap > p').first().click()
+  await page.keyboard.press('End')
+  await page.keyboard.insertText('续写')
+  await page.getByRole('button', {name: '重试保存'}).waitFor()
+  assert.equal(saves.length, 2)
+  assert.equal(saves[1].baseVersion, 2)
+  assert.equal(saves[1].doc, undefined)
+  assert.equal(saves[1].patch.paragraphs.length, 1)
+  const [{index, block: edited}] = saves[1].patch.paragraphs
+  assert.equal(index, 0)
+  assert.equal(edited.attrs.id, doc.content[0].attrs.id)
+  assert.equal(edited.content[0].text, '中文续写')
+  console.log('PASS 恢复后续写只提交变更段落，不重复上传整张表格')
+  // Reload against the committed head. IndexedDB must replay the original
+  // patch and key even though the newly fetched baseline is already v3.
+  meta.version = initial.version = 3
+  initial.doc = structuredClone(saves[0].doc)
+  initial.doc.content[index] = edited
+  await page.reload()
+  await target.waitFor()
+  await status('已保存到服务器')
+  assert.equal(saves.length, 3)
+  assert.ok(saves[1].key)
+  assert.deepEqual(saves[2], saves[1])
+  assert.equal(await page.locator('.tiptap > p').first().textContent(), '中文续写')
+  assert.equal(await target.textContent(), expected)
+  assert.deepEqual(errors, [])
+  console.log('PASS 段落保存回执丢失，刷新后以相同请求键和补丁重试，保留正文与表格')
 } finally {
   await browser.close()
 }

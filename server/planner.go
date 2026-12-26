@@ -115,22 +115,24 @@ func dailyDefaults(ctx context.Context, tx pgx.Tx, owner string, fallback docume
 }
 
 type taskResult struct {
-	PageID    string     `json:"pageId"`
-	Title     string     `json:"title"`
-	ID        string     `json:"id"`
-	Text      string     `json:"text"`
-	Checked   bool       `json:"checked"`
-	Live      bool       `json:"live"`
-	TaskState string     `json:"taskState"`
-	TaskDate  string     `json:"taskDate"`
-	RemindAt  *time.Time `json:"remindAt,omitempty"`
+	PageID     string     `json:"pageId"`
+	Title      string     `json:"title"`
+	ID         string     `json:"id"`
+	Text       string     `json:"text"`
+	Checked    bool       `json:"checked"`
+	Live       bool       `json:"live"`
+	TaskState  string     `json:"taskState"`
+	TaskDate   string     `json:"taskDate"`
+	RemindAt   *time.Time `json:"remindAt,omitempty"`
+	Version    int        `json:"version"`
+	InstanceID string     `json:"instanceId"`
 }
 
 func (a *App) listTasks(w http.ResponseWriter, r *http.Request) error {
 	// The inspector enforces a paragraph as the very first child of any
 	// taskItem. Match only that child even when the list has nested tasks.
 	rows, err := a.db.Query(r.Context(), `SELECT p.id,p.title,t.id,left(label.body,300),t.task_done,($2 AND `+editableShare+`),
-            t.task_state,t.task_date,r.remind_at
+            t.task_state,t.task_date,r.remind_at,p.head_version,`+instanceField+`
         FROM pages p JOIN blocks t ON t.page_id=p.id AND t.type='taskItem'
         LEFT JOIN task_reminders r ON r.page_id=t.page_id AND r.block_id=t.id
         JOIN blocks label ON label.page_id=p.id AND label.ordinal=t.ordinal+1 AND label.type='paragraph'

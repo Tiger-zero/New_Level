@@ -6,7 +6,10 @@ export const taskLabels = { todo:'未开始', doing:'进行中', done:'已完成
 export type TaskStatus = keyof typeof taskLabels
 export const taskStatuses = Object.keys(taskLabels) as TaskStatus[]
 export type TaskFields = { checked: boolean, taskState: '' | 'doing' | 'cancelled', taskDate: string }
-export type Task = TaskFields & { pageId: string, id: string, text: string, title: string, live: boolean, remindAt?: string }
+export type Task = TaskFields & {
+  pageId: string, id: string, text: string, title: string, live: boolean, remindAt?: string,
+  version?: number, instanceId?: string, // Missing on older servers.
+}
 
 export function fieldsOf(attrs: Record<string,any>): TaskFields {
   return {

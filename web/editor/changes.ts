@@ -5,6 +5,22 @@ import type { Doc } from '../data'
 // a list or table replaces just the text block, not the whole list or table.
 export type BlockEdit = { path?: number[]; from: number; removed: number; blocks: any[] }
 
+// applyEdit preserves object identity outside the changed branch. Compare once
+// at flush time; reorders, nested edits and restored drafts use a full save.
+export function paragraphPatch(base: Doc, next: Doc) {
+  const count = base.content.length
+  if (count !== next.content.length) return
+  const paragraphs: {index: number, block: Doc['content'][number]}[] = []
+  for (let index = 0; index < count; index++) {
+    const old = base.content[index], block = next.content[index]
+    if (old === block) continue
+    if (old.type !== 'paragraph' || block.type !== 'paragraph' ||
+        !old.attrs?.id || old.attrs.id !== block.attrs?.id || paragraphs.length >= 64) return
+    paragraphs.push({ index, block })
+  }
+  if (paragraphs.length && paragraphs.length < count) return { paragraphs }
+}
+
 export function blockEdit(before: PMNode, after: PMNode, textPath?: number[]): BlockEdit | undefined {
   if (textPath) {
     const from = textPath[textPath.length - 1]

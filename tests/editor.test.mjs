@@ -6,7 +6,7 @@ import { history, undo, redo } from '@tiptap/pm/history'
 import {
   chapters, moveSection, blockOffset, duplicateFragment, foldPlugin, applyFold, editedTextPath, outlineRows, headingAtLine,
 } from '../web/editor/sections.ts'
-import { blockEdit, applyEdit, matchesEdit } from '../web/editor/changes.ts'
+import { blockEdit, applyEdit, matchesEdit, paragraphPatch } from '../web/editor/changes.ts'
 
 const attrs={id:{default:null}}
 const schema=new Schema({nodes:{
@@ -166,4 +166,26 @@ test('scroll tracking uses at most 13 layout reads for 4096 visible headings', (
   headings[2048].isConnected = false
   assert.equal(headingAtLine(headings, 10), undefined)
   assert.equal(headingAtLine([], 10), undefined)
+})
+
+test('long pages save only changed stable paragraphs and fall back on structural edits', () => {
+  const content = Array.from({length: 1000}, () => text('paragraph', crypto.randomUUID(), '原文').toJSON())
+  const base = {type: 'doc', content}
+  const edit = (doc, from, id = content[from].attrs.id) =>
+    applyEdit(doc, {from, removed: 1, blocks: [text('paragraph', id, '修改后').toJSON()]})
+  const next = edit(edit(base, 900), 2)
+  const patch = paragraphPatch(base, next)
+  assert.deepEqual(patch.paragraphs.map(e => e.index), [2, 900])
+  assert.ok(Buffer.byteLength(JSON.stringify(patch)) < 512)
+  assert.equal(content[2].content[0].text, '原文')
+  assert.equal(paragraphPatch(base, base), undefined)
+  assert.equal(paragraphPatch(base, edit(base, 1, content[2].attrs.id)), undefined)
+  assert.equal(paragraphPatch(base, {type: 'doc', content: content.slice(1)}), undefined)
+  assert.equal(paragraphPatch(base, structuredClone(next)), undefined)
+  const nested = manual.toJSON()
+  assert.equal(paragraphPatch(nested, applyEdit(nested, {path: [6], from: 0, removed: 1, blocks: [content[0]]})), undefined)
+  let many = base
+  for (let i = 0; i < 64; i++) many = edit(many, i)
+  assert.equal(paragraphPatch(base, many).paragraphs.length, 64)
+  assert.equal(paragraphPatch(base, edit(many, 64)), undefined)
 })

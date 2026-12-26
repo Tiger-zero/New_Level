@@ -1,6 +1,6 @@
 import type { Node as EditorNode } from '@tiptap/pm/model'
 import { uuid } from './uuid.js'
-import { applyEdit, matchesEdit, type BlockEdit } from './editor/changes'
+import { applyEdit, matchesEdit, paragraphPatch, type BlockEdit } from './editor/changes'
 export { uuid }
 
 export type Doc = { type: 'doc'; content: any[] }
@@ -24,6 +24,11 @@ export class HttpError extends Error {
   ) {
     super(data.message || data.error || '请求失败（' + status + '）')
   }
+}
+// A legacy server that only understands full docs rejects a patch. Neither
+// conflicts nor ambiguous transport failures may switch the request format.
+export function rejectedPatch(error: unknown) {
+  return error instanceof HttpError && (error.status === 400 || error.status === 413)
 }
 export async function api<T = any>(path: string, method = 'GET', data?: any): Promise<T> {
   const file = data instanceof FormData
@@ -147,6 +152,7 @@ interface Pending {
   baseInstanceId?: string
   key: string
   doc: Doc
+  patch?: ReturnType<typeof paragraphPatch>
   seq: number
 }
 export interface Draft {
@@ -401,19 +407,34 @@ export class Writer {
         this.compare(await api<Snapshot>('pages/' + this.page.id))
         return
       }
-      const request = (this.pending ||= {
+      let request: Pending = (this.pending ||= {
         baseVersion: this.version,
         baseInstanceId: this.baseInstanceId,
         key: uuid(),
         doc: this.doc,
+        patch: this.version === this.page.version ? paragraphPatch(this.page.doc, this.doc) : undefined,
         seq: this.seq,
       })
-      await this.write([[this.key, this.draft()]])
-      if (this.paused || this.stopped) return
-      this.status = '正在保存'
-      this.notify()
       const path = 'pages/' + this.page.id
-      const result = await api<{ version: number; headVersion?: number }>(path + '/content', 'PUT', request)
+      let result: { version: number; headVersion?: number }
+      for (;;) {
+        // Persist both the recovery snapshot and the exact attempt. A lost
+        // acknowledgement must retry the same key, payload and baseline.
+        await this.write([[this.key, this.draft()]])
+        if (this.paused || this.stopped) return
+        this.status = '正在保存'
+        this.notify()
+        const body = request.patch ? { ...request, doc: undefined } : request
+        try {
+          result = await api(path + '/content', 'PUT', body)
+          break
+        } catch (error) {
+          if (!request.patch || !rejectedPatch(error)) throw error
+          // The full snapshot has a different hash. Journal it with its own
+          // key before retrying, keeping any newer keystrokes in this.doc.
+          request = this.pending = { ...request, patch: undefined, key: uuid() }
+        }
+      }
       if (result?.version !== request.baseVersion + 1) throw new Error('保存响应缺少正确的版本号')
       // A lost response can be retried after another tab has saved. The receipt
       // confirms our write, not that its content is still the latest snapshot.
