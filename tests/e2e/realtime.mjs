@@ -1,6 +1,7 @@
 // Two isolated browser profiles, one authenticated login, no service worker.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright-core'
 import { waitForAsync } from './timed-browser.mjs'
 import { diagram } from './manual.mjs'
@@ -94,6 +95,14 @@ try {
       problems.push('Private API request by guest')
     }
   })
+  // Both links use /share. The browser changes only the fragment, bypassing
+  // beforeunload and leaving the decision entirely to the current editor.
+  const alt = await api('pages',{title:'另一条分享',doc:{type:'doc',content:[paragraph('另一页原文')]}})
+  const altLink = await owner.request.put('/api/pages/'+alt.id+'/share',{data:{mode:'read'}})
+  assert(altLink.ok())
+  const altToken = (await altLink.json()).token
+  await guest.goto('/share#'+altToken)
+  await guest.getByRole('heading',{name:alt.title}).waitFor()
   const bootstrap = guest.waitForResponse(res => new URL(res.url()).pathname === '/api/share')
   await guest.goto('/share#' + write.token)
   await saved(guest)
@@ -166,6 +175,28 @@ try {
     await guest.waitForTimeout(80)
     await guest.keyboard.insertText(text)
   }
+  const draft = await body(guest).elementHandle()
+  const [file] = await Promise.all([
+    guest.waitForEvent('download'), button(guest,'下载未同步文本').click(),
+  ])
+  assert.match(await readFile(await file.path(),'utf8'),/离线一二三/)
+  async function trySwitch(navigate, discard = false) {
+    const [message] = await Promise.all([
+      guest.waitForEvent('dialog').then(async dialog => {
+        await (discard ? dialog.accept() : dialog.dismiss())
+        return dialog.message()
+      }),
+      navigate(),
+    ])
+    assert.match(message,/未同步/)
+    if (discard) return
+    await guest.waitForFunction(t=>location.hash.slice(1)===t,write.token)
+    assert(await draft.evaluate(node=>node.isConnected && node.isContentEditable))
+    await contains(guest,'离线一二三')
+  }
+  await trySwitch(()=>guest.goBack())
+  await trySwitch(()=>guest.evaluate(t=>{location.hash=t},altToken))
+  console.log('PASS 离线下载正文，取消后退和直接切换分享链接都保留原编辑器')
   await append(owner,first(owner),'在线')
   await saved(owner)
   await guest.context().setOffline(false)
@@ -175,6 +206,23 @@ try {
   await contains(guest,'在线')
   const final = await first(owner).textContent()
   assert.equal(final,await first(guest).textContent())
+  assert.equal(final.split('离线一二三').length,2)
+  await guest.route('**/api/share/live', route=>route.abort())
+  await guest.evaluate(()=>window.currentSocket.close())
+  await guest.locator('.live-bar[data-saved=false]').waitFor()
+  await append(guest,first(guest),'放弃这次输入')
+  await button(guest,'下载未同步文本').waitFor()
+  await trySwitch(()=>guest.goForward(),true)
+  await guest.getByRole('heading',{name:alt.title}).waitFor()
+  assert.equal(await guest.locator('.guest-sheet .tiptap').textContent(),'另一页原文')
+  assert.equal((await api(path)).doc.content[0].content[0].text,final)
+  console.log('PASS 确认放弃才切换到另一分享页，未提交的文字不会写入任一页面')
+  await guest.unroute('**/api/share/live')
+  await guest.goBack()
+  await saved(guest)
+  assert.equal(await first(guest).textContent(),final)
+  await first(guest).click()
+  await owner.locator('.live-caret[data-name^="访客"]').waitFor({state:'attached'})
   await owner.locator('.live-people button').click()
   await button(owner,'跟随光标').click()
   await button(owner,'停止跟随').waitFor()

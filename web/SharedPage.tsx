@@ -16,7 +16,7 @@ import { liveExtensions, LiveBar, useLive } from './live'
 import './editor/editor.css'
 
 type Shared = { id: string; title: string; doc?: Doc; version: number; instanceId: string; mode: 'read' | 'write' | 'form'; live?: boolean; unresolved?: number }
-type Props = { token: string }
+type Props = { token: string; unsavedRef: { current: boolean } }
 type Session = { page: Shared; draft?: Doc; generation?: number }
 const expired = '分享链接无效或已关闭，请向分享者索取新链接。'
 const isExpired = (e: unknown) => e instanceof HttpError && [403,404].includes(e.status)
@@ -97,7 +97,7 @@ async function download(token: string, id: string, name: string, notice: (text: 
   } catch (e) { notice(message(e)) }
 }
 
-function Manuscript({page, draft, generation = 0, token, revoke, replace}: Props & Session & {
+function Manuscript({page, draft, generation = 0, token, unsavedRef, revoke, replace}: Props & Session & {
   revoke: () => void; replace: (p: Session) => void
 }) {
   const editable = page.mode === 'write'
@@ -213,12 +213,16 @@ function Manuscript({page, draft, generation = 0, token, revoke, replace}: Props
     }
   }, [token,revoke,replace,editable,version,!!live,dirty,busy,editor,modal])
   const unsaved = dirty || live?.dirty
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!unsaved) return
+    unsavedRef.current = true
     function warn(e: BeforeUnloadEvent) { e.preventDefault(); e.returnValue = true }
     window.addEventListener('beforeunload',warn)
-    return () => window.removeEventListener('beforeunload',warn)
-  },[unsaved])
+    return () => {
+      unsavedRef.current = false
+      window.removeEventListener('beforeunload',warn)
+    }
+  },[unsaved, unsavedRef])
 
   async function save() {
     if (live || !page.doc || !editor || !editable || !dirty || busy || conflict) return
@@ -299,6 +303,14 @@ function Manuscript({page, draft, generation = 0, token, revoke, replace}: Props
       if (pos !== null) (editor.view.nodeDOM(pos) as HTMLElement | null)?.scrollIntoView({block:'center'})
     } else setError('此链接指向其他页面，需要单独的分享权限。')
   }
+  function downloadText() {
+    if (!editor) return
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(new Blob([editor.getText()],{type:'text/plain;charset=utf-8'}))
+    link.download = page.title + '（未同步）.txt'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(link.href),30000)
+  }
   const action = (label:string, invoke: () => void) =>
     <button type="button" onMouseDown={e => e.preventDefault()} key={label} onClick={invoke}>{label}</button>
   if (live?.lost) return <main className="ws-loading">
@@ -306,11 +318,7 @@ function Manuscript({page, draft, generation = 0, token, revoke, replace}: Props
     {restored && editor ? <>
       <p role="alert">此窗口有未同步的修改，可先下载文本，再载入服务器上的最新正文。</p>
       <button className="ws-primary" onClick={() => {
-        const link = document.createElement('a')
-        link.href = URL.createObjectURL(new Blob([editor.getText()],{type:'text/plain;charset=utf-8'}))
-        link.download = page.title + '（未同步）.txt'
-        link.click()
-        setTimeout(() => URL.revokeObjectURL(link.href),30000)
+        downloadText()
         replace(restored)
       }}>下载文本并重新加入</button>
     </> : error ? <p role="alert">{error}<button onClick={() => retry(i=>i+1)}>重试</button></p>
@@ -329,6 +337,7 @@ function Manuscript({page, draft, generation = 0, token, revoke, replace}: Props
           讨论{unresolved > 0 && <sup title={unresolved+' 条未解决评论'}>{unresolved > 99 ? '…' : unresolved}</sup>}
         </button>}
         <button onClick={() => setModal('填写表单')}>填写表单</button>
+        {unsaved && !live?.online && editor && <button onClick={downloadText}>下载未同步文本</button>}
         {editable && !live && <button className="ws-primary" disabled={!dirty || busy || conflict} onClick={save}>保存修改</button>}
       </div>}
     </header>
@@ -377,7 +386,7 @@ function Manuscript({page, draft, generation = 0, token, revoke, replace}: Props
   </div>
 }
 
-export default function SharedPage({token}: Props) {
+function ShareSession({token, unsavedRef}: Props) {
   const [session,setSession] = useState<Session>()
   const [error,setError] = useState('')
   useEffect(() => {
@@ -391,5 +400,32 @@ export default function SharedPage({token}: Props) {
     <Brand/>{error ? <p role="alert">{error}</p> : <p role="status">正在读取分享页面…</p>}
   </main>
   return <Manuscript key={[session.page.version,session.page.live,session.generation].join('-')}
-    {...session} token={token} replace={setSession} revoke={() => setError(expired)}/>
+    {...session} token={token} unsavedRef={unsavedRef} replace={setSession} revoke={() => setError(expired)}/>
+}
+
+// Fragment navigation does not fire beforeunload. Keep the editor and its
+// Y.Doc mounted until the user actually accepts the change of document.
+export default function SharedPage() {
+  const [token, setToken] = useState(() => location.hash.slice(1))
+  const unsaved = useRef(false)
+  useLayoutEffect(() => {
+    // Return to the original history entry on cancel when supported. Never
+    // put a bearer token into history.state or persistent draft storage.
+    const navigation = (window as Window & {navigation?: {currentEntry?: {index: number}}}).navigation
+    const position = navigation?.currentEntry?.index
+    function visit() {
+      const next = location.hash.slice(1)
+      if (next === token) return
+      if (unsaved.current && !window.confirm('此页有未同步的修改。确定要放弃这些修改并切换分享页面吗？选择取消可留在原页继续编辑。')) {
+        const current = navigation?.currentEntry?.index
+        if (position != null && current != null && position !== current) history.go(position - current)
+        else history.replaceState(history.state, '', '#' + token)
+        return
+      }
+      setToken(next)
+    }
+    window.addEventListener('hashchange', visit)
+    return () => window.removeEventListener('hashchange', visit)
+  }, [token])
+  return <ShareSession key={token} token={token} unsavedRef={unsaved}/>
 }

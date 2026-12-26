@@ -63,6 +63,16 @@ export function readMarkdown(input: string) {
       if (marks.length) warnings.add('行内代码已保留，代码上的其他格式或链接已移除。')
       return [{type:'text', text:n.value, marks:[{type:'code'}]}]
     }
+    // Footnotes flatten nested blocks to inline content. Code stores its
+    // literal source in value, not children. Keep blank lines as real breaks.
+    if (n.type === 'code') {
+      const result: DocNode[] = []
+      for (const [index, line] of n.value.split(/\r\n?|\n/).entries()) {
+        if (index) result.push({type:'hardBreak'})
+        if (line) result.push({type:'text', text:line})
+      }
+      return result
+    }
     if (n.type === 'break') return [{type:'hardBreak'}]
     if (n.type === 'html') { warnings.add('原始 HTML 标签已忽略。'); return [] }
     if (n.type === 'image' || n.type === 'link') {
@@ -142,7 +152,7 @@ export function readMarkdown(input: string) {
           if (part.type==='paragraph') lines.push(...(part.children||[]).flatMap(v=>inline(v)))
           else {
             warnings.add('脚注中的复杂块已保留为文字。')
-            lines.push(...inline(part))
+            for (const node of inline(part)) lines.push(node)
           }
         }
         const note:DocNode={type:'footnote',attrs:{id},content:lines}

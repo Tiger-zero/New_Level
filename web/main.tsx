@@ -38,11 +38,5 @@ function prepareOffline() {
 
 const SharedPage = feature('分享页面', () => import('./SharedPage'))
 const root = createRoot(document.getElementById('root')!)
-if (location.pathname === '/share') {
-  const visit = () => {
-    const token = location.hash.slice(1)
-    root.render(<SharedPage key={token} token={token}/>)
-  }
-  visit()
-  window.addEventListener('hashchange', visit)
-} else root.render(<App prepareOffline={prepareOffline} />)
+if (location.pathname === '/share') root.render(<SharedPage/>)
+else root.render(<App prepareOffline={prepareOffline} />)

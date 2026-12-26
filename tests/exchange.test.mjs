@@ -249,6 +249,25 @@ test('merged cells keep their position in Markdown and retain spans and widths i
   assert(html.includes('<col style="width:230px">'))
 })
 
+test('脚注内的围栏代码、缩进代码和引用里的代码按文字保留，换行与空行可往返',()=>{
+  for(const [source,expected] of [
+    [['    ~~~txt','    目标温度 26℃','','    允许偏差 ±1℃','    ~~~'],'目标温度 26℃\n\n允许偏差 ±1℃'],
+    [['        目标温度 26℃','        允许偏差 ±1℃'],'目标温度 26℃\n允许偏差 ±1℃'],
+    [['    > ~~~txt','    > <温度>26℃</温度>','    > ~~~'],'<温度>26℃</温度>'],
+  ]) {
+    const {doc,warnings}=readMarkdown(['正文[^a]。','','[^a]: 示例','',...source,'','    结束'].join('\r\n'))
+    assert.ok(warnings.some(w=>w.includes('脚注中的复杂块')))
+    const note=doc.content.at(-1)
+    assert.equal(note.type,'footnote')
+    assert.equal(textOf(note),'示例\n'+expected+'\n结束')
+    assert.ok(note.content.every(node=>node.type==='hardBreak' || (node.type==='text' && !/[\r\n]/.test(node.text))))
+    checkDoc(doc)
+    inspectDoc(doc)
+    const again=readMarkdown(writeMarkdown(doc).markdown).doc
+    assert.equal(textOf(again.content.at(-1)),textOf(note))
+  }
+})
+
 test('脚注多处复用，Markdown 与离线 ZIP 往返后仍可跳转',async()=>{
   const {doc,warnings}=readMarkdown('上册[^a]，下册[^b]，再读[^a]。\n\n[^b]: 第二本\n\n[^a]: **第一本**')
   assert.deepEqual(warnings,[])
