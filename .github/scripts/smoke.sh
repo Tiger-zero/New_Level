@@ -30,6 +30,13 @@ DB_PASSWORD="$(openssl rand -hex 24)@:/?#%"
 POSTGRES_PASSWORD="$(openssl rand -hex 24)@:/#"
 COLLAB_SECRET="$(openssl rand -hex 32)"
 export DB_NAME=Smoke_notes DB_USER=smoke_writer DB_PASSWORD POSTGRES_PASSWORD COLLAB_SECRET
+# Compose requires an explicit start_period with start_interval. Keep the
+# images' original grace periods and change only how often startup is polled.
+if [[ ${THINKFLOW_FAST_HEALTH:-} == 1 ]]; then
+  app_period=$(docker image inspect "$1" --format '{{.Config.Healthcheck.StartPeriod}}')
+  collab_period=$(docker image inspect "$collaboration" --format '{{.Config.Healthcheck.StartPeriod}}')
+  export app_period collab_period
+fi
 # Exercise the public NAS file with the candidate images and an isolated port.
 sed -e "s#tiger2896/new_level:latest#$1#" -e "s#tiger2896/new_level:postgres-18\.7#$database#" \
   -e "s#tiger2896/new_level:collaboration#$collaboration#" \
@@ -40,6 +47,10 @@ sed -e "s#tiger2896/new_level:latest#$1#" -e "s#tiger2896/new_level:postgres-18\
       sub(/"[^"]*"/, "\"" ENVIRON[key] "\"")
     }
     { print }
+    ENVIRON["THINKFLOW_FAST_HEALTH"] == "1" && /^  (app|collaboration):$/ {
+      period = ENVIRON[$1 == "app:" ? "app_period" : "collab_period"]
+      print "    healthcheck: {start_period: " period ", start_interval: 1s}"
+    }
   ' > "$work/docker-compose.yml"
 grep -Fq '"127.0.0.1:0:8080"' "$work/docker-compose.yml"
 compose=(docker compose --env-file /dev/null -p "$project" -f "$work/docker-compose.yml")
@@ -72,6 +83,17 @@ trap cleanup EXIT
    and .services.postgres.environment.POSTGRES_PASSWORD == env.POSTGRES_PASSWORD
    and any(.services.postgres.volumes[]; .target == "/var/lib/postgresql")' >/dev/null
 "${compose[@]}" up --no-build --pull never --wait --wait-timeout 240 -d app
+# Guard against a Compose override replacing any part of the real probes.
+if [[ ${THINKFLOW_FAST_HEALTH:-} == 1 ]]; then
+  for service in app collaboration; do
+    image=$1
+    if [[ $service == collaboration ]]; then image=$collaboration; fi
+    original=$(docker image inspect "$image" --format '{{json .Config.Healthcheck}}')
+    id=$("${compose[@]}" ps -q "$service")
+    docker inspect "$id" --format '{{json .Config.Healthcheck}}' |
+      jq -e --argjson expected "$original" '. == ($expected + {StartInterval: 1000000000})' >/dev/null
+  done
+fi
 base="http://$("${compose[@]}" port app 8080)"
 http=(curl --fail --silent --show-error --max-time 20)
 "${http[@]}" "$base/api/health" | jq -e '.status == "ok"' >/dev/null

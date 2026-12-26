@@ -36,7 +36,7 @@ export function psqlArgs(project) {
 }
 
 // Keep test changes confined to a temporary copy of the deployment file.
-export async function writeTestCompose(dir, project, { build = false, bind = false } = {}) {
+export async function writeTestCompose(dir, project, { build = false, bind = false, productionHealth = false } = {}) {
   let yaml = await readFile(join(root, 'compose.yaml'), 'utf8')
   function replace(pattern, value) {
     assert(pattern.test(yaml), 'Compose 配置已变化，请检查测试副本 ' + pattern)
@@ -62,10 +62,22 @@ export async function writeTestCompose(dir, project, { build = false, bind = fal
     replace(/image: tiger2896\/new_level:postgres-18\.7/, 'build: ' + JSON.stringify(join(root, 'deploy/postgres')))
     replace(/^    pull_policy: always\n/gm, '')
   } else {
-    replace(/tiger2896\/new_level:latest/, env.THINKFLOW_IMAGE || 'localhost/thinkflow:local')
-    replace(/tiger2896\/new_level:collaboration/, env.THINKFLOW_COLLABORATION_IMAGE || 'localhost/thinkflow:collaboration')
+    const app = env.THINKFLOW_IMAGE || 'localhost/thinkflow:local'
+    const collaboration = env.THINKFLOW_COLLABORATION_IMAGE || 'localhost/thinkflow:collaboration'
+    replace(/tiger2896\/new_level:latest/, app)
+    replace(/tiger2896\/new_level:collaboration/, collaboration)
     replace(/tiger2896\/new_level:postgres-18\.7/, env.THINKFLOW_POSTGRES_IMAGE || 'localhost/thinkflow:postgres-18.7')
     replace(/pull_policy: always/g, 'pull_policy: never')
+    // Compose requires start_period alongside start_interval. Preserve each
+    // image's grace period and check more often only while it is starting.
+    if (env.THINKFLOW_FAST_HEALTH === '1' && !productionHealth) {
+      for (const [service, image] of Object.entries({ app, collaboration })) {
+        const period = execFileSync('docker', ['image', 'inspect', image, '--format',
+          '{{.Config.Healthcheck.StartPeriod}}'], { encoding: 'utf8' }).trim()
+        replace(new RegExp('^  ' + service + ':$', 'm'),
+          `  ${service}:\n    healthcheck: {start_period: ${period}, start_interval: 1s}`)
+      }
+    }
   }
   await mkdir(dir, { recursive: true })
   await writeFile(join(dir, 'docker-compose.yml'), yaml, { flag: 'wx', mode: 0o600 })

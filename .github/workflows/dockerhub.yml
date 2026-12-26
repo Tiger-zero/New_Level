@@ -244,6 +244,8 @@ jobs:
       fail-fast: false
       matrix:
         check: [browser, deployment]
+    env:
+      THINKFLOW_FAST_HEALTH: '1'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
