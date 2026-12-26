@@ -31,11 +31,12 @@ var liveTransport = func() *http.Transport {
 // a fresh, single-use ticket. Permits never leave the two server processes.
 // A process restart drops both kinds of handle, but not a single accepted edit.
 type collaboration struct {
-	target *url.URL
-	secret string
-	mu     sync.Mutex
-	grants map[string]liveGrant
-	sweep  time.Time
+	target  *url.URL
+	secret  string
+	mu      sync.Mutex
+	grants  map[string]liveGrant
+	indexes []roomIndex
+	sweep   time.Time
 }
 
 type liveGrant struct {
@@ -222,6 +223,7 @@ func (a *App) liveInternal(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var result M
+	var next roomIndex
 	ctx := r.Context()
 	err = a.write(ctx, func(tx pgx.Tx) error {
 		room, err := authorizeRoom(ctx, tx, g)
@@ -242,7 +244,9 @@ func (a *App) liveInternal(w http.ResponseWriter, r *http.Request) error {
 				return fail(409, "协作文档已更新，请重新连接")
 			}
 			if b.Action == "commit" {
+				room.prior = a.live.previousIndex(g.room, room.seq)
 				err = room.commit(ctx, tx, b, g.guest)
+				next = roomIndex{g.room, room.seq, room.indexed}
 			} else {
 				err = room.checkpointIndexed(ctx, tx)
 			}
@@ -258,6 +262,9 @@ func (a *App) liveInternal(w http.ResponseWriter, r *http.Request) error {
 	})
 	if err != nil {
 		return err
+	}
+	if next.blocks != nil {
+		a.live.rememberIndex(next)
 	}
 	if join {
 		result["permit"], err = a.live.issue(g, true)

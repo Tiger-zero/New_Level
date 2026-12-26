@@ -348,6 +348,17 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
       return all
     }
   }
+  // A save may finish after navigation. Only retire the same inactive writer,
+  // after the receipt and its local checkpoint have both been confirmed.
+  const releaseInactive = useCallback((writer: Writer) => {
+    const page = writer.page
+    if (writer === activeRef.current || writers.current.get(page.id) !== writer) return
+    if (!page.live && (writer.dirty || writer.saving || writer.pending || writer.conflict ||
+        writer.error || writer.storageError || writer.version !== page.version ||
+        writer.baseInstanceId !== page.instanceId)) return
+    writers.current.delete(page.id)
+    writer.stop()
+  }, [])
   const open = useCallback(async function open(
     id: string, block?: string, mode: 'push' | 'replace' | 'pop' = 'push',
     { selectedDraft, afterRestore, canSwitch, refresh }: OpenOptions = {},
@@ -373,8 +384,9 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     let fromCache = false
     try {
       let w = writers.current.get(id)
-      // Clean documents are reloaded when revisited so another tab's saves are visible.
-      if (!w || selectedDraft || refresh || (!w.dirty && activeRef.current !== w)) {
+      // Inactive ordinary writers still in the map have a draft or an
+      // unresolved save. Reuse them even during the final IndexedDB write.
+      if (!w || selectedDraft || refresh) {
         const key = user.id + '/page/' + id
         let page: Snapshot | undefined
         // After a committed restore the cached snapshot is known to be stale.
@@ -404,22 +416,20 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
         }
         w?.stop()
         w = next
-        if (!w.page.live) w.rememberSession()
+        if (!w.page.live) {
+          w.rememberSession()
+          w.subscribe(releaseInactive.bind(null, w))
+        }
         writers.current.set(id, w)
       }
       if (counter !== request.current) return
       if (activeRef.current !== w) {
         const previous = activeRef.current
-        // The room observer closes over an editor view. Do not retain it in
-        // the offline-writer cache after leaving a shared page.
-        if (previous?.page.live && previous.page.id !== w.page.id) {
-          previous.stop()
-          writers.current.delete(previous.page.id)
-        }
+        activeRef.current = w
+        if (previous) releaseInactive(previous)
         w.initial = w.doc
         w.initialOutline = w.doc === w.page.doc ? w.page.outline : undefined
       }
-      activeRef.current = w
       setActive(w)
       setReloadId(undefined)
       if (mode !== 'pop') {
@@ -447,7 +457,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     } finally {
       if (counter === request.current) setLoading(false)
     }
-  }, [user, manage])
+  }, [user, manage, releaseInactive])
   useEffect(() => {
     let live = true
     void pagesList()

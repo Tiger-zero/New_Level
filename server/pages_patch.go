@@ -33,6 +33,7 @@ func inspectPatch(ctx context.Context, tx pgx.Tx, id string, version int, raw js
 	if err := tx.QueryRow(ctx, "SELECT doc FROM page_versions WHERE page_id=$1 AND version=$2", id, version).Scan(&root); err != nil {
 		return document{}, err
 	}
+	changed := make(map[string]bool, len(patch.Paragraphs)+1)
 	last := -1
 	for _, edit := range patch.Paragraphs {
 		if edit.Index <= last || edit.Index >= len(root.Content) {
@@ -43,6 +44,7 @@ func inspectPatch(ctx context.Context, tx pgx.Tx, id string, version int, raw js
 		if original.Type != "paragraph" || edit.Block.Type != "paragraph" || !validUUID(blockID) || original.Attrs["id"] != blockID {
 			return document{}, fail(400, "段落与原内容不匹配")
 		}
+		changed[strings.ToLower(blockID)] = true
 		root.Content[edit.Index] = edit.Block
 		last = edit.Index
 	}
@@ -54,6 +56,7 @@ func inspectPatch(ctx context.Context, tx pgx.Tx, id string, version int, raw js
 		if node == nil {
 			return document{}, fail(409, "待办已移除，请刷新清单")
 		}
+		changed[strings.ToLower(task.ID)] = true
 		for name, value := range task.Set {
 			switch name {
 			case "checked", "taskState", "taskDate":
@@ -66,6 +69,18 @@ func inspectPatch(ctx context.Context, tx pgx.Tx, id string, version int, raw js
 	doc, err := inspectTree(root, nil, false, false)
 	if err == nil {
 		doc.raw, err = checkPatchSize(root, doc.raw, 16<<20)
+	}
+	// Paragraphs can contain only inline content. Task patches change attributes
+	// only. Neither can insert, delete, reparent or reorder an indexed block.
+	if err == nil {
+		for i, b := range doc.blocks {
+			if changed[b.ID] {
+				doc.changes = append(doc.changes, blockChange{b, i + 1})
+			}
+		}
+		if len(doc.changes) != len(changed) {
+			doc.changes = nil
+		}
 	}
 	return doc, err
 }

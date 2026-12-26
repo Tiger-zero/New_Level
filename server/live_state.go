@@ -15,9 +15,10 @@ const currentPage = ` FROM pages p JOIN page_versions v ON (v.page_id,v.version)
     LEFT JOIN live_documents d ON d.page_id=p.id `
 
 type liveRoom struct {
-	page, owner string
-	version     int
-	seq         int64
+	page, owner    string
+	version        int
+	seq            int64
+	prior, indexed []indexedBlock
 }
 
 // All writers (including legacy saves, restore, delete and link rotation)
@@ -78,6 +79,10 @@ func (room *liveRoom) commit(ctx context.Context, tx pgx.Tx, b liveRequest, gues
 		if err = checkSharedAssets(ctx, tx, room.page, doc.assets); err != nil {
 			return err
 		}
+	}
+	doc.changes = indexChanges(room.prior, doc.blocks)
+	if len(doc.raw) <= 2<<20 && len(doc.blocks) <= 10000 {
+		room.indexed = doc.blocks
 	}
 	if err = indexDocument(ctx, tx, room.page, room.owner, doc); err != nil {
 		return err

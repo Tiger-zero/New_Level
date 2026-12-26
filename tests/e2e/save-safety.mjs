@@ -281,3 +281,44 @@ test('旧回执需要重新读取正文但请求失败时，保留重试入口�
   assert.equal(await editor.textContent(), '其他窗口第三版')
   await checkHead()
 })
+
+async function navigate(page, id, text) {
+  await page.evaluate(id => {
+    history.pushState({}, '', '/p/' + id)
+    dispatchEvent(new PopStateEvent('popstate'))
+  }, id)
+  await page.locator('.ws-document .tiptap').getByText(text, { exact: true }).waitFor()
+}
+
+async function expectDraftLocks(page, ...ids) {
+  await page.waitForFunction(async ids => {
+    const locks = (await navigator.locks.query()).held.filter(lock => lock.name.startsWith('thinkflow-workspace/'))
+    return locks.length === ids.length && ids.every(id => locks.some(lock => lock.name.includes('/draft/' + id + '/')))
+  }, ids)
+}
+
+test('切页释放干净草稿锁，后台保存完成后再释放未确认页面', async t => {
+  const { page, api, id, path, append, server } = await fixture(t, '甲')
+  const other = await api('pages', 'POST', { title: randomUUID(), doc: doc('乙') })
+  await navigate(page, other.id, '乙')
+  await expectDraftLocks(page, other.id)
+  await navigate(page, id, '甲')
+  await expectDraftLocks(page, id)
+  const pending = Promise.withResolvers()
+  await page.route('**/api/' + path + '/content', route => pending.resolve(route), { times: 1 })
+  await Promise.all([page.waitForRequest('**/api/' + path + '/content'), append('修改')])
+  const route = await pending.promise
+  try {
+    await navigate(page, other.id, '乙')
+    await expectDraftLocks(page, id, other.id)
+  } finally { await route.continue() }
+  await expectDraftLocks(page, other.id)
+  await server(['甲修改'], 2)
+  await page.context().setOffline(true)
+  await navigate(page, id, '甲修改')
+  await append('离线')
+  await navigate(page, other.id, '乙')
+  await expectDraftLocks(page, id, other.id)
+  await navigate(page, id, '甲修改离线')
+  await expectDraftLocks(page, id)
+})

@@ -37,7 +37,15 @@ type indexedBlock struct {
 	Type        string   `json:"type"`
 	Body        string   `json:"body"`
 }
+
+// Ordinals include nested blocks, not just the direct children of the editor.
+type blockChange struct {
+	indexedBlock
+	Ordinal int `json:"ordinal"`
+}
+
 type document struct {
+	changes                 []blockChange // nil means the entire index must be reconciled
 	historical              bool
 	noTaskState, noTaskDate []string
 	raw                     json.RawMessage
@@ -341,17 +349,26 @@ func indexDocument(ctx context.Context, tx pgx.Tx, id, owner string, doc documen
 			return fail(400, "引用了不可用的附件")
 		}
 	}
-	ids := make([]string, len(doc.blocks))
-	for i, b := range doc.blocks {
-		ids[i] = b.ID
-	}
-	if _, err := tx.Exec(ctx, `DELETE FROM blocks WHERE page_id=$1 AND NOT (id=ANY($2::text[]::uuid[]))`, id, ids); err != nil {
-		return err
+	var input any = doc.changes
+	if doc.changes == nil {
+		input = doc.blocks
+		ids := make([]string, len(doc.blocks))
+		for i, b := range doc.blocks {
+			ids[i] = b.ID
+		}
+		// Expand the keep set once. A generic plan for id = ANY(text[]::uuid[])
+		// can convert and scan the entire array again for every existing block.
+		if _, err := tx.Exec(ctx, `DELETE FROM blocks b WHERE b.page_id=$1 AND NOT EXISTS (
+			SELECT FROM unnest($2::text[]::uuid[]) AS keep(id) WHERE keep.id=b.id)`, id, ids); err != nil {
+			return err
+		}
+	} else if len(doc.changes) == 0 {
+		return nil
 	}
 	// Update only changed blocks to avoid rewriting the trigram index for
 	// every paragraph on every save. Foreign block IDs must never be stolen.
 	_, err := tx.Exec(ctx, `WITH input AS (
-        SELECT (value->>'id')::uuid AS id,ord::int AS ordinal,value->>'type' AS type,value->>'body' AS body,
+        SELECT (value->>'id')::uuid AS id,COALESCE((value->>'ordinal')::int,ord::int) AS ordinal,value->>'type' AS type,value->>'body' AS body,
                ARRAY(SELECT jsonb_array_elements_text(value->'linkedPages'))::uuid[] AS links,
                COALESCE((value->>'checked')::boolean,false) AS checked,
                COALESCE(value->>'taskState','') AS task_state,COALESCE(value->>'taskDate','') AS task_date,
@@ -366,7 +383,7 @@ func indexDocument(ctx context.Context, tx pgx.Tx, id, owner string, doc documen
       )
       INSERT INTO blocks(id,page_id,ordinal,type,body,linked_pages,task_done,task_state,task_date,image_asset)
       SELECT i.id,$1,i.ordinal,i.type,i.body,i.links,i.checked,i.task_state,i.task_date,i.image_asset FROM input i
-      WHERE NOT EXISTS (SELECT 1 FROM blocks b WHERE b.page_id=$1 AND b.id=i.id)`, id, doc.blocks)
+      WHERE NOT EXISTS (SELECT 1 FROM blocks b WHERE b.page_id=$1 AND b.id=i.id)`, id, input)
 	var dbErr *pgconn.PgError
 	if errors.As(err, &dbErr) && dbErr.Code == "23505" {
 		return fail(400, "块 ID 已被其他文档占用")
