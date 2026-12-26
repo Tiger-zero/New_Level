@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { liveFlushDelay } from '../web/liveBatch.ts'
+import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate, removeAwarenessStates } from 'y-protocols/awareness'
+import { caretAwareness, hasPeers, liveFlushDelay } from '../web/liveBatch.ts'
 import { HocuspocusProviderWebsocket, MessageType } from '@hocuspocus/provider'
 import { Doc } from 'yjs'
 import { createEncoder, toUint8Array, writeVarString, writeVarUint } from 'lib0/encoding'
@@ -63,5 +64,52 @@ test('offline batches replay in one handshake, without early acknowledgement or 
     socket.document.destroy()
     remote.destroy()
     transport.destroy()
+  }
+})
+
+test('only continuous solo editing uses a longer fixed outgoing window', () => {
+  assert.equal(liveFlushDelay(Infinity, false, true), 16)
+  assert.equal(liveFlushDelay(151, false, true), 16)
+  for (const elapsed of [1, 30, 62, 130, 150]) {
+    assert.equal(liveFlushDelay(elapsed, true, true), 100)
+    assert.equal(liveFlushDelay(elapsed, false, true), 100)
+    assert.ok(liveFlushDelay(elapsed, false, false) <= 35)
+  }
+})
+
+test('solo cursor redraws are skipped without suppressing outbound presence or peer removal', () => {
+  const local = new Awareness(new Doc()), peer = new Awareness(new Doc())
+  const view = caretAwareness(local)
+  let redraws = 0, updates = 0
+  const redraw = () => redraws++
+  const update = () => updates++
+  try {
+    view.on('change', redraw)
+    view.on('update', update)
+    view.setLocalStateField('cursor', 1)
+    assert.equal(hasPeers(local), false)
+    assert.equal(updates, 1)
+    assert.equal(redraws, 0)
+    peer.setLocalStateField('user', {name:'访客'})
+    applyAwarenessUpdate(local, encodeAwarenessUpdate(peer, [peer.clientID]), 'remote')
+    assert.ok(hasPeers(local))
+    assert.equal(redraws, 1)
+    view.setLocalState({...view.getLocalState(), cursor:2})
+    assert.equal(redraws, 2)
+    removeAwarenessStates(local, [peer.clientID], 'local')
+    assert.equal(redraws, 3)
+    assert.equal(hasPeers(local), false)
+    view.setLocalStateField('cursor', 3)
+    assert.equal(redraws, 3)
+    assert.equal(updates, 5)
+    view.off('change', redraw)
+    view.off('update', update)
+    peer.setLocalStateField('cursor', 1)
+    applyAwarenessUpdate(local, encodeAwarenessUpdate(peer, [peer.clientID]), 'remote')
+    assert.equal(updates, 5)
+    assert.equal(redraws, 3)
+  } finally {
+    local.doc.destroy()
+    peer.doc.destroy()
   }
 })

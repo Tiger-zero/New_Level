@@ -8,7 +8,7 @@ import { Awareness } from 'y-protocols/awareness'
 import { ObservableV2 } from 'lib0/observable'
 import { api, HttpError, uuid } from './data'
 import { visitor } from './Participation'
-import { firstFlushDelay, liveFlushDelay } from './liveBatch'
+import { caretAwareness, firstFlushDelay, hasPeers, liveFlushDelay } from './liveBatch'
 import './live.css'
 
 type Participant = { name: string; color: string }
@@ -30,7 +30,7 @@ function createBinding() {
   const extensions = [
     Collaboration.configure({ document: doc, field: 'default', provider }),
     CollaborationCaret.configure({
-      provider,
+      provider: { awareness: caretAwareness(provider.awareness) },
       render(user) {
         const cursor = document.createElement('span')
         cursor.className = 'live-caret'
@@ -64,6 +64,7 @@ export function useLive(pageId: string, enabled: boolean, token?: string): LiveS
     let socket: LiveProvider | undefined
     let disposed = false, stopped = false, connected = false, pending = false
     let lastEdit = -Infinity
+    let solo = true
     let retry: number | undefined
     let previous = ''
     let identity: Participant | undefined
@@ -82,6 +83,12 @@ export function useLive(pageId: string, enabled: boolean, token?: string): LiveS
       update({ online: false, status: pending ? '连接中断，修改尚未同步' : '正在重新连接' })
     }
     function participants() {
+      const wasSolo = solo
+      solo = !hasPeers(awareness)
+      if (wasSolo && !solo && socket) {
+        socket.configuration.flushDelay = firstFlushDelay
+        if (connected) socket.flushPendingUpdates()
+      }
       const all = Array.from(awareness.getStates(), ([id, entry]) => {
         const user = id === doc.clientID && identity ? identity : entry.user as Participant
         return { ...user, id }
@@ -96,7 +103,7 @@ export function useLive(pageId: string, enabled: boolean, token?: string): LiveS
       if (!transaction.local) return
       // Registered before Hocuspocus so its next fixed window sees this edit.
       const now = performance.now()
-      if (socket) socket.configuration.flushDelay = liveFlushDelay(now - lastEdit, pending || !connected)
+      if (socket) socket.configuration.flushDelay = liveFlushDelay(now - lastEdit, pending || !connected, connected && solo)
       lastEdit = now
       if (pending) return
       pending = true
