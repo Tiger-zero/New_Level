@@ -6,6 +6,7 @@ import { messageYjsSyncStep1 } from 'y-protocols/sync'
 // acknowledge all of them. Keep offline edits solely in the existing Y.Doc.
 export class LiveProvider extends HocuspocusProvider {
   private receivedVector = false
+  private awaitingReceipt = false
 
   constructor(options: HocuspocusProviderConfiguration) {
     super(options)
@@ -33,11 +34,38 @@ export class LiveProvider extends HocuspocusProvider {
 
   override onClose() {
     this.receivedVector = false
+    this.awaitingReceipt = false
     super.onClose()
   }
 
   override documentUpdateHandler(update: Uint8Array, origin: unknown) {
-    if (this.receivedVector && this.isAuthenticated) super.documentUpdateHandler(update, origin)
+    if (!this.receivedVector || !this.isAuthenticated || origin === this) return
+    const delay = this.configuration.flushDelay
+    if (!delay || !this.hasUnsyncedChanges || (this.awareness?.getStates().size ?? 0) < 2)
+      return super.documentUpdateHandler(update, origin)
+
+    // While another commit is in flight, let the provider merge the next
+    // edits. Its fixed timer bounds the wait even when a receipt is delayed.
+    // Restore the normal window for independent cursor and heartbeat messages.
+    this.configuration.flushDelay = Math.max(delay, 250)
+    try {
+      super.documentUpdateHandler(update, origin)
+      this.awaitingReceipt = this.unsyncedChanges > 1
+    } finally {
+      this.configuration.flushDelay = delay
+    }
+  }
+
+  override decrementUnsyncedChanges() {
+    super.decrementUnsyncedChanges()
+    // The buffered batch itself counts as one outstanding update. Flush as
+    // soon as it is the only one left, without manufacturing a receipt.
+    if (this.awaitingReceipt && this.unsyncedChanges === 1) this.flushPendingUpdates()
+  }
+
+  override flushPendingUpdates() {
+    this.awaitingReceipt = false
+    super.flushPendingUpdates()
   }
 
   override send(...args: Parameters<HocuspocusProvider['send']>) {

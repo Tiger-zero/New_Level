@@ -162,3 +162,67 @@ test('peer edits flush after buffering and wait for acknowledgement on the same 
     transport.destroy()
   }
 })
+
+test('a slow peer commit coalesces edits until its receipt or the deadline, without delaying page hide', t=>{
+  const transport = new HocuspocusProviderWebsocket({url:'ws://localhost', autoConnect:false})
+  const socket = new LiveProvider({name:'room', websocketProvider:transport, flushDelay:35})
+  const remote = new Doc(), peer = new Awareness(remote)
+  const sent = []
+  transport.send = bytes => sent.push(bytes)
+  socket.attach()
+  try {
+    transport.webSocket = {readyState:WebSocket.OPEN}
+    socket.startSync()
+    socket.authenticatedHandler('read-write')
+    const encoder = createEncoder()
+    writeVarString(encoder, 'room')
+    writeVarUint(encoder, MessageType.Sync)
+    writeSyncStep1(encoder, remote)
+    socket.onMessage({data:toUint8Array(encoder)})
+    socket.decrementUnsyncedChanges()
+    peer.setLocalStateField('user', {name:'访客'})
+    applyAwarenessUpdate(socket.awareness, encodeAwarenessUpdate(peer, [peer.clientID]), socket)
+    assert(hasPeers(socket.awareness))
+    socket.flushPendingUpdates()
+    sent.length = 0
+    t.mock.timers.enable({apis:['setTimeout']})
+    const text = socket.document.getText('body')
+    const type = c => text.insert(text.length,c)
+    type('一')
+    t.mock.timers.tick(35)
+    assert.equal(sent.length,1)
+    type('二')
+    t.mock.timers.tick(80)
+    type('三')
+    t.mock.timers.tick(80)
+    assert.equal(sent.length,1)
+    assert.equal(socket.unsyncedChanges,2)
+    assert.equal(socket.configuration.flushDelay,35)
+    socket.decrementUnsyncedChanges()
+    assert.equal(sent.length,2)
+    assert.equal(socket.unsyncedChanges,1)
+    type('四')
+    t.mock.timers.tick(249)
+    assert.equal(sent.length,2)
+    t.mock.timers.tick(1)
+    assert.equal(sent.length,3)
+    type('五')
+    socket.pageHide()
+    assert.equal(socket.unsyncedChanges,3)
+    for (const bytes of sent) {
+      const msg = createDecoder(bytes)
+      assert.equal(readVarString(msg),'room')
+      if (readVarUint(msg) === MessageType.Sync) readSyncMessage(msg,createEncoder(),remote,socket)
+    }
+    assert.equal(remote.getText('body').toString(),'一二三四五')
+    for (let i=0;i<3;i++) socket.decrementUnsyncedChanges()
+    assert.equal(socket.hasUnsyncedChanges,false)
+  } finally {
+    t.mock.timers.reset()
+    transport.webSocket = null
+    socket.destroy()
+    socket.document.destroy()
+    remote.destroy()
+    transport.destroy()
+  }
+})
