@@ -1206,6 +1206,8 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
           )}
           {modal.type === 'exchange' && (
             <Exchange
+              saved={!!active && !active.dirty && !active.saving && !active.paused &&
+                (!active.page.live || !!(active.room?.ready && !active.room.dirty && !active.room.lost))}
               pages={livePages}
               pageId={active?.page.id}
               doc={active?.room?.currentDoc() ?? active?.doc}

@@ -16,6 +16,7 @@ import (
 
 func (a *App) registerPages(mux *http.ServeMux) {
 	a.registerSnippets(mux)
+	mux.HandleFunc("POST /api/export/tree", a.handle(a.exportTreeHandler()))
 	mux.HandleFunc("GET /api/capture", a.handle(a.captureTargets))
 	mux.HandleFunc("POST /api/capture", a.handle(a.capture))
 	mux.HandleFunc("GET /api/pages", a.handle(a.listPages))

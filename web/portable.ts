@@ -322,17 +322,22 @@ export function branch(root:string, pages:{id:string,title:string,parentId:strin
   return items
 }
 
-export async function treePackage(items:TreeItem[], read:(item:TreeItem)=>Promise<DocNode>, get:GetAsset, origin:string) {
+export type TreeReader = (item:TreeItem)=>Promise<DocNode>
+
+// Both download paths use the same renderer. For online exports the server
+// resolves quoted asset paths from the owner's MIME metadata, without sending
+// the browser the original files first.
+export async function treeHTML(items:TreeItem[], read:TreeReader, origin:string,
+  attachment?:(id:string)=>Promise<{path:string,size:number}>) {
   if (!items.length || items.length>100) throw Error('每个资料包可选 1 到 100 页。')
   const included = new Set(items.map(p=>p.id))
   if (included.size!==items.length || items.some(p=>!isId(p.id))) throw Error('页面编号无效。')
-  const files:Record<string,Uint8Array> = {}
+  const pages:{id:string,html:string}[]=[]
   const paths = new Map<string,string>()
   const index:string[] = []
   let total=0, omitted=false
-  const add = (path:string, data:Uint8Array) => {
-    if ((total+=data.length)>MAX_PACKAGE) throw Error('资料包超过 128 MiB，请减少所选页面。')
-    files[path]=data
+  const count = (size:number) => {
+    if ((total+=size)>MAX_PACKAGE) throw Error('资料包超过 128 MiB，请减少所选页面。')
   }
   const assetLink = (h:string) => {
     const id=/^\/api\/assets\/([a-f0-9-]+)$/i.exec(normalizeHref(h,origin))?.[1]
@@ -355,9 +360,8 @@ export async function treePackage(items:TreeItem[], read:(item:TreeItem)=>Promis
     for (const id of refs) {
       if (paths.has(id)) continue
       if (paths.size>=MAX_ASSETS) throw Error('附件数量超过 500，请减少所选页面。')
-      const {data,mime}=await get(id)
-      const path='assets/'+id+'.'+extFor(mime)
-      add(path,data)
+      const {path,size}=attachment ? await attachment(id) : {path:'assets/'+id,size:0}
+      count(size)
       paths.set(id,'../'+path)
     }
     const link=(raw:string) => {
@@ -378,13 +382,27 @@ export async function treePackage(items:TreeItem[], read:(item:TreeItem)=>Promis
     }
     const html=portableHtml(doc,item.title,n=>paths.get(assetId(n)?.toLowerCase() || '') || '',link)
       .replace('<header>', '<header><a href="../index.html">返回目录</a>')
-    add('pages/'+item.id+'.html',strToU8(html))
+    count(strToU8(html).length)
+    pages.push({id:item.id,html})
     index.push('<li style="margin-left:'+Math.min(20,item.depth)+'em"><a href="pages/'+item.id+'.html">'+esc(item.title)+'</a></li>')
   }
   const listing=portableHtml({type:'doc'},items[0].title+' · 目录',()=>'',()=>null)
     .replace('<main></main>',()=>'<main><ol>'+index.join('')+'</ol></main>')
-  add('index.html',strToU8(listing))
+  count(strToU8(listing).length)
+  return {pages,index:listing,assets:[...paths.keys()],omitted}
+}
+
+export async function treePackage(items:TreeItem[], read:TreeReader, get:GetAsset, origin:string) {
+  const files:Record<string,Uint8Array> = {}
+  const tree=await treeHTML(items,read,origin,async id=>{
+    const {data,mime}=await get(id)
+    const path='assets/'+id+'.'+extFor(mime)
+    files[path]=data
+    return {path,size:data.length}
+  })
+  for(const item of tree.pages) files['pages/'+item.id+'.html']=strToU8(item.html)
+  files['index.html']=strToU8(tree.index)
   const zip=zipSync(files,{level:0})
   if (zip.length>MAX_PACKAGE) throw Error('资料包超过 128 MiB，请减少所选页面。')
-  return {zip, assets:paths.size, omitted}
+  return {zip, assets:tree.assets.length, omitted:tree.omitted}
 }

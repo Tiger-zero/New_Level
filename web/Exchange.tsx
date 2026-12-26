@@ -1,14 +1,14 @@
-import {useMemo, useRef, useState} from 'react'
+import {useEffect, useMemo, useRef, useState} from 'react'
 import {readMarkdown, textOf, type DocNode} from './markdown'
-import {branch, treePackage, checkDoc, importPackage, makePackage, MAX_PACKAGE, openPackage, pageMarkdown, type ImportPackage} from './portable'
+import {branch, treeHTML, treePackage, type TreeReader, checkDoc, importPackage, makePackage, MAX_PACKAGE, openPackage, pageMarkdown, type ImportPackage} from './portable'
 import {api, type Page, type Snapshot} from './data'
 import './exchange.css'
 
-type Props = {pages?: Page[],doc?:DocNode,title:string,pageId?:string,onImport:(doc:any,title:string)=>Promise<void>}
+type Props = {saved?:boolean,pages?: Page[],doc?:DocNode,title:string,pageId?:string,onImport:(doc:any,title:string)=>Promise<void>}
 type Preview = {doc:DocNode,title:string,warnings:string[],pkg?:ImportPackage}
 
 function download(data:BlobPart, mime:string, filename:string) {
-  const url=URL.createObjectURL(new Blob([data],{type:mime}))
+  const url=URL.createObjectURL(data instanceof Blob ? data : new Blob([data],{type:mime}))
   const a=document.createElement('a')
   a.href=url
   a.download=filename
@@ -21,10 +21,37 @@ function nameFromHeader(header:string|null) {
   if(part) {try {return decodeURIComponent(part[1])} catch {return undefined}}
   return header?.match(/filename="([^"]+)"/i)?.[1]
 }
-export default function Exchange({pages=[],doc,title,pageId,onImport}: Props) {
+
+async function requestTree(body:Blob,signal:AbortSignal) {
+  let result:Response
+  try {
+    result=await fetch('/api/export/tree',{method:'POST',body,signal,cache:'no-store'})
+  } catch (err) {
+    // A connection can fail before a response even when navigator.onLine is true.
+    if (!signal.aborted && err instanceof TypeError) return
+    throw err
+  }
+  if (!result.ok) {
+    // Older servers return a plain Go 404/405. New API validation and
+    // authorization errors must never be bypassed with a local download.
+    if ([404,405].includes(result.status) && result.headers.get('content-type')?.startsWith('text/plain')) return
+    const detail=await result.json().catch(()=>null)
+    throw Error(detail?.message || '资料包下载失败，请重试。')
+  }
+  // Once streaming starts, a broken response may mean an attachment failed
+  // its checksum. Do not silently package those same bytes locally.
+  const zip=await result.blob().catch(()=>null)
+  if (!zip || zip.type!=='application/zip' || !zip.size || zip.size>MAX_PACKAGE ||
+      zip.size!==Number(result.headers.get('X-Archive-Size'))) throw Error('资料包下载不完整，请重试。')
+  return zip
+}
+
+export default function Exchange({saved=false,pages=[],doc,title,pageId,onImport}: Props) {
   const tree=useMemo(()=>branch(pageId || '',pages),[pageId,pages])
   const [selected,setSelected]=useState(new Set<string>())
   const picker=useRef<HTMLInputElement>(null)
+  const transfer=useRef<AbortController | null>(null)
+  useEffect(()=>()=>transfer.current?.abort(),[])
   const [busy,setBusy]=useState('')
   const [notice,setNotice]=useState('')
   const [failed,setFailed]=useState(false)
@@ -44,8 +71,8 @@ export default function Exchange({pages=[],doc,title,pageId,onImport}: Props) {
       setNotice(['已生成 Markdown。',...warnings].join(' '))
     })
   }
-  async function fetchAsset(id:string) {
-    const response=await fetch('/api/assets/'+id,{cache:'no-store'})
+  async function fetchAsset(id:string,signal?:AbortSignal) {
+    const response=await fetch('/api/assets/'+id,{cache:'no-store',signal})
     if(!response.ok) throw Error('无法下载附件 '+id+'（'+response.status+'）。')
     if(Number(response.headers.get('content-length'))>MAX_PACKAGE) throw Error('单个附件超过 128 MiB。')
     return {data:new Uint8Array(await response.arrayBuffer()),mime:(response.headers.get('x-asset-type') || response.headers.get('content-type') || 'application/octet-stream').split(';')[0],name:nameFromHeader(response.headers.get('content-disposition'))}
@@ -54,16 +81,35 @@ export default function Exchange({pages=[],doc,title,pageId,onImport}: Props) {
     if (!doc || !pageId) return
     const items=tree.filter(item=>item.id===pageId || selected.has(item.id))
     void run('正在生成离线资料包',async()=>{
-      const result=await treePackage(items, async item=>{
+      const controller=new AbortController()
+      transfer.current=controller
+      const {signal}=controller
+      const read:TreeReader=async item=>{
+        signal.throwIfAborted()
         if (item.id===pageId) return doc
         const snapshot=await api<Snapshot>('pages/'+item.id)
         if (snapshot.parentId!==item.parentId || snapshot.deletedAt || snapshot.title!==item.title)
           throw Error('页面结构已更改，请刷新后重新选择。')
         return snapshot.doc
-      },fetchAsset,location.origin)
-      download(result.zip.slice().buffer,'application/zip',label+'-资料包.zip')
-      setNotice('已生成 '+items.length+' 页、'+result.assets+' 个附件。解压后打开 index.html。'+
-        (result.omitted?'未选页面的链接仅保留文字。':''))
+      }
+      const finish=(zip:BlobPart,assets:number,omitted:boolean)=>{
+        signal.throwIfAborted()
+        download(zip,'application/zip',label+'-资料包.zip')
+        setNotice('已生成 '+items.length+' 页、'+assets+' 个附件。解压后打开 index.html。'+
+          (omitted?'未选页面的链接仅保留文字。':''))
+      }
+      // Keep drafts on this device. Very large HTML manifests exceed the
+      // normal JSON API request limit and still use the local packer.
+      if (saved && navigator.onLine) {
+        const {omitted,...manifest}=await treeHTML(items,read,location.origin)
+        const body=new Blob([JSON.stringify(manifest)],{type:'application/json'})
+        if (body.size<=16*1024*1024) {
+          const zip=await requestTree(body,signal)
+          if (zip) return finish(zip,manifest.assets.length,omitted)
+        }
+      }
+      const result=await treePackage(items,read,id=>fetchAsset(id,signal),location.origin)
+      finish(result.zip.slice().buffer,result.assets,result.omitted)
     })
   }
   function zip() {

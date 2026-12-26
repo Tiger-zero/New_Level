@@ -30,6 +30,7 @@ const rule={type:'horizontalRule'}
 const title='导出演示 '+randomUUID().slice(0,6)
 const imgName=title+'.png'
 let root
+const save=Promise.withResolvers()
 try {
   await api('login',{username,password})
   const res=await tab.request.post('/api/assets',{multipart:{file:{name:imgName,mimeType:'image/png',buffer:diagram(6)}}})
@@ -86,22 +87,56 @@ try {
   await previews.last().getByText(/请移除外链/).waitFor()
   assert.equal(await previews.last().locator('iframe').count(),0)
   assert.equal((await api('pages/'+root)).version,1)
+  // Keep the first download on the local draft path even on a slow runner.
+  await tab.route('**/api/pages/'+root+'/content',async route=>{
+    await save.promise
+    await route.continue()
+  },{times:1})
   await editor.locator(':scope > p').last().click()
   await tab.keyboard.insertText('/recent')
   await tab.getByRole('option',{name:/最近图片/}).waitFor()
   await tab.keyboard.press('Enter')
+  assert.equal(await button(imgName).locator('img').getAttribute('src'),image.attrs.src+'?thumbnail=1')
   await button(imgName).click()
   await editor.locator('img').waitFor()
   assert.equal(await editor.locator('img').getAttribute('src'),image.attrs.src)
   await menu('导入与导出')
   await tab.getByText('按页面树导出资料包').click()
   await button('全选子页').click()
+  let archives=0
+  tab.on('request',request=>{if(new URL(request.url()).pathname==='/api/export/tree') archives++})
   const download=tab.waitForEvent('download')
   await button('下载资料包 ZIP（2 页）').click()
   const files=unzipSync(await readFile(await (await download).path()))
   assert.equal(Object.keys(files).length,4)
   assert.match(strFromU8(files['pages/'+child.id+'.html']),/子页配图/)
   assert.match(strFromU8(files['pages/'+root+'.html']),/flowchart LR/)
+  assert.equal(archives,0)
+  assert.match(strFromU8(files['pages/'+root+'.html']),new RegExp(assetId+'\\.png'))
+  save.resolve()
+  await tab.waitForFunction(()=>document.querySelector('.ws-status')?.textContent==='已保存到服务器')
+  const stream=tab.waitForResponse(response=>new URL(response.url()).pathname==='/api/export/tree')
+  const savedDownload=tab.waitForEvent('download')
+  await button('下载资料包 ZIP（2 页）').click()
+  const response=await stream
+  assert.equal(response.status(),200)
+  const zip=await readFile(await (await savedDownload).path())
+  assert.equal(Number(response.headers()['x-archive-size']),zip.length)
+  assert.deepEqual(unzipSync(zip),files)
+  assert.equal(archives,1)
+  await tab.route('**/api/export/tree',route=>route.abort('connectionreset'),{times:1})
+  const fallback=tab.waitForEvent('download')
+  await button('下载资料包 ZIP（2 页）').click()
+  assert.deepEqual(unzipSync(await readFile(await (await fallback).path())),files)
+  await tab.route('**/api/export/tree',route=>route.fulfill({
+    status:200,contentType:'application/zip',headers:{'X-Archive-Size':String(zip.length)},body:zip.subarray(0,20),
+  }),{times:1})
+  await button('下载资料包 ZIP（2 页）').click()
+  await tab.locator('.exchange [role="alert"]').filter({hasText:'资料包下载不完整'}).waitFor()
+  await tab.route('**/api/export/tree',route=>route.fulfill({status:403,json:{message:'资料包权限已失效'}}),{times:1})
+  await button('下载资料包 ZIP（2 页）').click()
+  await tab.locator('.exchange [role="alert"]').filter({hasText:'资料包权限已失效'}).waitFor()
+  console.log('PASS 未保存资料包留在本机，保存后由 Go 下载，HTML 与去重附件一致')
   // This page has two manual slides, three automatic slides and repeated
   // headings. Presentation, drawing and both export entry points stay local.
   const h=(level,text)=>({type:'heading',attrs:{level},content:[{type:'text',text}]})
@@ -231,6 +266,7 @@ try {
   assert.deepEqual(errors,[])
   console.log('PASS 主题切换、只读演示、Mermaid 隔离、最近图片、离线资料包')
 } finally {
+  save.resolve()
   if(root) await tab.request.delete('/api/pages/'+root)
   await browser.close()
 }
