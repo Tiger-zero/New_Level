@@ -1,0 +1,72 @@
+import type { Node } from '@tiptap/pm/model'
+import { Plugin, PluginKey, type Transaction } from '@tiptap/pm/state'
+import { ReplaceStep } from '@tiptap/pm/transform'
+import { getRelativeSelection, updateYFragment, ySyncPluginKey, type ProsemirrorBinding } from '@tiptap/y-tiptap'
+import { XmlElement, XmlText } from 'yjs'
+
+const key = new PluginKey('live-paragraph')
+
+function plain(node: Node) {
+  return node.childCount === 0 ||
+    (node.childCount === 1 && node.firstChild!.isText && !node.firstChild!.marks.length)
+}
+
+// Only one closed text replacement in an already mapped top-level paragraph.
+// Root identity also rules out stale mappings after a remote edit or restore.
+function paragraph(binding: ProsemirrorBinding, tr: Transaction) {
+  const step = tr.steps[0]
+  if (tr.steps.length !== 1 || !(step instanceof ReplaceStep) ||
+      step.slice.openStart || step.slice.openEnd || tr.getMeta(ySyncPluginKey) ||
+      tr.getMeta('appendedTransaction') || binding.mapping.get(binding.type) !== tr.before ||
+      binding.type.length !== tr.doc.childCount || tr.before.childCount !== tr.doc.childCount) return
+
+  const from = tr.before.resolve(step.from)
+  if (from.depth !== 1 || !from.sameParent(tr.before.resolve(step.to))) return
+  const index = from.index(0)
+  const before = from.parent, after = tr.doc.child(index)
+  if (before.type.name !== 'paragraph' || !before.attrs.id || !before.sameMarkup(after) ||
+      !plain(before) || !plain(after)) return
+
+  const element = binding.type.get(index)
+  if (!(element instanceof XmlElement) || element.nodeName !== 'paragraph' ||
+      element.getAttribute('id') !== before.attrs.id || binding.mapping.get(element) !== before) return
+  const text = element.length ? element.get(0) : undefined
+  if (element.length > 1 || (text && !(text instanceof XmlText)) ||
+      (text?.length ?? 0) !== before.content.size) return
+  return { element, after }
+}
+
+// @tiptap/y-tiptap 3.3.3 supplies verified local transactions to this
+// binding hook inside its own mutex and undo-aware Yjs transaction. Reuse
+// the library's text reconciliation and selection capture at paragraph scope
+// instead of building alignment anchors for every sibling on every key.
+export function liveParagraphPlugin() {
+  return new Plugin({
+    key,
+    view(view) {
+      const binding = ySyncPluginKey.getState(view.state)?.binding
+      if (!binding || typeof binding._prosemirrorChanged !== 'function') return {}
+      const original = binding._prosemirrorChanged
+      const update: typeof original = (doc, changes) => {
+        const sync = ySyncPluginKey.getState(view.state)
+        const target = changes?.length === 1 && changes[0].doc === doc &&
+          view.state.doc === doc && binding.prosemirrorView === view &&
+          sync?.binding === binding && !sync.isChangeOrigin && !sync.isUndoRedoOperation &&
+          sync.snapshot == null && sync.prevSnapshot == null && binding.invalidContentError === null &&
+          paragraph(binding, changes[0])
+        if (!target) return original.call(binding, doc, changes)
+        binding.doc.transact(() => {
+          binding.mapping.set(binding.type, doc)
+          updateYFragment(binding.doc, target.element, target.after, binding)
+          binding.beforeTransactionSelection = getRelativeSelection(binding, view.state)
+        }, ySyncPluginKey)
+      }
+      binding._prosemirrorChanged = update
+      return {
+        destroy() {
+          if (binding._prosemirrorChanged === update) binding._prosemirrorChanged = original
+        },
+      }
+    },
+  })
+}

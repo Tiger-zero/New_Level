@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { Editor, Extensions } from '@tiptap/core'
+import { Extension, type Editor, type Extensions } from '@tiptap/core'
 import { Collaboration, isChangeOrigin } from '@tiptap/extension-collaboration'
 import CollaborationCaret from '@tiptap/extension-collaboration-caret'
 import { LiveProvider } from './liveProvider'
+import { liveParagraphPlugin } from './editor/liveParagraph'
 import { Doc } from 'yjs'
 import { Awareness } from 'y-protocols/awareness'
 import { ObservableV2 } from 'lib0/observable'
@@ -29,6 +30,7 @@ function createBinding() {
   const provider = Object.assign(new ObservableV2<{ synced: () => void }>(), { awareness: new Awareness(doc) })
   const extensions = [
     Collaboration.configure({ document: doc, field: 'default', provider }),
+    Extension.create({ name: 'liveParagraph', addProseMirrorPlugins: () => [liveParagraphPlugin()] }),
     CollaborationCaret.configure({
       provider: { awareness: caretAwareness(provider.awareness) },
       render(user) {
