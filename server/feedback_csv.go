@@ -75,7 +75,8 @@ func (a *App) exportResponses(w http.ResponseWriter, r *http.Request) error {
 	}
 	// One owner-scoped snapshot for the entire download. Match the original
 	// question array (including order), not today's form or a client header.
-	rows, err := a.db.Query(r.Context(), `SELECT f.created_at,f.fields,f.answers
+	rows, err := a.db.Query(r.Context(), `SELECT f.created_at,f.fields,f.answers,
+        ARRAY(SELECT COALESCE(q->>'type'='number',false) FROM jsonb_array_elements(last.questions) q)
       FROM form_responses f JOIN pages p ON p.id=f.page_id
       JOIN form_responses last ON last.page_id=f.page_id AND last.fields=f.fields AND last.questions=f.questions
       WHERE p.id=$1 AND p.owner_id=$2 AND p.deleted_at IS NULL AND last.id=$3
@@ -96,8 +97,13 @@ func (a *App) exportResponses(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}
 	writer := csv.NewWriter(w)
-	writeRow := func(label string, cells []string) {
+	writeRow := func(label string, cells []string, numeric []bool) {
 		for i, text := range cells {
+			// Preserve signed decimals only for validated numeric answers.
+			// Headers, legacy forms and unexpected values remain plain text.
+			if i < len(numeric) && numeric[i] && answerNumber.MatchString(text) {
+				continue
+			}
 			cells[i] = spreadsheetText(text)
 		}
 		if writer.Write(append([]string{label}, cells...)) != nil {
@@ -109,15 +115,16 @@ func (a *App) exportResponses(w http.ResponseWriter, r *http.Request) error {
 	first := true
 	for {
 		var fields, answers []string
+		var numeric []bool
 		var at time.Time
-		if rows.Scan(&at, &fields, &answers) != nil {
+		if rows.Scan(&at, &fields, &answers, &numeric) != nil {
 			panic(http.ErrAbortHandler)
 		}
 		if first {
-			writeRow("提交时间（UTC）", fields)
+			writeRow("提交时间（UTC）", fields, nil)
 			first = false
 		}
-		writeRow(at.UTC().Format(time.RFC3339), answers)
+		writeRow(at.UTC().Format(time.RFC3339), answers, numeric)
 		if !rows.Next() {
 			break
 		}

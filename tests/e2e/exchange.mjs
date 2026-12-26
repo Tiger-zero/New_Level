@@ -1,4 +1,4 @@
-// Only use a disposable account. The three pages created by this run go to its recycle bin.
+// Only use a disposable account. Created pages go to its recycle bin.
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {readFile} from 'node:fs/promises'
@@ -82,10 +82,11 @@ try{
   const manifest=JSON.parse(strFromU8(archive['manifest.json']))
   assert.equal(manifest.assets.length,1)
   assert.deepEqual(Buffer.from(archive[manifest.assets[0].path]),png)
-  async function importFile(buffer,name,mimeType){
+  async function importFile(buffer,name,mimeType,preview){
     if(!await tab.locator('.exchange').isVisible()) await openExchange()
     await tab.getByLabel('选择导入文件').setInputFiles({buffer,name,mimeType})
     await tab.getByLabel('新文档标题').fill(title+'-'+name)
+    if(preview) assert.match(await tab.locator('.exchange-preview blockquote').textContent(),preview)
     const created=tab.waitForResponse(r=>new URL(r.url()).pathname==='/api/pages' && r.request().method()==='POST')
     await tab.getByRole('button',{name:'确认导入',exact:true}).click()
     const page=await json(await created)
@@ -118,6 +119,29 @@ try{
   await tab.waitForURL('/p/'+fromMd.id+anchor)
   console.log('PASS Markdown 徽章及过滤 HTML 后的空引用可建页，复制的块链接随新页重定位，跨页与跨站链接保留')
   console.log('PASS 页面内上传 PNG、下载 Markdown/图文 ZIP、核对下载内容、ZIP/Markdown 预览并创建新文档、读回像素文件及包内定位链接。')
+
+  // Keep the note within the four-block preview. Reuse the uploaded asset
+  // and distinguish a real line break from a formatting boundary.
+  const suffix='说明'+randomUUID().slice(0,8)
+  const term='安装'+suffix
+  const sample=['正文[^a]。','','安装  ',suffix,'','['+term+'.png]('+restoredImage.attrs.src+')','',
+    '[^a]: 安装**'+suffix+'** `29℃`','','    ```txt','    目标温度 26℃','    ```'].join('\n')
+  const imported=await importFile(Buffer.from(sample),'脚注.md','text/markdown',/29℃\n目标温度 26℃/)
+  const note=imported.doc.content.find(n=>n.type==='footnote')
+  const file=imported.doc.content.find(n=>n.type==='attachment')
+  const noteText=term+' 29℃\n目标温度 26℃'
+  assert.equal(note.content.map(n=>n.type==='hardBreak'?'\n':n.text).join(''),noteText)
+  const online=await json(await api.get('/api/search?q='+encodeURIComponent(term)))
+  assert.deepEqual(online.map(hit=>hit.blockId),[file.attrs.id,note.attrs.id])
+  await editor.locator('aside[data-footnote]').waitFor()
+  await tab.route('**/api/search?*',route=>route.abort('internetdisconnected'))
+  await tab.keyboard.press('Control+k')
+  await tab.getByRole('searchbox',{name:'搜索页名或正文'}).fill(term)
+  await tab.getByText('离线搜索仅包含本机已访问的页面').waitFor()
+  const results=tab.locator('#ws-search-results[aria-busy=false]')
+  await results.waitFor()
+  assert.deepEqual(await results.locator('[role=option] > span').allTextContents(),online.map(hit=>hit.text))
+  console.log('PASS 脚注代码在预览和保存后保留，离线与在线均命中加粗脚注和附件名，略过跨行文字')
 } catch(err) {
   if(tab) console.error('页面提示',await tab.locator('[role=alert]').allTextContents().catch(()=>[]))
   throw err

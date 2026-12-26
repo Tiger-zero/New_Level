@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -119,6 +120,7 @@ type taskResult struct {
 	Title      string     `json:"title"`
 	ID         string     `json:"id"`
 	Text       string     `json:"text"`
+	Excerpt    string     `json:"excerpt,omitempty"`
 	Checked    bool       `json:"checked"`
 	Live       bool       `json:"live"`
 	TaskState  string     `json:"taskState"`
@@ -129,15 +131,29 @@ type taskResult struct {
 }
 
 func (a *App) listTasks(w http.ResponseWriter, r *http.Request) error {
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if !utf8.ValidString(q) || strings.ContainsRune(q, 0) {
+		return fail(400, "待办搜索词无效")
+	}
 	// The inspector enforces a paragraph as the very first child of any
 	// taskItem. Match only that child even when the list has nested tasks.
-	rows, err := a.db.Query(r.Context(), `SELECT p.id,p.title,t.id,left(label.body,300),t.task_done,($2 AND `+editableShare+`),
+	// Keep the prefix used for stale-edit checks. Search the full label only
+	// on demand and return bounded context for hits beyond that prefix.
+	rows, err := a.db.Query(r.Context(), `SELECT p.id,p.title,t.id,left(label.body,300),
+            CASE WHEN hit.pos>0 AND hit.pos+char_length($3)-1>300 THEN
+                CASE WHEN hit.pos>33 THEN '…' ELSE '' END ||
+                substring(label.body FROM greatest(1,hit.pos-32) FOR 160)
+            ELSE '' END,t.task_done,($2 AND `+editableShare+`),
             t.task_state,t.task_date,r.remind_at,p.head_version,`+instanceField+`
         FROM pages p JOIN blocks t ON t.page_id=p.id AND t.type='taskItem'
         LEFT JOIN task_reminders r ON r.page_id=t.page_id AND r.block_id=t.id
         JOIN blocks label ON label.page_id=p.id AND label.ordinal=t.ordinal+1 AND label.type='paragraph'
+        CROSS JOIN LATERAL (SELECT CASE WHEN $3::text='' THEN 0
+            ELSE strpos(lower(label.body),lower($3)) END AS pos) hit
         WHERE p.owner_id=$1 AND p.deleted_at IS NULL
-        ORDER BY p.updated_at DESC,p.id,t.ordinal`, ownerID(r), a.live != nil)
+          AND ($3='' OR hit.pos>0 OR strpos(lower(p.title),lower($3))>0
+              OR (strpos($3,' ')>0 AND strpos(lower(p.title||' '||left(label.body,300)),lower($3))>0))
+        ORDER BY p.updated_at DESC,p.id,t.ordinal`, ownerID(r), a.live != nil, q)
 	if err != nil {
 		return err
 	}

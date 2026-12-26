@@ -1,3 +1,4 @@
+import type { JSONContent } from '@tiptap/core'
 import type { Page, Snapshot } from './data'
 
 export type Hit = { pageId: string; title: string; blockId: string | null; text: string }
@@ -6,10 +7,28 @@ export function searchDelay(query: string) {
   return query && Array.from(query).length < 3 ? 240 : 160
 }
 
-export function plain(doc: any): string {
-  return [doc?.text || '', ...(doc?.content || []).map(plain)]
-    .filter(Boolean)
-    .join(doc?.type === 'paragraph' || doc?.type === 'heading' ? '' : '\n')
+function inlineContent({type}: JSONContent) {
+  return type === 'paragraph' || type === 'heading' || type === 'footnote' || type === 'codeBlock'
+}
+
+// Match docInspector.visit and inspectAsset in server/document.go. Style
+// boundaries do not add whitespace, and only the first asset label is indexed.
+export function plain(node: JSONContent): string {
+  if (node.type === 'hardBreak') return '\n'
+  if (node.type === 'image' || node.type === 'attachment') {
+    const {alt, name, title} = node.attrs || {}
+    return alt || name || title || ''
+  }
+  if (node.text) return node.text
+  return (node.content || []).map(plain).filter(Boolean).join(inlineContent(node) ? '' : '\n')
+}
+
+// Search each paragraph in a container separately, keeping its own jump target.
+function* searchBlocks(nodes: JSONContent[]): Generator<JSONContent> {
+  for (const node of nodes) {
+    if (node.content?.length && !inlineContent(node)) yield* searchBlocks(node.content)
+    else yield node
+  }
 }
 
 export function titleHit(page: Page): Hit {
@@ -36,7 +55,7 @@ export async function offlineHits(
     const page = pages.get(snapshot.id)
     if (!page) continue
     if (page.title.toLowerCase().includes(term)) hits.push(titleHit(page))
-    for (const node of snapshot.doc.content) {
+    for (const node of searchBlocks(snapshot.doc.content)) {
       if (++processed % 512 === 0) {
         publish()
         await new Promise(resolve => setTimeout(resolve, 0))

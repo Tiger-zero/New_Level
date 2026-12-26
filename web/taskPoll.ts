@@ -8,7 +8,8 @@ function sameTasks(a: Task[] | undefined, b: Task[]) {
     const other = b[i]
     return task.id === other.id && task.pageId === other.pageId &&
       task.instanceId === other.instanceId && task.version === other.version &&
-      task.title === other.title && task.text === other.text && task.live === other.live &&
+      task.title === other.title && task.text === other.text && task.excerpt === other.excerpt &&
+      task.live === other.live &&
       task.checked === other.checked && task.taskState === other.taskState &&
       task.taskDate === other.taskDate && task.remindAt === other.remindAt
   })

@@ -33,6 +33,7 @@ const row=tasks.locator('.tf-task-row')
 try {
   await api('login',{username,password})
   const main=await create('计划',task('采购'),task('准备'))
+  await create('月结',task('甲'.repeat(300)+'报销凭证'))
   const live=await create('共享',task('采购共享'))
   const {token}=await api('pages/'+live+'/share',{mode:'write'},'PUT')
   await page.goto('/p/'+main)
@@ -48,7 +49,23 @@ try {
   await guest.goto('/share#'+token)
   await body(guest).waitFor()
   await button('我的待办').click()
-  await tasks.getByRole('searchbox').fill('采购共享'+name)
+  const search=tasks.getByRole('searchbox')
+  await search.fill('报销凭证'+name)
+  for(const view of ['列表','看板','周历']) {
+    await button(view,tasks).click()
+    await row.getByText('报销凭证'+name).waitFor()
+    assert.equal(await row.count(),1)
+  }
+  await search.fill('')
+  for (const view of ['周历','看板','列表']) {
+    await button(view,tasks).click()
+    await row.getByText('甲'.repeat(300),{exact:true}).waitFor()
+    await row.getByText('采购共享'+name,{exact:true}).waitFor()
+  }
+  await search.fill('月结'+name)
+  await row.getByText('甲'.repeat(300),{exact:true}).waitFor()
+  console.log('PASS 三种待办视图能搜到第 300 字以后的正文，来源页名搜索仍显示原摘要')
+  await search.fill('采购共享'+name)
   await button('安排待办 · 未开始 · 无日期',row).click()
   await plan.getByLabel('仅提醒我').fill('2020-01-01T08:00')
   await button('保存安排',plan).click()

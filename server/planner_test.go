@@ -3,8 +3,11 @@ package server
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"sync"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
@@ -111,5 +114,53 @@ func TestTaskSummary(t *testing.T) {
 	}
 	if got := tasks(c); !got[0].Checked || !got[1].Checked {
 		t.Fatal(got)
+	}
+}
+
+func TestTaskSearchFullFirstParagraph(t *testing.T) {
+	a := testApp(t)
+	c, other := newPagesClient(t, a), newPagesClient(t, a)
+	paragraph := func(text string) M {
+		return M{"type": "paragraph", "content": []M{{"type": "text", "text": text}}}
+	}
+	prefix := "📦" + strings.Repeat("甲", 297) + "报销"
+	label := prefix + "凭证" + strings.Repeat("乙", 900) + "Plan_50%核对" + strings.Repeat("丙", 300)
+	child := M{"type": "taskItem", "content": []M{paragraph("子任务")}}
+	parent := M{"type": "taskItem", "content": []M{
+		paragraph(label), {"type": "taskList", "content": []M{child}},
+	}}
+	doc := M{"type": "doc", "content": []M{{"type": "taskList", "content": []M{parent}}}}
+	page := parsePageResult[pageSnapshot](t, c.call(t, "POST", "pages", M{"title": "财务", "doc": doc}, 201))
+	search := func(client pagesClient, term string) []taskResult {
+		return parsePageResult[[]taskResult](t, client.call(t, "GET", "tasks?q="+url.QueryEscape(term), nil, 200))
+	}
+	all := search(c, " ")
+	if len(all) != 2 || all[0].Text != prefix || all[0].Excerpt != "" {
+		t.Fatal(all)
+	}
+	for _, term := range []string{"报销凭证", "plan_50%核对"} {
+		got := search(c, " "+term+" ")
+		if len(got) != 1 || got[0].ID != all[0].ID || got[0].Text != prefix ||
+			!strings.Contains(strings.ToLower(got[0].Excerpt), term) || utf8.RuneCountInString(got[0].Excerpt) > 161 {
+			t.Fatal(term, got)
+		}
+	}
+	if got := search(c, "财务"); len(got) != 2 || got[0].Excerpt != "" {
+		t.Fatal(got)
+	}
+	for _, term := range []string{"报", "销", "凭", "财务 📦"} {
+		if got := search(c, term); len(got) != 1 || got[0].ID != all[0].ID {
+			t.Fatal(term, got)
+		}
+	}
+	if got := search(c, "子任务"); len(got) != 1 || got[0].ID != all[1].ID {
+		t.Fatal(got)
+	}
+	if len(search(c, "Plan%核对")) != 0 || len(search(other, "报销凭证")) != 0 {
+		t.Fatal("expected literal matches in the current workspace only")
+	}
+	c.call(t, "DELETE", "pages/"+page.ID, nil, 200)
+	if len(search(c, "凭证")) != 0 {
+		t.Fatal("deleted task returned")
 	}
 }

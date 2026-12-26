@@ -1,11 +1,71 @@
 package server
 
 import (
+	"encoding/csv"
+	"math/big"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 )
+
+func TestCSVUsesSubmittedNumberType(t *testing.T) {
+	a := testApp(t)
+	owner := newPagesClient(t, a)
+	a.registerShares(owner.mux)
+	id := owner.create(t, "收支明细", nil)
+	path := "pages/" + id + "/"
+	guest := shareClient{api: a.routes(nil), token: grantLink(t, owner, id, "write")}
+	fields := []string{"备注", "-调整金额"}
+	revision := ""
+	configure := func(questions []question) {
+		owner.call(t, "PUT", path+"form", M{"fields": fields, "questions": questions, "revision": revision}, 200)
+		revision = parsePageResult[M](t, guest.call(t, "GET", "share/feedback", nil, 200))["revision"].(string)
+	}
+	submit := func(value string) {
+		guest.call(t, "POST", "share/responses", M{
+			"key": uuid.NewString(), "revision": revision, "answers": []string{value, value},
+		}, 200)
+	}
+	configure([]question{{Type: "text", Optional: true}, {Type: "number", Optional: true}})
+	submit("10.00")
+	submit("-2.50")
+	submit("0")
+	submit("")
+	// Same labels, new all-text form. Neither group can inherit the other's types.
+	configure(nil)
+	submit("-2.50")
+	groups := parsePageResult[struct{ Groups []responseGroup }](t, owner.call(t, "GET", path+"responses", nil, 200)).Groups
+	if len(groups) != 2 || groups[1].Stats[1].Total != "7.50" {
+		t.Fatal(groups)
+	}
+	export := func(group responseGroup) [][]string {
+		raw := owner.call(t, "GET", path+"responses/"+group.Latest+"/csv", nil, 200)
+		rows, err := csv.NewReader(strings.NewReader(strings.TrimPrefix(string(raw), "\ufeff"))).ReadAll()
+		if err != nil || len(rows) != group.Count+1 || rows[0][2] != "'-调整金额" {
+			t.Fatal(rows, err)
+		}
+		return rows
+	}
+	rows := export(groups[1])
+	if rows[2][1] != "'-2.50" || rows[2][2] != "-2.50" || rows[3][2] != "0" || rows[4][2] != "" || export(groups[0])[1][2] != "'-2.50" {
+		t.Fatal(rows)
+	}
+	var total big.Rat
+	for _, row := range rows[1:] {
+		if row[2] == "" {
+			continue
+		}
+		number, ok := new(big.Rat).SetString(row[2])
+		if !ok {
+			t.Fatal(row)
+		}
+		total.Add(&total, number)
+	}
+	if total.FloatString(2) != groups[1].Stats[1].Total {
+		t.Fatal(total.String())
+	}
+}
 
 func TestTypedResponses(t *testing.T) {
 	a := testApp(t)

@@ -107,44 +107,55 @@ const views = [['list','列表'],['board','看板'],['calendar','周历']] as co
 type Lane = { key:string, label:string, items:Task[], patch:Partial<TaskFields> }
 
 export default function Tasks(props: Props) {
-  const [tasks,setTasks] = useState<Task[]>()
+  const [result,setResult] = useState<{term:string, tasks:Task[]}>()
   const [filter,setFilter] = useState<Filter>('todo')
   const [period,setPeriod] = useState('')
   const [view,setView] = useState<View>('list')
   const [offset,setOffset] = useState(0)
   const [query,setQuery] = useState('')
+  const term = query.trim()
+  const tasks = result?.term === term ? result.tasks : undefined
   const [busy,setBusy] = useState(false)
   const [error,setError] = useState('')
+  const [readFailed,setReadFailed] = useState(false)
   const [editing,setEditing] = useState<Task>()
   const [over,setOver] = useState('')
   const [now,setNow] = useState(() => Date.now())
   const dragged = useRef<Task|null>(null)
   const feed = useRef<ReturnType<typeof taskPoll> | null>(null)
   useEffect(() => {
+    const path = term ? 'tasks?q=' + encodeURIComponent(term) : 'tasks'
+    setReadFailed(false)
     const visible = () => !document.hidden && !dragged.current
     const poll = taskPoll(async signal => {
       if (props.active?.dirty) await props.active.flush()
       signal.throwIfAborted()
-      return api<Task[]>('tasks', 'GET', undefined, signal)
-    }, result => {
-      setTasks(result)
+      const rows = await api<Task[]>(path, 'GET', undefined, signal)
+      if (!signal.aborted) setReadFailed(false)
+      return rows
+    }, tasks => {
+      setResult({term, tasks})
       setNow(Date.now())
-    }, () => setError('无法读取待办，请检查网络后刷新。'), visible)
+    }, () => setReadFailed(true), visible)
     feed.current = poll
     const focus = () => {
       if (!visible()) return
       setNow(Date.now())
       void poll.refresh()
     }
-    focus()
+    // A new term gets its own poll. Stop the old read before waiting for
+    // typing to settle so its results cannot replace the new query.
+    const timer = term ? window.setTimeout(focus, 180) : undefined
+    if (!term) focus()
     window.addEventListener('focus', focus)
     document.addEventListener('visibilitychange', focus)
     return () => {
+      clearTimeout(timer)
       poll.stop()
       window.removeEventListener('focus', focus)
       document.removeEventListener('visibilitychange', focus)
     }
-  }, [props.active])
+  }, [props.active, term])
   // A quiet server must not delay a local reminder or a calendar day change.
   useEffect(() => {
     if (!tasks) return
@@ -181,9 +192,8 @@ export default function Tasks(props: Props) {
   const today=localDate(new Date(now))
   const start=shiftDate(weekStart(today),7*offset)
   const nextWeek=shiftDate(today,7)
-  const q = query.trim().toLocaleLowerCase()
   const overdue = (t:Task) => openTask(t) && !!t.taskDate && t.taskDate<today
-  const searched = (tasks || []).filter(t => (t.title + ' ' + t.text).toLocaleLowerCase().includes(q))
+  const searched = tasks || []
   const reminders = searched.filter(t=>reminderDue(t,now))
   const found = searched.filter(t=>{
     switch (period) {
@@ -216,7 +226,7 @@ export default function Tasks(props: Props) {
   function render(task:Task) {
     const status=statusOf(task), due=reminderDue(task,now)
     const when=timeInput(task.remindAt).replace('T',' ')
-    const label=task.text || '空白待办'
+    const label=task.excerpt || task.text || '空白待办'
     return <div key={task.id} className="tf-task-row" data-status={status} draggable={view!=='list' && !busy}
       onDragStart={e=>{
         dragged.current=task
@@ -250,7 +260,7 @@ export default function Tasks(props: Props) {
       <button disabled={busy} onClick={()=>{setError(''); void feed.current?.refresh()}}>刷新</button>
     </div>
     <div className="tf-filter">
-      <input type="search" placeholder="搜索待办或来源页" aria-label="搜索待办或来源页" value={query}
+      <input type="search" placeholder="搜索待办或来源页" aria-label="搜索待办或来源页" value={query} readOnly={busy}
         onChange={e => setQuery(e.target.value)} />
       {view!=='calendar' && <select value={period} aria-label="日期筛选" onChange={e=>{
         setPeriod(e.target.value)
@@ -283,9 +293,10 @@ export default function Tasks(props: Props) {
       view==='calendar' ? '拖动更改日期，私人提醒时间保持不变。' : '汇总已保存的待办。'}
       点击状态设置日期与提醒，点文字返回原文。</small>
     {error && <p role="alert">{error}</p>}
-    {!tasks && !error && <p role="status">正在读取待办…</p>}
+    {readFailed && <p role="alert">无法读取待办，请检查网络后刷新。</p>}
+    {!tasks && !readFailed && <p role="status">正在读取待办…</p>}
     {view==='list' ? <div className="ws-list" aria-busy={busy}>
-      {tasks && !groups[filter].length && <p>{q || period ? '没有匹配的待办' : filter === 'todo' ? '没有未完成的待办' : '暂无待办'}</p>}
+      {tasks && !groups[filter].length && <p>{term || period ? '没有匹配的待办' : filter === 'todo' ? '没有未完成的待办' : '暂无待办'}</p>}
       {groups[filter].map(render)}
     </div> : <div className="tf-lanes" aria-busy={busy}>
       {lanes.map(lane=><section key={lane.key} aria-label={lane.label}
@@ -304,7 +315,7 @@ export default function Tasks(props: Props) {
         {lane.items.map(render)}
       </section>)}
     </div>}
-    {editing && <TaskPlan source={editing} label={editing.text} privateSettings remindAt={editing.remindAt}
+    {editing && <TaskPlan source={editing} label={editing.excerpt || editing.text} privateSettings remindAt={editing.remindAt}
       close={()=>setEditing(undefined)} save={(patch,reminder)=>change(editing,patch,reminder)}/>}
   </section>
 }

@@ -21,6 +21,39 @@ test('离线搜索保留标题和块顺序，不截断长页，忽略范围外�
   assert.deepEqual(hits.map(h => h.blockId), [null, ...Array.from({length:1200}, (_,i) => 'a' + i), 'b0'])
 })
 
+test('离线搜索与 Go 索引一样拼接脚注文字、保留硬换行，按优先级提取附件说明', async () => {
+  const inline = [{type:'text',text:'安装'}, {type:'text',text:'说明',marks:[{type:'bold'}]}]
+  const broken = [inline[0], {type:'hardBreak'}, inline[1]]
+  const content = [
+    {type:'footnote',attrs:{id:'note'},content:inline},
+    {type:'paragraph',attrs:{id:'line'},content:broken},
+    {type:'heading',attrs:{id:'heading'},content:broken},
+    {type:'attachment',attrs:{id:'file',name:'安装说明.pdf',title:'其他'}},
+    {type:'image',attrs:{id:'alt',alt:'安装说明图',name:'其他',title:'其他'}},
+    {type:'image',attrs:{id:'title',alt:'',title:'安装说明草图'}},
+    {type:'image',attrs:{id:'ignore',alt:'另图',name:'安装说明被覆盖'}},
+  ]
+  async function* entries() { yield {id:'b',doc:{content}} }
+  const find = q => offlineHits(entries(), pages, q, new AbortController().signal, ()=>{})
+  const hits = await find('安装说明')
+  assert.deepEqual(hits.map(h=>[h.blockId,h.text]), [
+    ['note','安装说明'], ['file','安装说明.pdf'], ['alt','安装说明图'], ['title','安装说明草图'],
+  ])
+  assert.deepEqual((await find('安装\n说明')).map(h=>h.blockId), ['line','heading'])
+})
+
+test('离线搜索分别定位嵌套段落，不重复返回容器或跨块匹配', async () => {
+  const content = ['aBc', 'ABC'].map((text,i)=>({
+    type:'paragraph', attrs:{id:'p'+i}, content:[{type:'text',text}],
+  }))
+  async function* entries() {
+    yield {id:'b',doc:{content:[{type:'blockquote',attrs:{id:'outer'},content}]}}
+  }
+  const find = q => offlineHits(entries(), pages, q, new AbortController().signal, ()=>{})
+  assert.deepEqual((await find('abc')).map(h=>h.blockId), ['p0','p1'])
+  assert.deepEqual(await find('abc\nabc'), [])
+})
+
 test('切换搜索词可以中断单篇长文的转换', async () => {
   const controller = new AbortController()
   async function* entries() { yield cached('a', 2000); assert.fail('不应读取下一篇') }
