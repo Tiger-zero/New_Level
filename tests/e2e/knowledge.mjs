@@ -38,7 +38,10 @@ test('段落引用、侧栏参考、反向引用、关系图、日期检索与�
   await page.keyboard.insertText('((备份'+key)
   const menu=page.getByRole('listbox',{name:'引用段落'})
   await menu.getByText(target.content[0].text).waitFor()
+  const selected = menu.getByRole('option', { selected: true })
+  await selected.getByText('第一段备份' + key, {exact:true}).waitFor()
   await page.keyboard.press('ArrowDown')
+  await selected.getByText(target.content[0].text, {exact:true}).waitFor()
   await page.keyboard.press('Enter')
   const href='/p/'+original.id+'#b-'+target.attrs.id
   const link=editor.locator('a')

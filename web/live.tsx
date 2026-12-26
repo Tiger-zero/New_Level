@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { Editor, Extensions } from '@tiptap/core'
 import { Collaboration, isChangeOrigin } from '@tiptap/extension-collaboration'
 import CollaborationCaret from '@tiptap/extension-collaboration-caret'
-import { HocuspocusProvider } from '@hocuspocus/provider'
+import { LiveProvider } from './liveProvider'
 import { Doc } from 'yjs'
 import { Awareness } from 'y-protocols/awareness'
 import { ObservableV2 } from 'lib0/observable'
@@ -61,7 +61,7 @@ export function useLive(pageId: string, enabled: boolean, token?: string): LiveS
     if (!binding) return
     const { doc, provider } = binding
     const { awareness } = provider
-    let socket: HocuspocusProvider | undefined
+    let socket: LiveProvider | undefined
     let disposed = false, stopped = false, connected = false, pending = false
     let lastEdit = -Infinity
     let retry: number | undefined
@@ -125,7 +125,7 @@ export function useLive(pageId: string, enabled: boolean, token?: string): LiveS
       try { first = await authorize() } catch { reconnect(); return }
       if (disposed || stopped) return
       const room = first.room
-      socket = new HocuspocusProvider({
+      socket = new LiveProvider({
         url: (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/live/socket',
         name: room, document: doc, awareness, flushDelay: firstFlushDelay, maxDelay: 5000,
         token: async () => {
