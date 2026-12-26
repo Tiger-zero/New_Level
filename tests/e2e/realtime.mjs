@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { chromium } from 'playwright-core'
+import { waitForAsync } from './timed-browser.mjs'
 import { diagram } from './manual.mjs'
 
 const { E2E_ORIGIN: baseURL, E2E_USER: username, E2E_PASSWORD: password } = process.env
@@ -195,10 +196,10 @@ try {
   await append(other,first(other),'待撤回')
   await contains(owner,'待撤回')
   await saved(other)
-  await owner.waitForFunction(async ({path,version}) => {
+  await waitForAsync(owner, async ({path,version}) => {
     const [head] = await (await fetch('/api/' + path + '/history?limit=1')).json()
     return head.version > version
-  }, {path,version:snapshot.version})
+  }, {path,version:snapshot.version}, 15000)
   const edited = await api(path)
   await button(owner,'版本历史').click()
   const history = owner.locator('.ws-history')

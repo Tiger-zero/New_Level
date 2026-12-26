@@ -19,3 +19,19 @@ export async function launchTimedBrowser(suite) {
   }
   return { browser, closeBrowser }
 }
+
+// waitForFunction tests the return value before awaiting it, so even a
+// Promise resolving to false ends the poll. Await each browser check first.
+export async function waitForAsync(page, predicate, arg, timeout = 8000) {
+  let timer
+  const expired = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`Browser check timed out after ${timeout}ms: ${predicate}`)), timeout)
+  })
+  try {
+    while (!await Promise.race([page.evaluate(predicate, arg), expired])) {
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+  } finally {
+    clearTimeout(timer)
+  }
+}

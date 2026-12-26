@@ -1,7 +1,7 @@
 // Use a disposable account on a running production build.
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { launchTimedBrowser } from './timed-browser.mjs'
+import { launchTimedBrowser, waitForAsync } from './timed-browser.mjs'
 
 const baseURL = process.env.E2E_ORIGIN || 'http://127.0.0.1:8923'
 const { browser, closeBrowser } = await launchTimedBrowser('workspace')
@@ -58,10 +58,10 @@ try {
   await page.keyboard.insertText('组装记录')
   await page.keyboard.press('Enter')
   await page.keyboard.insertText('电控盒的第二段正文。')
-  await page.waitForFunction(async () => {
+  await waitForAsync(page, async () => {
     const id = location.pathname.split('/')[2]
     return JSON.stringify((await (await fetch('/api/pages/' + id)).json()).doc).includes('第二段正文')
-  })
+  }, undefined, 30000)
   await page.getByRole('button', { name: '重试保存' }).click()
   await page.getByText('已保存到服务器', { exact: true }).waitFor()
   assert.equal(committed.length, 2)

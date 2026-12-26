@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { after, test } from 'node:test'
-import { launchTimedBrowser } from './timed-browser.mjs'
+import { launchTimedBrowser, waitForAsync } from './timed-browser.mjs'
 import { diagram } from './manual.mjs'
 
 const { E2E_ORIGIN: baseURL, E2E_USER: username, E2E_PASSWORD: password } = process.env
@@ -223,7 +223,7 @@ async function lostReceipt(t) {
     await server(['其他窗口第三版'], 3)
     assert.deepEqual((await api(path + '/history')).map(v => v.version), [3, 2, 1])
     const { id } = await api('me')
-    await page.waitForFunction(async key => {
+    await waitForAsync(page, async key => {
       const db = await new Promise(resolve => {
         const open = indexedDB.open('thinkflow-workspace')
         open.onsuccess = () => resolve(open.result)
@@ -291,7 +291,7 @@ async function navigate(page, id, text) {
 }
 
 async function expectDraftLocks(page, ...ids) {
-  await page.waitForFunction(async ids => {
+  await waitForAsync(page, async ids => {
     const locks = (await navigator.locks.query()).held.filter(lock => lock.name.startsWith('thinkflow-workspace/'))
     return locks.length === ids.length && ids.every(id => locks.some(lock => lock.name.includes('/draft/' + id + '/')))
   }, ids)
