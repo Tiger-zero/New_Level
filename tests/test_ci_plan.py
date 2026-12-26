@@ -19,7 +19,7 @@ class SelectionTest(unittest.TestCase):
             'README.md': 'docs', 'docs/screenshot.png': 'docs',
             'scripts/check_compose.py': 'compose', 'tests/test_compose.py': 'compose',
             'docs/nas/docker-compose.yml': 'compose', 'tests/editor.test.mjs': 'unit',
-            'scripts/ci_summary.py': 'unit', 'tests/test_ci_summary.py': 'unit',
+            'scripts/ci_summary.py': 'unit', 'scripts/build_summary.py': 'unit', 'tests/test_ci_summary.py': 'unit',
             'tests/test_publish_image.py': 'unit', 'server/backup_test.go': 'unit',
             'collaboration/server.test.mjs': 'unit', 'tests/e2e/editor-input.mjs': 'browser',
         }.items():

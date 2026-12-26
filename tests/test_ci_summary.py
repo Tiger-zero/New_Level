@@ -70,13 +70,72 @@ class HistoryTest(unittest.TestCase):
         docs = [job('publish', '02:02', '02:04', 'skipped')]
         prior = [job('test', '02:04', '02:11'), job('publish', '02:12', '02:22'), job('report', '02:23', '02:35')]
         prior[0]['steps'] = [job('Run deployment checks (full)', '02:08', '02:10')]
-        api.side_effect = [dict(workflow_runs=history), dict(total_count=1, jobs=docs), dict(total_count=3, jobs=prior)]
+        def fetch(url):
+            if '/workflows/' in url:
+                return dict(workflow_runs=history)
+            jobs = docs if '/runs/44/' in url else prior
+            return dict(total_count=len(jobs), jobs=jobs)
+
+        api.side_effect = fetch
         result = summary(self.run_info, self.jobs, 'base')
         self.assertIn('/workflows/7/runs?branch=main&event=push&status=success', api.call_args_list[0].args[0])
-        self.assertIn('/runs/42/attempts/1/jobs?', api.call_args.args[0])
+        api.assert_any_call('base/runs/42/attempts/1/jobs?per_page=100')
         self.assertIn('#25 对比（full → ui）', result)
         self.assertIn('实际用时变化 **+8 秒**', result)
         self.assertIn('累计运行器用时变化 **+7 秒**', result)
+        self.assertNotIn('同级', result)
+
+    @staticmethod
+    def history(entries):
+        def fetch(url):
+            if '/workflows/' in url:
+                return dict(workflow_runs=[dict(id=n, run_number=n, run_attempt=1, created_at=at('02:00'))
+                                           for n in entries])
+            number = int(url.split('/runs/')[1].split('/')[0])
+            if entries[number] is None:
+                raise TimeoutError()
+            step, end = entries[number]
+            jobs = [job('verify', '02:04', '02:15'), job('publish', '02:12', end), job('report', end, '02:59')]
+            jobs[0]['steps'] = [job('Run deployment checks ' + step, '02:04', '02:15')]
+            return dict(total_count=len(jobs), jobs=jobs)
+        return fetch
+
+    @patch('scripts.ci_summary.api')
+    def test_medians_use_newest_three_matches_and_bound_requests(self, api):
+        api.side_effect = self.history({
+            25: ('(ui)', '02:35'), 26: ('(ui)', '02:55'), 27: ('(ui) [cli/0]', '02:19'),
+            28: ('(editor) [cli/0]', '02:24'), 24: ('(ui)', '02:54'), 23: ('(ui)', '02:38')})
+        result = summary(self.run_info, self.jobs, 'base')
+        self.assertIn('上次 main 发布 #28 对比（editor → ui）', result)
+        self.assertIn('同级 ui 历史样本（#27、#26、#25）', result)
+        self.assertIn('实际用时中位数为 **35 秒**（本次 -5 秒）', result)
+        self.assertIn('累计运行器用时中位数为 **34 秒**（本次 -10 秒）', result)
+        self.assertEqual(api.call_count, 6)
+        self.assertNotIn('/runs/23/', str(api.call_args_list))
+
+    @patch('scripts.ci_summary.api')
+    def test_excludes_other_backup_policies_and_marks_unknown_ones(self, api):
+        self.jobs[0]['steps'][0]['name'] = 'Run deployment checks (full) [timer/0]'
+        api.side_effect = self.history({
+            28: ('(full) [cli/0]', '02:56'), 27: ('(full) [timer/1]', '02:54'),
+            26: ('(full) [timer/0]', '02:22'), 25: ('(full)', '02:25'), 24: ('(ui)', '02:55')})
+        result = summary(self.run_info, self.jobs, 'base')
+        self.assertIn('上次 main 发布 #28', result)
+        self.assertIn('同级 full 历史样本（#26、#25）', result)
+        self.assertIn('中位数为 **23.5 秒**', result)
+        self.assertIn('部分记录未标注备份策略', result)
+
+    @patch('scripts.ci_summary.api')
+    def test_history_failure_keeps_other_samples_and_current_stats(self, api):
+        api.side_effect = self.history({28: None, 27: ('(ui)', '02:24')})
+        result = summary(self.run_info, self.jobs, 'base')
+        self.assertIn('无法获取历史', result)
+        self.assertNotIn('上次 main 发布 #27', result)
+        self.assertIn('同级 ui 历史样本（#27）', result)
+        self.assertIn('0 分 30 秒', result)
+        self.assertIn('0 分 24 秒', result)
+        api.side_effect = self.history({28: ('(ui)', '02:24'), 27: None})
+        self.assertIn('上次 main 发布 #28', summary(self.run_info, self.jobs, 'base'))
 
     @patch('scripts.ci_summary.api')
     def test_no_comparison_for_test_only_failures_or_retries(self, api):

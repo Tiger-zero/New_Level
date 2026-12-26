@@ -20,7 +20,8 @@ def _input(service, path):
         return path.startswith(CONTEXTS[service] + '/')
     # The release tooling also determines the app's OCI metadata and packaging.
     return (path.startswith(('web/', 'public/', 'server/', 'migrations/', '.github/scripts/'))
-            or (path.startswith('scripts/') and path not in ('scripts/check_compose.py', 'scripts/ci_summary.py'))
+            or (path.startswith('scripts/') and path not in (
+                'scripts/check_compose.py', 'scripts/ci_summary.py', 'scripts/build_summary.py'))
             or path in ('.github/workflows/dockerhub.yml', 'Dockerfile', '.dockerignore',
                         'index.html', 'go.mod', 'go.sum')
             or ('/' not in path and (path.endswith('.go') or

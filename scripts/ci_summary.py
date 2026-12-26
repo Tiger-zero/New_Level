@@ -1,15 +1,19 @@
 """Report this attempt and compare successful main pushes. Never gate publication."""
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path
 import re
+from statistics import median
 import time
 from urllib.request import Request, urlopen
 
 
-API_ERRORS = (OSError, KeyError, ValueError, TypeError)
+API_ERRORS = (OSError, HTTPException, KeyError, ValueError, TypeError, AttributeError, OverflowError)
+HISTORY_LIMIT = 5
 
 
 def api(url):
@@ -75,13 +79,29 @@ def released(jobs):
     return any(j['name'] == 'publish' and j.get('conclusion') == 'success' for j in jobs)
 
 
-def tier(jobs):
+def deployment(jobs):
     for job in jobs:
         for step in job.get('steps', []):
-            match = re.fullmatch(r'Run deployment checks \((full|editor|ui)\)', step['name'])
+            match = re.fullmatch(r'Run deployment checks \((full|editor|ui)\)(?: \[((?:timer|cli)/[01])\])?',
+                                 step['name'])
             if match and step.get('conclusion') == 'success':
-                return match[1]
-    return '未知'
+                return match[1], match[2]
+    return '未知', None
+
+
+def history_summary(level, policy, samples, current):
+    elapsed = median(t.elapsed for _, _, t in samples)
+    runner = median(t.runner for _, _, t in samples)
+    numbers = '、'.join(f'#{number}' for number, _, _ in samples)
+    note = ''
+    if level == 'full':
+        if policy:
+            note = f' 本次备份策略为 {policy}，已排除已知策略不同的运行。'
+        if not policy or any(not prior for _, prior, _ in samples):
+            note += ' 部分记录未标注备份策略，等待时间可能不同。'
+    return (f'同级 {level} 历史样本（{numbers}）的实际用时中位数为 **{elapsed:g} 秒**'
+            f'（本次 {current.elapsed - elapsed:+g} 秒），累计运行器用时中位数为 **{runner:g} 秒**'
+            f'（本次 {current.runner - runner:+g} 秒）。{note}')
 
 
 def comparison(base, run, jobs, current):
@@ -89,24 +109,50 @@ def comparison(base, run, jobs, current):
             or run.get('head_branch') != 'main' or not released(jobs)):
         return ''
     try:
-        # Bound requests even after many consecutive documentation pushes.
+        # One bounded page of successful pushes. Fetch job lists concurrently
+        # but inspect them newest first, regardless of response order.
         workflow = f"{base}/workflows/{run['workflow_id']}"
-        history = api(workflow + '/runs?branch=main&event=push&status=success&per_page=4')
-        older = [r for r in history['workflow_runs'] if r['run_number'] < run['run_number']]
-        for previous in older[:3]:
-            if previous['run_attempt'] != 1:
-                # A partial retry does not measure the complete release.
-                return '上次成功运行包含重试，暂不比较耗时。'
-            past = attempt_jobs(f"{base}/runs/{previous['id']}/attempts/1")
-            if not released(past):
-                continue
-            prior = totals(previous, past)
-            return (f"与上次 main 发布 #{previous['run_number']} 对比（{tier(past)} → {tier(jobs)}），"
-                    f"实际用时变化 **{current.elapsed - prior.elapsed:+d} 秒**，"
-                    f"累计运行器用时变化 **{current.runner - prior.runner:+d} 秒**。")
+        history = api(workflow + f'/runs?branch=main&event=push&status=success&per_page={HISTORY_LIMIT + 1}')
+        older = sorted((r for r in history['workflow_runs'] if r['run_number'] < run['run_number']),
+                       key=lambda r: r['run_number'], reverse=True)[:HISTORY_LIMIT]
+        level, policy = deployment(jobs)
+        latest = ''
+        samples = []
+        with ThreadPoolExecutor(max_workers=HISTORY_LIMIT) as pool:
+            lookups = [pool.submit(attempt_jobs, f"{base}/runs/{r['id']}/attempts/1")
+                       if r['run_attempt'] == 1 else None for r in older]
+            for previous, lookup in zip(older, lookups):
+                if lookup is None:
+                    # Partial retries cannot serve as a baseline.
+                    latest = latest or '上次成功运行包含重试，暂不比较该次耗时。'
+                    continue
+                try:
+                    past = lookup.result()
+                    if not released(past):
+                        continue
+                    prior = totals(previous, past)
+                    prior_level, prior_policy = deployment(past)
+                except API_ERRORS:
+                    # Don't silently label an older sample as the last release.
+                    latest = latest or '暂时无法获取历史运行数据。'
+                    continue
+                number = previous['run_number']
+                if not latest:
+                    latest = (f'与上次 main 发布 #{number} 对比（{prior_level} → {level}），'
+                              f'实际用时变化 **{current.elapsed - prior.elapsed:+d} 秒**，'
+                              f'累计运行器用时变化 **{current.runner - prior.runner:+d} 秒**。')
+                if level == '未知' or prior_level != level:
+                    continue
+                if level == 'full' and policy and prior_policy and policy != prior_policy:
+                    continue
+                samples.append((number, prior_policy, prior))
+                if len(samples) == 3:
+                    break
+        if samples:
+            return latest + '\n\n' + history_summary(level, policy, samples, current)
+        return latest or '最近的成功推送中没有可比较的发布记录。'
     except API_ERRORS:
         return '暂时无法获取历史运行数据。'
-    return '最近的成功推送中没有可比较的发布记录。'
 
 
 def summary(run, jobs, base=None):

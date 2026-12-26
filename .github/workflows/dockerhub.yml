@@ -123,6 +123,7 @@ jobs:
       - name: Check image selection, OCI validation and release recovery
         run: |
           python3 -m unittest discover -s tests -p test_ci_summary.py
+          python3 -m unittest discover -s tests -p test_build_summary.py
           python3 -m unittest discover -s tests -p test_browser_runner.py
           python3 -m unittest discover -s tests -p test_deployment_runner.py
           python3 -m unittest discover -s tests -p test_project_runner.py
@@ -146,6 +147,7 @@ jobs:
       - name: Prepare native image directory
         run: mkdir -p "$RUNNER_TEMP/tested/$ARCH"
       - name: Build the production app on its native architecture
+        id: app_build
         if: fromJSON(env.IMAGE_PLAN).images.app.digest == ''
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -167,6 +169,19 @@ jobs:
                 && format('type=gha,scope=app-{0},mode=max,ignore-error=true', runner.arch) || '' }}
         env:
           DOCKER_BUILD_RECORD_UPLOAD: 'false'
+      # This is the first and only build on this isolated builder so far.
+      # Replay its progress without replacing the action or its GHA cache credentials.
+      - name: Report application cache hits and layer transfers
+        if: >-
+          !cancelled() && (steps.app_build.outcome == 'success' || steps.app_build.outcome == 'failure')
+        continue-on-error: true
+        run: |
+          log="$RUNNER_TEMP/app-build.log"
+          if timeout 8s docker buildx history logs --progress=plain > "$log" 2>&1; then
+            python3 -m scripts.build_summary "$log" "$ARCH"
+          else
+            echo '构建记录暂不可用，请查看应用镜像构建日志。' >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Build changed companion services on their native architecture
         run: |
           for service in postgres collaboration; do
@@ -254,7 +269,7 @@ jobs:
         env:
           THINKFLOW_BROWSER_SUITES: ${{ needs.plan.outputs.suites }}
         run: .github/scripts/browser-tests.sh new-level:smoke new-level:postgres-smoke new-level:collaboration-smoke
-      - name: Run deployment checks (${{ needs.plan.outputs.tier }})
+      - name: Run deployment checks (${{ needs.plan.outputs.tier }}) [${{ needs.plan.outputs.backup }}/${{ needs.plan.outputs.retention }}]
         if: matrix.check == 'deployment'
         env:
           THINKFLOW_IMAGE: new-level:smoke

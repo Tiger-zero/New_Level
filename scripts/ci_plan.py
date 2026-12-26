@@ -116,7 +116,8 @@ def classify(paths, *, comments=False):
                 continue
         elif path.startswith('docs/') or path.endswith('.md'):
             continue
-        if path == 'scripts/ci_summary.py' or path.endswith(('_test.go', '.test.mjs')) or path.startswith('tests/test_'):
+        if (path in ('scripts/ci_summary.py', 'scripts/build_summary.py')
+                or path.endswith(('_test.go', '.test.mjs')) or path.startswith('tests/test_')):
             tiers.add('unit')
             backend |= path.endswith('_test.go')
             continue
