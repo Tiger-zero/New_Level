@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -248,8 +249,9 @@ def prepare(plan, image, root, arch):
         raise ValueError('Unknown architecture')
     path = root / arch
     path.mkdir(exist_ok=True, parents=True)
-    tested = {}
-    for service, tag in SMOKE.items():
+
+    def load_service(service):
+        tag = SMOKE[service]
         item = plan['images'][service]
         digest = item['digest']
         if digest:
@@ -263,8 +265,13 @@ def prepare(plan, image, root, arch):
                 raise ValueError(f'Published {service} identity mismatch')
         else:
             digest = verified_oci.load(path / (service + '.tar'), tag, arch, item['sha'], item['version'])
-        tested[service] = digest
         print(f'{arch} {service}: tested input {digest}')
+        return service, digest
+
+    # Each task owns a distinct tag. Finish all three checks before issuing
+    # any receipt, including on partial retries with a failed pull or load.
+    with ThreadPoolExecutor(max_workers=len(SMOKE)) as pool:
+        tested = dict(pool.map(load_service, SMOKE))
     (path / 'tested.json').write_text(json.dumps({'arch': arch, 'plan': plan, 'digests': tested}))
 
 

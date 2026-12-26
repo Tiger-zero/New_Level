@@ -3,6 +3,7 @@ import hashlib
 import json
 import sys
 import tempfile
+from threading import Barrier
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -86,6 +87,46 @@ class Registry(pub.Registry):
             raise ValueError('fixed tag collision')
         self.assigned.append(tag)
         self.refs[tag] = digest
+
+
+class PrepareTest(unittest.TestCase):
+    def test_parallel_load_waits_for_both_pinned_images_and_checks_identity(self):
+        plan = {'images': {service: dict(sha=OLD, version=tag, digest=(
+            '' if service == 'app' else native_digest(service, OLD, 'index')))
+            for service, tag in pub.TAGS.items()}}
+        started = Barrier(3, timeout=5)
+
+        def docker(args, check):
+            self.assertTrue(check)
+            if args[1] == 'pull':
+                started.wait()
+            else:
+                self.assertEqual(args[1], 'tag')
+
+        def load(*args):
+            started.wait()
+            return native_digest('app', OLD, 'amd64')
+
+        def inspect(*args):
+            service = next(name for name, value in pub.SMOKE.items() if value == args[-1])
+            labels = {pub.PREFIX + 'revision': OLD, pub.PREFIX + 'version': pub.TAGS[service]}
+            if invalid and service == 'collaboration':
+                labels[pub.PREFIX + 'revision'] = NEW
+            return json.dumps([dict(Os='linux', Architecture='amd64', Config={'Labels': labels})])
+
+        with patch.object(pub.verified_oci, 'load', load), patch.object(pub.subprocess, 'run', docker), \
+                patch.object(pub, 'run', inspect), patch.object(pub, 'print', create=True):
+            for invalid in (False, True):
+                with tempfile.TemporaryDirectory() as tmp:
+                    receipt = Path(tmp) / 'amd64/tested.json'
+                    if invalid:
+                        with self.assertRaisesRegex(ValueError, 'identity mismatch'):
+                            pub.prepare(plan, 'example/app', Path(tmp), 'amd64')
+                        self.assertFalse(receipt.exists())
+                    else:
+                        pub.prepare(plan, 'example/app', Path(tmp), 'amd64')
+                        self.assertEqual(json.loads(receipt.read_text())['digests'], {
+                            s: item['digest'] or native_digest(s, OLD, 'amd64') for s, item in plan['images'].items()})
 
 
 class ReleaseTest(unittest.TestCase):

@@ -156,25 +156,15 @@ jobs:
           node tests/e2e/editor-input.mjs
           node tests/e2e/writing-tools.mjs
 
-  image:
+  image_amd64:
     needs: plan
     if: contains(fromJSON('["ui","editor","full"]'), needs.plan.outputs.tier)
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: ubuntu-24.04
-            platform: linux/amd64
-            arch: amd64
-          - runner: ubuntu-24.04-arm
-            platform: linux/arm64
-            arch: arm64
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      ARCH: ${{ matrix.arch }}
+      ARCH: amd64
       IMAGE_PLAN: ${{ needs.plan.outputs.images }}
-    steps:
+    steps: &native_steps
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
@@ -186,8 +176,8 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          platforms: ${{ matrix.platform }}
-          outputs: type=oci,dest=${{ runner.temp }}/tested/${{ matrix.arch }}/app.tar
+          platforms: linux/${{ env.ARCH }}
+          outputs: type=oci,dest=${{ runner.temp }}/tested/${{ env.ARCH }}/app.tar
           provenance: false
           sbom: false
           labels: |
@@ -217,27 +207,38 @@ jobs:
               --output "type=oci,dest=$RUNNER_TEMP/tested/$ARCH/$service.tar" "$context"
           done
       - name: Verify the three services on native ARM64
-        if: matrix.arch == 'arm64'
+        if: env.ARCH == 'arm64'
         run: |
           python3 -m scripts.publish_image prepare
           .github/scripts/smoke.sh new-level:smoke new-level:postgres-smoke new-level:collaboration-smoke
       # Include the plan even when all three images are reused and no tar exists.
       - name: Record AMD64 candidate inputs
-        if: matrix.arch == 'amd64'
+        if: env.ARCH == 'amd64'
         run: printf '%s\n' "$IMAGE_PLAN" > "$RUNNER_TEMP/tested/amd64/plan.json"
       - name: Transfer native archives within this run
-        if: matrix.arch == 'amd64' || needs.plan.outputs.publish == 'true'
+        if: env.ARCH == 'amd64' || needs.plan.outputs.publish == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: native-${{ matrix.arch }}
-          path: ${{ runner.temp }}/tested/${{ matrix.arch }}/
+          name: native-${{ env.ARCH }}
+          path: ${{ runner.temp }}/tested/${{ env.ARCH }}/
           compression-level: 0
           retention-days: 3
           if-no-files-found: error
           overwrite: true
 
+  image_arm64:
+    needs: plan
+    if: contains(fromJSON('["ui","editor","full"]'), needs.plan.outputs.tier)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    env:
+      ARCH: arm64
+      IMAGE_PLAN: ${{ needs.plan.outputs.images }}
+    steps: *native_steps
+
+  # AMD64 verification can start while ARM64 still runs its native checks.
   verify:
-    needs: [plan, image]
+    needs: [plan, image_amd64]
     strategy:
       fail-fast: false
       matrix:
@@ -253,22 +254,24 @@ jobs:
           node-version: '24'
           cache: npm
           cache-dependency-path: package-lock.json
-      - name: Prepare browser regression tests for the production image
-        run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          chrome=$(command -v google-chrome)
-          echo "CHROMIUM_PATH=$chrome" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         with:
           name: native-amd64
           path: ${{ runner.temp }}/tested/amd64
-      - name: Load the same AMD64 candidate and pinned dependencies
+      - name: Prepare browser dependencies and verified images in parallel
         env:
           IMAGE_PLAN: ${{ needs.plan.outputs.images }}
           ARCH: amd64
         run: |
           cmp "$RUNNER_TEMP/tested/amd64/plan.json" - <<< "$IMAGE_PLAN"
-          python3 -m scripts.publish_image prepare
+          chrome=$(command -v google-chrome)
+          echo "CHROMIUM_PATH=$chrome" >> "$GITHUB_ENV"
+          npm ci --ignore-scripts --no-audit --no-fund &
+          deps=$!
+          status=0
+          python3 -m scripts.publish_image prepare || status=1
+          wait "$deps" || status=1
+          exit "$status"
       - name: Run browser checks in an isolated three-service project
         if: matrix.check != 'deployment'
         env:
@@ -295,7 +298,7 @@ jobs:
           overwrite: true
 
   publish:
-    needs: [plan, test, image, verify]
+    needs: [plan, test, image_amd64, image_arm64, verify]
     if: >-
       needs.plan.outputs.publish == 'true' &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
@@ -345,7 +348,7 @@ jobs:
           overwrite: true
 
   report:
-    needs: [plan, test, image, verify, publish]
+    needs: [plan, test, image_amd64, image_arm64, verify, publish]
     if: always()
     runs-on: ubuntu-24.04
     permissions:
