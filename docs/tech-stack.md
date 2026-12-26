@@ -31,7 +31,7 @@ app 容器 · Go 服务
 | `collaboration` | `tiger2896/new_level:collaboration` | 无，正文与协作状态由 Go 存入 PostgreSQL |
 | `postgres` | `tiger2896/new_level:postgres-18.7` | `./data/pgdata` |
 
-仓库模板默认使用应用镜像的 `latest` 标签。需要复现一次发布的三份镜像时，可使用该次 GitHub Actions 生成的 `thinkflow-compose` 构件，其中三个镜像都固定到同一提交。目录权限、密码配置与恢复步骤见 [NAS 部署手册](deploy.md)。
+默认模板使用 `latest`、`collaboration` 和 `postgres-18.7`，三个镜像可以独立更新。要复现某次发布，请使用该次 GitHub Actions 生成的 `thinkflow-compose`。包内只有一份 Compose 文件，记录了每个服务的来源标签和镜像摘要。复用的镜像保留原有提交 SHA。目录权限、密码配置与恢复步骤见 [NAS 部署手册](deploy.md)。
 
 ## 2. 技术选型
 
@@ -54,7 +54,7 @@ app 容器 · Go 服务
 | 文档交换 | mdast、micromark、GFM、fflate 0.8.3 | Markdown 解析与生成、图文 ZIP 打包和解包 |
 | 备份与恢复 | PostgreSQL 18.7 的 `pg_dump`、`pg_restore` | 数据库导出、恢复，配合附件文件完成整站备份 |
 | 测试 | Go Test、Node.js 测试运行器、Playwright Core 1.65.1、Python unittest | 服务端与数据库测试、编辑器单测、浏览器回归、发布脚本验证 |
-| 构建与发布 | Docker 多阶段构建、Compose v2、GitHub Actions、Docker Hub | 测试并发布 `linux/amd64` 与 `linux/arm64` 镜像 |
+| 构建与发布 | Docker Buildx、Compose v2、GitHub Actions、crane、Docker Hub | 按服务构建，在 `linux/amd64` 与 `linux/arm64` 上原生测试，校验摘要后合并已测试的 OCI 镜像清单 |
 
 前端依赖的锁定版本见 [package-lock.json](../package-lock.json)，Go 依赖见 [go.mod](../go.mod)。构建环境和生产镜像以 [Dockerfile](../Dockerfile) 为准。
 

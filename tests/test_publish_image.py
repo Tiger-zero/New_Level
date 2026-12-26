@@ -1,5 +1,8 @@
 """Run with python3 -m unittest discover -s tests -p test_publish_image.py."""
+import hashlib
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -16,13 +19,25 @@ COLLAB = 'collaboration'
 COLLAB_SHA = COLLAB + '-sha-'
 
 
-class Registry:
-    image = 'example/app'
+def native_digest(service, sha, arch):
+    return 'sha256:' + hashlib.sha256(f'{service}-{sha}-{arch}'.encode()).hexdigest()
+
+
+def index(annotations, digests):
+    return {'annotations': annotations, 'manifests': [
+        {'digest': digest, 'platform': {'os': 'linux', 'architecture': arch}}
+        for arch, digest in sorted(digests.items())]}
+
+
+class Registry(pub.Registry):
+    """Fake network I/O while retaining the real OCI release parser."""
 
     def __init__(self):
+        super().__init__('example/app')
         self.refs = {}
-        self.releases = {}
-        self.builds = []
+        self.indexes = {}
+        self.uploads = []
+        self.assigned = []
         self.verified = []
         self.fail = None
 
@@ -32,29 +47,44 @@ class Registry:
     def digest(self, tag):
         return self.refs.get(tag)
 
-    def release(self, digest):
-        return self.releases[digest]
+    def manifest(self, digest):
+        return self.indexes[digest]
 
     def verify(self, release):
-        assert self.releases[release.digest] == release
+        assert self.release(release.digest) == release
         self.verified.append(release.digest)
 
-    def build(self, version, sha):
-        self.builds.append((version, sha))
-        digest = 'sha256:' + str(len(self.builds)).zfill(64)
-        self.releases[digest] = pub.Release(version, sha, digest)
-        tag = {DB: DB_SHA, COLLAB: COLLAB_SHA}.get(version, 'sha-') + sha
+    def legacy(self, version, sha):
+        service = next((s for s, tag in pub.TAGS.items() if tag == version), 'app')
+        data = index({pub.PREFIX + 'version': version, pub.PREFIX + 'revision': sha},
+                     {arch: native_digest(service, sha, arch) for arch in pub.PLATFORMS})
+        self._store(pub.fixed(service, sha), data)
+
+    def upload(self, directory, tag):
+        data = json.loads((directory / 'index.json').read_text())
+        assert pub.BUNDLE in data['annotations']
+        self._store(tag, data)
+
+    def _store(self, tag, data):
+        assert tag not in self.refs
+        digest = 'sha256:' + hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+        self.indexes[digest] = data
+        release = self.release(digest)
+        self.uploads.append((release.version, release.sha))
         self.refs[tag] = digest
         if self.fail == tag:
             self.fail = None
             raise RuntimeError('injected failure after index push')
 
     def assign(self, tag, digest, *, mutable=False):
+        if self.refs.get(tag) == digest:
+            return
         if self.fail == tag:
             self.fail = None
             raise RuntimeError('injected tag failure')
-        if not mutable and tag in self.refs and self.refs[tag] != digest:
+        if not mutable and tag in self.refs:
             raise ValueError('fixed tag collision')
+        self.assigned.append(tag)
         self.refs[tag] = digest
 
 
@@ -64,6 +94,14 @@ class ReleaseTest(unittest.TestCase):
         self.git = {}
         self.head = OLD
         self.fail_git = False
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.changed = set(pub.TAGS)
+        self.bases = {'app': 'sha256:' + 'a' * 64, 'postgres': '', COLLAB: 'sha256:' + 'c' * 64}
+        self.enterContext(patch.object(pub.image_inputs, 'changed', lambda service, sha: service in self.changed))
+        self.enterContext(patch.object(pub.image_inputs, 'base_fingerprint', self.bases.__getitem__))
+        self.enterContext(patch.object(pub.image_inputs, 'compatible_legacy_base', return_value=True))
+        self.enterContext(patch.object(pub.verified_oci, 'assemble', self.assemble))
+        self.enterContext(patch.object(pub, 'print', create=True))
         self.enterContext(patch.object(pub, 'git_versions', lambda: self.git.copy()))
         self.enterContext(patch.object(pub, 'run', self.read_git))
         self.enterContext(patch.object(pub.subprocess, 'run', self.push_git))
@@ -83,8 +121,29 @@ class ReleaseTest(unittest.TestCase):
         sha, version = args[3].split(':refs/tags/v')
         self.assertEqual(self.git.setdefault(version, sha), sha)
 
-    def publish(self):
-        return pub.publish(self.registry, self.head)
+    def assemble(self, root, service, sha, version, digests, output, annotations):
+        self.assertEqual(root, self.root)
+        self.assertEqual(sha, self.head)
+        self.assertEqual(annotations[pub.PREFIX + 'revision'], sha)
+        self.assertEqual(annotations[pub.PREFIX + 'version'], version)
+        self.assertEqual(digests, {a: native_digest(service, sha, a) for a in pub.PLATFORMS})
+        output.mkdir(parents=True, exist_ok=True)
+        (output / 'index.json').write_text(json.dumps(index(annotations, digests)))
+
+    def candidate(self, **options):
+        plan = pub.select(self.registry, self.head, **options)
+        # Use the real receipt reader; both native jobs report the same plan
+        # and either the tested native manifest or the pinned upstream index.
+        for arch in pub.PLATFORMS:
+            digests = {s: item['digest'] or native_digest(s, item['sha'], arch)
+                       for s, item in plan['images'].items()}
+            path = self.root / arch
+            path.mkdir(exist_ok=True)
+            (path / 'tested.json').write_text(json.dumps({'arch': arch, 'digests': digests, 'plan': plan}))
+        return plan
+
+    def publish(self, **options):
+        return pub.publish(self.registry, self.candidate(**options), self.root)
 
     def test_docker_hub_name(self):
         self.assertEqual(pub.Registry('tiger-zero/new_level').image, 'tiger-zero/new_level')
@@ -98,7 +157,7 @@ class ReleaseTest(unittest.TestCase):
         self.registry.refs.clear()
         with self.assertRaisesRegex(ValueError, 'original image index is missing'):
             self.publish()
-        self.assertEqual(len(self.registry.builds), 3)
+        self.assertEqual(len(self.registry.uploads), 3)
         self.assertEqual(self.git[previous.version], OLD)
 
     def test_numbering(self):
@@ -110,7 +169,7 @@ class ReleaseTest(unittest.TestCase):
     def test_repeat_same_commit(self):
         first = self.publish()
         self.assertEqual(self.publish(), first)
-        self.assertEqual(self.registry.builds, [('0.00', OLD), (DB, OLD), (COLLAB, OLD)])
+        self.assertEqual(self.registry.uploads, [('0.00', OLD), (DB, OLD), (COLLAB, OLD)])
         db = self.registry.refs[DB]
         collab = self.registry.refs[COLLAB]
         self.assertEqual(len({first.digest, db, collab}), 3)
@@ -130,7 +189,7 @@ class ReleaseTest(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     self.publish()
                 resumed = self.publish()
-                self.assertEqual(self.registry.builds, [('0.00', OLD), (DB, OLD), (COLLAB, OLD)])
+                self.assertEqual(self.registry.uploads, [('0.00', OLD), (DB, OLD), (COLLAB, OLD)])
                 self.assertEqual(resumed.version, '0.00')
                 db = self.registry.refs[DB_SHA + OLD]
                 collab = self.registry.refs[COLLAB_SHA + OLD]
@@ -140,7 +199,7 @@ class ReleaseTest(unittest.TestCase):
                 self.assertEqual(self.git, {'0.00': OLD})
 
     def test_upgrade_from_application_only(self):
-        self.registry.build('0.00', OLD)
+        self.registry.legacy('0.00', OLD)
         old = self.registry.refs['sha-' + OLD]
         self.registry.refs.update({'0.00': old, 'latest': old})
         self.git['0.00'] = OLD
@@ -156,8 +215,8 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(self.git, {'0.00': OLD, '0.0.1': NEW})
 
     def test_upgrade_from_two_images(self):
-        self.registry.build('0.00', OLD)
-        self.registry.build(DB, OLD)
+        self.registry.legacy('0.00', OLD)
+        self.registry.legacy(DB, OLD)
         app = self.registry.refs['sha-' + OLD]
         db = self.registry.refs[DB_SHA + OLD]
         self.registry.refs.update({'0.00': app, 'latest': app, DB: db})
@@ -173,10 +232,10 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(release.version, '0.0.1')
         self.assertEqual(self.registry.refs['latest'], release.digest)
         self.assertEqual(self.registry.refs[COLLAB], self.registry.refs[COLLAB_SHA + NEW])
-        self.assertEqual(len(self.registry.builds), 5)
+        self.assertEqual(len(self.registry.uploads), 5)
 
     def test_new_postgres_line_keeps_existing_tags_on_retry(self):
-        self.registry.build('0.0.5', OLD)
+        self.registry.legacy('0.0.5', OLD)
         old_app = self.registry.refs['sha-' + OLD]
         self.registry.refs.update({'0.0.5': old_app, 'latest': old_app})
         self.git['0.0.5'] = OLD
@@ -195,7 +254,7 @@ class ReleaseTest(unittest.TestCase):
         release = self.publish()
         self.assertEqual(release.version, '0.0.6')
         self.assertEqual(self.registry.refs['latest'], release.digest)
-        self.assertEqual(self.registry.builds, [('0.0.5', OLD), ('0.0.6', NEW), (DB, NEW), (COLLAB, NEW)])
+        self.assertEqual(self.registry.uploads, [('0.0.5', OLD), ('0.0.6', NEW), (DB, NEW), (COLLAB, NEW)])
         for tag, digest in previous.items():
             self.assertEqual(self.registry.refs[tag], digest)
 
@@ -211,35 +270,179 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(self.registry.refs[COLLAB], self.registry.refs[COLLAB_SHA + NEW])
         self.head = NEW
         self.assertEqual(self.publish().digest, self.registry.refs['latest'])
-        self.assertEqual(len(self.registry.builds), 6)
+        self.assertEqual(len(self.registry.uploads), 6)
 
     def test_reject_database_under_collaboration_tag(self):
         self.publish()
         self.registry.refs[COLLAB_SHA + OLD] = self.registry.refs[DB]
         with self.assertRaisesRegex(ValueError, 'disagrees with index'):
             self.publish()
-        self.assertEqual(len(self.registry.builds), 3)
+        self.assertEqual(len(self.registry.uploads), 3)
 
     def test_reject_application_under_postgres_tag(self):
         app = self.publish()
         self.registry.refs[DB_SHA + OLD] = app.digest
         with self.assertRaisesRegex(ValueError, 'disagrees with index'):
             self.publish()
-        self.assertEqual(len(self.registry.builds), 3)
+        self.assertEqual(len(self.registry.uploads), 3)
 
-    def test_build_uses_distinct_contexts_and_oci_labels(self):
+    def test_upload_transfers_verified_index_without_rebuilding(self):
         registry = pub.Registry('example/app')
-        for version, context, prefix in [('0.00', '.', 'sha-'), (DB, 'deploy/postgres', DB_SHA),
-                                         (COLLAB, 'collaboration', COLLAB_SHA)]:
-            with self.subTest(version=version), patch.object(pub.subprocess, 'run') as build:
-                registry.build(version, OLD)
-                cmd = build.call_args.args[0]
-                self.assertEqual(cmd[-1], context)
-                self.assertEqual(cmd[cmd.index('--platform') + 1], 'linux/amd64,linux/arm64')
-                self.assertEqual(cmd[cmd.index('--tag') + 1], registry.image + ':' + prefix + OLD)
-                for label in ('version=' + version, 'revision=' + OLD):
-                    self.assertIn(pub.PREFIX + label, cmd)
-                    self.assertIn('index:' + pub.PREFIX + label, cmd)
+        data = b'{"schemaVersion":2}'
+        (self.root / 'index.json').write_bytes(data)
+        digest = 'sha256:' + hashlib.sha256(data).hexdigest()
+        tag = 'sha-' + OLD
+        with patch.object(registry, 'digest', side_effect=[None, digest]), patch.object(pub.subprocess, 'run') as push:
+            registry.upload(self.root, tag)
+            push.assert_called_once_with(['crane', 'push', '--index', str(self.root), 'example/app:' + tag], check=True)
+        with patch.object(registry, 'digest', side_effect=[None, 'sha256:' + '0' * 64]), patch.object(pub.subprocess, 'run'):
+            with self.assertRaisesRegex(ValueError, 'Published index differs'):
+                registry.upload(self.root, tag)
+
+    def test_app_only_reuses_both_services(self):
+        self.publish()
+        old = self.registry.refs.copy()
+        self.head, self.changed = NEW, {'app'}
+        self.registry.assigned.clear()
+        app = self.publish()
+        self.assertEqual(self.registry.uploads[3:], [('0.0.1', NEW)])
+        self.assertEqual(self.registry.assigned, ['0.0.1', 'latest'])
+        self.assertEqual(json.loads(app.bundle)['sources'], {'app': NEW, 'postgres': OLD, COLLAB: OLD})
+        for tag in (DB, COLLAB):
+            self.assertNotIn(tag + '-sha-' + NEW, self.registry.refs)
+            self.assertEqual(self.registry.refs[tag], old[tag])
+            self.assertIn(old[tag], self.registry.verified[3:])
+
+    def test_all_reused_checks_every_image_without_reserving_a_version(self):
+        app = self.publish()
+        old = self.registry.refs.copy()
+        self.registry.assigned.clear()
+        self.registry.verified.clear()
+        self.head = NEW
+        self.changed.clear()
+        self.assertEqual(self.publish(), app)
+        self.assertCountEqual(self.registry.verified, [old[tag] for tag in pub.TAGS.values()])
+        self.assertEqual(self.registry.refs, old)
+        self.assertFalse(self.registry.assigned)
+        self.assertEqual(self.git, {'0.00': OLD})
+        self.changed.add('app')
+        self.assertEqual(self.publish().version, '0.0.1')
+
+    def test_companion_only_retains_app_identity_on_retry(self):
+        app = self.publish()
+        self.head, self.changed = NEW, {COLLAB}
+        self.registry.assigned.clear()
+        self.fail_git = True
+        with self.assertRaisesRegex(RuntimeError, 'Git failure'):
+            self.publish()
+        self.assertEqual(self.publish(), app)
+        self.assertEqual(self.registry.uploads[3:], [(COLLAB, NEW)])
+        self.assertNotIn('sha-' + NEW, self.registry.refs)
+        self.assertEqual(self.registry.refs['0.0.1'], app.digest)
+        self.assertCountEqual(self.registry.assigned, ['0.0.1', COLLAB])
+        self.assertEqual(self.git, {'0.00': OLD, '0.0.1': NEW})
+        self.head = OLD
+        self.publish()
+        self.assertEqual(self.registry.refs[COLLAB], self.registry.refs[COLLAB_SHA + NEW])
+
+    def test_mixed_retry_keeps_original_image_selection(self):
+        self.publish()
+        self.head, self.changed = NEW, {'app', 'postgres'}
+        self.registry.fail = 'sha-' + NEW
+        with self.assertRaisesRegex(RuntimeError, 'index push'):
+            self.publish()
+        self.changed = set(pub.TAGS)
+        app = self.publish()
+        self.assertEqual(self.registry.uploads[3:], [('0.0.1', NEW), (DB, NEW)])
+        self.assertEqual(json.loads(app.bundle)['sources'], {'app': NEW, 'postgres': NEW, COLLAB: OLD})
+        self.assertEqual(self.registry.refs[COLLAB], self.registry.refs[COLLAB_SHA + OLD])
+
+    def test_rerun_failed_job_uses_original_receipts(self):
+        plan = self.candidate()
+        self.registry.fail = DB_SHA + OLD
+        with self.assertRaisesRegex(RuntimeError, 'index push'):
+            pub.publish(self.registry, plan, self.root)
+        pub.publish(self.registry, plan, self.root)
+        self.assertEqual(self.registry.uploads, [('0.00', OLD), (DB, OLD), (COLLAB, OLD)])
+        self.assertEqual(self.git, {'0.00': OLD})
+
+    def test_rerun_rejects_different_native_manifest(self):
+        plan = self.candidate()
+        self.registry.fail = 'sha-' + OLD
+        with self.assertRaisesRegex(RuntimeError, 'index push'):
+            pub.publish(self.registry, plan, self.root)
+        # A fixed index was pushed before failure. Different native receipts
+        # cannot be promoted under its identity even for the same revision.
+        receipt_path = self.root / 'arm64' / 'tested.json'
+        receipt = json.loads(receipt_path.read_text())
+        receipt['digests']['app'] = native_digest('app', NEW, 'arm64')
+        receipt_path.write_text(json.dumps(receipt))
+        with self.assertRaisesRegex(ValueError, 'platforms differ'):
+            pub.publish(self.registry, plan, self.root)
+        self.assertNotIn('latest', self.registry.refs)
+        self.assertFalse(self.git)
+
+    def test_compose_pins_each_service_to_its_actual_source(self):
+        self.publish()
+        self.head, self.changed = NEW, {'postgres'}
+        plan = self.candidate()
+        pub.publish(self.registry, plan, self.root)
+        self.assertEqual(self.registry.uploads[3:], [(DB, NEW)])
+        output = self.root / 'docker-compose.yml'
+        pins = {'app': 'sha-' + OLD, 'postgres': DB_SHA + NEW, COLLAB: COLLAB_SHA + OLD}
+        services = {}
+        for service, tag in pins.items():
+            services[service] = {
+                'image': f'{self.registry.image}:{tag}@{self.registry.refs[tag]}',
+                'environment': {'DB_PASSWORD': '', 'POSTGRES_PASSWORD': '', 'COLLAB_SECRET': ''},
+            }
+        with patch.object(pub, 'run', return_value=json.dumps({'services': services})):
+            pub.pin_compose(self.registry, plan, output)
+        images = [line.strip()[7:] for line in output.read_text().splitlines() if line.strip().startswith('image: ')]
+        self.assertCountEqual(images, [config['image'] for config in services.values()])
+
+    def test_force_on_new_commit_and_immutable_retry(self):
+        self.publish()
+        self.changed.clear()
+        self.assertTrue(all(i['digest'] for i in self.candidate(force=True)['images'].values()))
+        self.assertFalse(any(i['digest'] for i in self.candidate(force=True, check_only=True)['images'].values()))
+        self.head = NEW
+        self.assertFalse(any(i['digest'] for i in self.candidate(force=True)['images'].values()))
+
+    def test_missing_fixed_tag_and_changed_base_require_new_candidates(self):
+        self.publish()
+        self.head = NEW
+        self.changed.clear()
+        self.bases[COLLAB] = 'sha256:' + 'd' * 64
+        del self.registry.refs[DB_SHA + OLD]
+        images = self.candidate()['images']
+        self.assertEqual(images['app']['digest'], self.registry.refs['latest'])
+        self.assertEqual(images[COLLAB]['digest'], '')
+        self.assertEqual(images['postgres']['digest'], '')
+
+    def test_legacy_indexes_support_selective_upgrade_then_old_retry(self):
+        for version in ('0.00', DB, COLLAB):
+            self.registry.legacy(version, OLD)
+        self.git['0.00'] = OLD
+        self.registry.refs['0.00'] = self.registry.refs['sha-' + OLD]
+        for service, tag in pub.TAGS.items():
+            self.registry.refs[tag] = self.registry.refs[pub.fixed(service, OLD)]
+        self.head, self.changed = NEW, {'app'}
+        app = self.publish()
+        self.assertEqual(self.registry.uploads[3:], [('0.0.1', NEW)])
+        self.head = OLD
+        self.assertEqual(self.publish().version, '0.00')
+        self.assertEqual(self.registry.refs['latest'], app.digest)
+
+    def test_receipt_substitution_stops_upload(self):
+        plan = self.candidate()
+        path = self.root / 'arm64' / 'tested.json'
+        receipt = json.loads(path.read_text())
+        receipt['plan']['commit'] = NEW
+        path.write_text(json.dumps(receipt))
+        with self.assertRaisesRegex(ValueError, 'not from this release plan'):
+            pub.publish(self.registry, plan, self.root)
+        self.assertFalse(self.registry.uploads)
 
     def test_orphan_reserves_version(self):
         self.registry.fail = '0.00'
@@ -274,7 +477,7 @@ class ReleaseTest(unittest.TestCase):
         self.head = OLD
         with self.assertRaisesRegex(ValueError, 'Conflicting release'):
             self.publish()
-        self.assertEqual(len(self.registry.builds), 3)
+        self.assertEqual(len(self.registry.uploads), 3)
         self.assertEqual(self.registry.digest(first.version), first.digest)
 
 

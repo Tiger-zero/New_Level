@@ -17,6 +17,7 @@ TIERS = ('docs', 'compose', 'unit', 'browser', 'ui', 'editor', 'full')
 RELEASE_FILES = {
     'Dockerfile', '.dockerignore', 'index.html', 'go.mod', 'go.sum', SOURCE,
     'scripts/ci_plan.py', 'scripts/publish_image.py', '.github/workflows/dockerhub.yml',
+    'scripts/image_inputs.py', 'scripts/verified_oci.py', '.github/scripts/install-crane.sh',
     '.github/scripts/smoke.sh', '.github/scripts/deployment-tests.sh',
 }
 EDITOR = {

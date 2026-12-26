@@ -10,7 +10,7 @@
 
 把 [compose.yaml](../compose.yaml) 复制到仓库之外的私有空目录，例如 `/volume1/docker/thinkflow/compose.yaml`。在该目录启动项目，或将 NAS 容器管理器的项目路径设为该目录。子目录会自动创建。应用的文件系统账号默认为 `1000:1000`，如需调整，启动前请先查看 [NAS 账号映射](#nas-账号映射)。
 
-每次执行 `docker compose up -d` 都会从 Docker Hub 检查以下三个镜像的更新。只对外开放应用端口，保留三个服务的原名。
+使用默认在线模板时，每次执行 `docker compose up -d` 都会从 Docker Hub 检查以下三个镜像的更新。只对外开放应用端口，保留三个服务的原名。
 
 | 服务 | 镜像 | 职责 |
 | --- | --- | --- |
@@ -266,9 +266,13 @@ docker compose -p thinkflow-restore up -d --wait
 
 1. 将 `services.collaboration` 整段复制到与 `app` 同一级别。
 2. 在 `app.environment` 增加模板里的 `COLLAB_URL` 和 `COLLAB_SECRET`，并用模板里的 `app.depends_on` 整段替换原来的依赖声明。
-3. 按[协作密钥](#协作密钥)填写两处相同的新密钥。保留原数据库密码、账号、项目端口、NAS 目录和权限设置。若使用了固定版本，请将三个镜像更新为同一提交对应的标签。
+3. 按[协作密钥](#协作密钥)填写两处相同的新密钥。保留原数据库密码、账号、项目端口、NAS 目录和权限设置。
 
-在原目录运行以下命令。在线配置的三个服务都使用 `pull_policy: always`，每次部署都检查镜像更新，运行中的容器不会自行切换版本。离线安装需先导入配套镜像。
+**跟随最新发布**时，保留原来的 `latest`、`postgres-18.7` 和 `collaboration` 标签即可。三个服务独立更新。仅修改前端或 Go 后端时，通常只有应用镜像改变，数据库与协作服务可以继续使用已有镜像。
+
+**固定某次发布**时，在 GitHub Actions 打开对应的 **Docker Hub** 成功运行，下载并解压 `thinkflow-compose`。从其中唯一的 Compose 文件逐项复制 `app`、`postgres` 和 `collaboration` 的完整 `image` 值到私有副本，保留 `@sha256:` 和后面的摘要。三个标签里的提交 SHA 可以不同，请原样使用。保留自己的密码、协作密钥、PUID、PGID、端口和目录映射，避免用下载文件覆盖私有配置。
+
+在原目录运行以下命令。在线配置的三个服务都使用 `pull_policy: always`，部署时会检查指定镜像。已固定摘要的站点将继续使用选定的版本，直到再次修改 `image`。离线安装需先导入配套镜像。
 
 ```sh
 docker compose up -d --wait
@@ -276,7 +280,7 @@ docker compose ps
 curl -fsS http://127.0.0.1:8923/api/health
 ```
 
-数据库和协作服务分别使用 `postgres-18.7`、`collaboration` 标签。临时无法访问 Docker Hub 时，可用 `docker compose up -d --pull never` 启动已有本地镜像。需要固定版本时，从对应发布工作流生成的 `thinkflow-compose` 文件包读取三个镜像标签，仅更新私有副本中对应的 `image` 字段，保留原配置和数据路径。
+临时无法访问 Docker Hub 时，可用 `docker compose up -d --pull never` 启动已有本地镜像。
 
 若日志提示版本不匹配，停止该项目并确认镜像标签和挂载路径。若提示数据库认证失败，请核对 `compose.yaml` 中的数据库配置与首次启动时的凭据。不要修改 `PG_VERSION` 或手动重置凭据。已有工作区意外出现创建管理员页面时，请先检查是否连接了空库。
 

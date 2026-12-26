@@ -66,7 +66,21 @@ docker build -t localhost/thinkflow:postgres-18.7 ./deploy/postgres
 
 在 GitHub 仓库的 **Settings → Secrets and variables → Actions** 中，添加仓库变量 `DOCKERHUB_IMAGE`（格式为 `命名空间/仓库名`），以及仓库 Secrets `DOCKERHUB_USERNAME` 和 `DOCKERHUB_TOKEN`。使用已创建的 Docker Hub 镜像仓库，令牌需有该仓库的读取、推送权限。
 
-向 `main` 推送应用代码、依赖、构建或发布配置变更时，**Docker Hub** 工作流会在测试通过后自动发布。Pull Request 只测试，只有发布作业能使用 Docker Hub 凭据。发布前会用根目录唯一的 `compose.yaml`、候选镜像和随机回环端口启动独立测试项目。可用 `python3 scripts/check_compose.py` 在本地复查模板。
+向 `main` 推送服务代码、依赖、构建或发布配置变更时，**Docker Hub** 工作流会在测试通过后自动发布。Pull Request 只测试，只有发布作业能使用 Docker Hub 凭据。发布前会用根目录唯一的 `compose.yaml`、候选镜像和随机回环端口启动独立测试项目。可用 `python3 scripts/check_compose.py` 在本地复查模板。
+
+### 哪些镜像需要构建
+
+[镜像检查脚本](scripts/image_inputs.py)逐个核对服务。每个服务以当前已发布镜像的源码提交为比较起点，因此也能发现上次发布失败后尚未上线的改动。若新提交需要的镜像缺失或基础镜像摘要变化，会重建相应服务。三个镜像均无变化时仅验证原组合，不生成新版本。
+
+| 镜像 | 触发构建的主要改动 | 固定来源标签 |
+| --- | --- | --- |
+| `app` | 前端、Go 后端、`migrations/` 数据库迁移、应用依赖、构建与发布工具 | `sha-<提交 SHA>` |
+| `postgres` | `deploy/postgres/` 下的 Dockerfile、初始化 SQL、启动和健康检查脚本 | `postgres-18.7-sha-<提交 SHA>` |
+| `collaboration` | `collaboration/` 下的服务代码、依赖及锁文件、Dockerfile | `collaboration-sha-<提交 SHA>` |
+
+例如，仅修改网页且其他构建输入未变时，只构建 `app`。每个需要更新的镜像在 AMD64 和 ARM64 原生运行器上各构建一次。两个架构都会用新镜像和按摘要拉取的已有镜像启动三个服务，验证它们可以一起运行。全部测试通过后，发布作业校验双架构镜像摘要，将两个架构通过测试的镜像清单合并后推送，省去再次编译。
+
+### 自动测试与手动运行
 
 [分级测试规则](scripts/ci_plan.py)会检查整次推送或合并的文件，混合改动取最高档。在 Actions 的运行摘要中可查看 `tier`、`backup` 和 `publish`。对比基准缺失时执行全量检查并暂停发布。
 
@@ -81,11 +95,21 @@ docker build -t localhost/thinkflow:postgres-18.7 ./deploy/postgres
 
 仅调整测试不会发布镜像。涉及容器的端到端测试脚本变更仍运行全量检查。普通全量检查通过 `thinkflow backup-due` 触发到期备份，涉及调度入口、备份服务、迁移、部署配置或发布工作流时等待真实定时器。每周日北京时间 04:17 计划执行完整 CI 检查，包括定时备份与历史自动清理，不发布。
 
-在 **Actions → Docker Hub → Run workflow** 中，默认的 `release` 只在默认分支全量测试后发布。选择 `full`、`editor` 或 `ui` 可以单独验证各档耗时，均不发布。应用镜像构建会读取对应架构的缓存。仅每周检查和在 `main` 上手动选择 `full` 时写入构建层缓存，日常提交无需等待上传。**Compose validation** 仍可手动运行，也会在其他分支推送模板相关变更时运行。
+在 **Actions → Docker Hub → Run workflow** 中选择运行模式。
 
-应用的首个版本标签为 `0.00`，后续依次为 `0.0.1`、`0.0.2` 等。Git 标签 `v0.00`、`v0.0.1` 等指向对应源码。新提交发布成功时，固定版本、`sha-<完整提交 SHA>` 和 `latest` 指向同一个 amd64/arm64 镜像清单。中断后可在该次运行中选择 **Re-run failed jobs**，工作流会核对已有镜像摘要并补齐标签。较旧提交重跑时保留新版 `latest`。版本与重试规则可用 `python3 tests/test_publish_image.py` 验证。
+- `release` 在默认分支按需构建，完整测试通过后发布。需要在**尚未发布的新提交**上强制重建全部镜像时，勾选 `rebuild_all`。重试已发布的提交会沿用原有镜像，固定标签不会被覆盖。
+- `full` 和每周定时检查都会构建全部镜像，仅测试。每周检查和在 `main` 上手动运行 `full` 时还会刷新应用的构建层缓存。
+- `editor` 和 `ui` 用于单独验证相应测试范围，均不发布。
 
-数据库和协作服务使用 `postgres-18.7` 与 `collaboration` 标签，同时发布带 `-sha-<完整提交 SHA>` 后缀的固定标签。需要复现特定发布时，使用该次工作流的 `thinkflow-compose` 下载包，三个镜像对应同一提交。
+**Compose validation** 仍可手动运行，也会在其他分支推送模板相关变更时运行。
+
+### 如何复现一次发布
+
+每次发布沿用递增的版本号。Git 标签（如 `v0.0.1`）标记本次发布的源码提交，Docker Hub 应用标签（如 `0.0.1`）指向本次选用的应用镜像。例如，仅更新协作服务时，新旧应用版本标签可以指向相同摘要。三个服务的常用标签 `latest`、`postgres-18.7`、`collaboration` 各自在对应镜像摘要改变时才更新。
+
+固定来源标签中的 SHA 指向**该镜像实际构建时的提交**。复用镜像会保留原有标签和摘要，因此一次发布中的三个 SHA 可能不同。要复现完整组合，下载该次 Actions 运行的 `thinkflow-compose`。其中仅包含一份由根目录模板生成的 Compose 文件，三个 `image` 字段均按来源标签和摘要固定。已有站点可按 [NAS 升级说明](docs/deploy.md#5-升级与排查) 更新私有配置。
+
+若发布中断，在该次运行中选择 **Re-run failed jobs**。工作流会核对已有镜像摘要，补齐未完成的标签。用于发布的临时镜像保留 3 天，过期后请重跑全部作业。重跑较旧提交时会保留新版的常用标签。版本与重试规则可用 `python3 -m unittest discover -s tests -p test_publish_image.py` 验证。
 
 已有 PostgreSQL 18.7 站点请先完成[整站备份并导出](docs/deploy.md#3-创建第一次整站备份)。从双容器版本更新时，对照唯一的 [compose.yaml](compose.yaml) 补上协作服务、应用连接设置和依赖项，保留原项目名、数据库凭据及所有挂载路径。在原项目目录执行 `docker compose up -d --wait`。NAS 反向代理需要支持 `/api/live/socket` 的 WebSocket 升级。
 

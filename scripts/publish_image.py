@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Publish the checked-out commit under the workflow's repository-wide release lock."""
 
+import hashlib
 import json
 import os
 import re
@@ -8,6 +9,10 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from functools import cache
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from scripts import image_inputs, verified_oci
 
 
 PREFIX = 'org.opencontainers.image.'
@@ -18,6 +23,11 @@ VERSION = re.compile(r'0\.00|0\.0\.[1-9][0-9]*')
 COMPANIONS = {'postgres-18.7': 'deploy/postgres', 'collaboration': 'collaboration'}
 COMMIT_PREFIXES = ('sha-', *(name + '-sha-' for name in COMPANIONS))
 PLATFORMS = {'amd64', 'arm64'}
+TAGS = {'app': 'latest', 'postgres': 'postgres-18.7', 'collaboration': 'collaboration'}
+SMOKE = {'app': 'new-level:smoke', 'postgres': 'new-level:postgres-smoke',
+         'collaboration': 'new-level:collaboration-smoke'}
+BUNDLE = 'io.thinkflow.release'
+BASE = 'io.thinkflow.base'
 HUB_IMAGE = re.compile(r'[a-z0-9]+(?:[-_]+[a-z0-9]+)*/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*')
 
 
@@ -53,6 +63,8 @@ class Release:
     version: str
     sha: str
     digest: str
+    bundle: str = ''
+    base: str = ''
 
 
 class Registry:
@@ -81,7 +93,7 @@ class Registry:
         sha = attrs.get(PREFIX + 'revision', '')
         if not (VERSION.fullmatch(version) or version in COMPANIONS) or not SHA.fullmatch(sha) or not manifest.get('manifests'):
             raise ValueError(f'Missing release identity on image index {digest}')
-        return Release(version, sha, digest)
+        return Release(version, sha, digest, attrs.get(BUNDLE, ''), attrs.get(BASE, ''))
 
     def verify(self, release):
         found = set()
@@ -100,16 +112,13 @@ class Registry:
         if found != PLATFORMS:
             raise ValueError(f'Missing release platforms: {PLATFORMS - found}')
 
-    def build(self, version, sha):
-        context = COMPANIONS.get(version, '.')
-        prefix = version + '-sha-' if version in COMPANIONS else 'sha-'
-        labels = [PREFIX + 'revision=' + sha, PREFIX + 'version=' + version]
-        args = ['docker', 'buildx', 'build', '--platform', 'linux/amd64,linux/arm64',
-                '--provenance=false', '--sbom=false', '--output', 'type=image,push=true,oci-mediatypes=true',
-                '--tag', self.image + ':' + prefix + sha]
-        for label in labels:
-            args.extend(['--label', label, '--annotation', 'index:' + label])
-        subprocess.run([*args, context], check=True)
+    def upload(self, directory, tag):
+        expected = 'sha256:' + hashlib.sha256((directory / 'index.json').read_bytes()).hexdigest()
+        if self.digest(tag) is not None:
+            raise ValueError(f'Fixed tag {tag} appeared during publication')
+        subprocess.run(['crane', 'push', '--index', str(directory), f'{self.image}:{tag}'], check=True)
+        if self.digest(tag) != expected:
+            raise ValueError(f'Published index differs from tested manifests: {tag}')
 
     def assign(self, tag, digest, *, mutable=False):
         before = self.digest(tag)
@@ -122,109 +131,289 @@ class Registry:
             raise ValueError(f'Tag {tag} failed digest verification')
 
 
-def publish(registry, sha):
-    if not SHA.fullmatch(sha) or run('git', 'rev-parse', 'HEAD') != sha:
-        raise ValueError('GITHUB_SHA must match the checked-out commit')
-    git_tags = git_versions()
-    by_version, by_sha = {}, {}
-    images = {}
-    companions = {name: {} for name in COMPANIONS}
+def fixed(service, sha):
+    return ('' if service == 'app' else TAGS[service] + '-') + 'sha-' + sha
 
-    def record(version, revision):
-        if by_version.setdefault(version, revision) != revision or by_sha.setdefault(revision, version) != version:
+
+def read_image(registry, service, tag):
+    digest = registry.digest(tag)
+    if not digest:
+        return None
+    release = registry.release(digest)
+    valid = VERSION.fullmatch(release.version) if service == 'app' else release.version == TAGS[service]
+    if not valid or tag not in (TAGS[service], fixed(service, release.sha)):
+        raise ValueError(f'Tag {tag} disagrees with index {digest}')
+    return release
+
+
+def bundle(plan):
+    # Embed the release number and the three actual source revisions in every
+    # changed index. The first successful push is enough to resume a release.
+    sources = {name: item['sha'] for name, item in plan['images'].items()}
+    return json.dumps({'version': plan['version'], 'sources': sources}, sort_keys=True, separators=(',', ':'))
+
+
+class Inventory:
+    """Reserve even interrupted releases and protect against late workflow reruns."""
+    def __init__(self, registry, sha):
+        if not SHA.fullmatch(sha) or run('git', 'rev-parse', 'HEAD') != sha:
+            raise ValueError('GITHUB_SHA must match the checked-out commit')
+        self.git = git_versions()
+        self.by_version, self.by_sha = {}, {}
+        self.sources = None
+        self.ancestors = set(run('git', 'rev-list', sha).splitlines())
+        for version, revision in self.git.items():
+            self.record(version, revision)
+        tags = registry.tags()
+        self.latest = {s: read_image(registry, s, tag) for s, tag in TAGS.items()}
+        self.current = {s: read_image(registry, s, fixed(s, sha)) for s in TAGS}
+        observed = [*self.latest.values(), *self.current.values()]
+        # Older immutable tags with a Git tag are complete. Look for orphans
+        # left by failed pushes, including those without a numeric alias yet.
+        recorded = set(self.git.values())
+        for tag in sorted(tags):
+            if tag.startswith(COMMIT_PREFIXES):
+                revision = tag.rsplit('-', 1)[1]
+                if SHA.fullmatch(revision) and revision not in recorded and revision != sha:
+                    service = next(s for s in TAGS if tag == fixed(s, revision))
+                    observed.append(read_image(registry, service, tag))
+        self.observed = set()
+        for release in filter(None, observed):
+            self.observed.add(release.sha)
+            if release.bundle:
+                info = json.loads(release.bundle)
+                self.record(info['version'], release.sha)
+                sources = info['sources']
+                if (set(sources) != TAGS.keys() or not all(SHA.fullmatch(r) for r in sources.values())
+                        or release.sha not in sources.values()):
+                    raise ValueError('Invalid image sources in release index')
+                if release.sha == sha:
+                    if self.sources and self.sources != sources:
+                        raise ValueError('Conflicting release sources')
+                    self.sources = sources
+            if VERSION.fullmatch(release.version):
+                self.record(release.version, release.sha)
+        for tag in tags:
+            if VERSION.fullmatch(tag) and tag not in self.by_version:
+                orphan = registry.release(registry.digest(tag))
+                if orphan.version != tag:
+                    raise ValueError(f'Unaccounted numeric tag {tag}')
+                self.record(tag, orphan.sha)
+        self.version = self.by_sha.get(sha) or next_version(self.by_version)
+        self.promote = (self.observed | self.by_sha.keys()) <= self.ancestors
+
+    def record(self, version, revision):
+        if (not VERSION.fullmatch(version) or self.by_version.setdefault(version, revision) != revision
+                or self.by_sha.setdefault(revision, version) != version):
             raise ValueError(f'Conflicting release assignments for {version}, {revision}')
 
-    def observe(tag, *, required=True):
-        digest = registry.digest(tag)
-        if digest is None:
-            if required:
-                raise ValueError(f'Listed tag {tag} disappeared')
-            return None
-        release = registry.release(digest)
-        if release.version in companions:
-            allowed = (release.version, release.version + '-sha-' + release.sha)
-            index = companions[release.version]
+
+def select(registry, sha, *, force=False, check_only=False):
+    # Public read-only discovery. Never depend on the last push being a
+    # successful release, and never substitute a new image on a historical retry.
+    inv = Inventory(registry, sha)
+    result = {'commit': sha, 'version': inv.version, 'images': {}}
+    for service, tag in TAGS.items():
+        old = inv.latest[service]
+        current = inv.current[service]
+        prior = None
+        if force and check_only:
+            pass
+        elif inv.sources:
+            source = inv.sources[service]
+            prior = read_image(registry, service, fixed(service, source))
+            if prior is None and (source != sha or inv.version in inv.git):
+                raise ValueError(f'Missing original image for {service} at {source}')
+        elif current:
+            prior = current
+        elif inv.version in inv.git:
+            raise ValueError(f'Git records v{inv.version} but its original image index is missing')
+        elif not force and old and old.sha in inv.ancestors and not image_inputs.changed(service, old.sha):
+            if registry.digest(fixed(service, old.sha)) == old.digest:
+                base_ok = (old.base == image_inputs.base_fingerprint(service) if old.base else
+                           image_inputs.compatible_legacy_base(service, registry.manifest(old.digest), registry.image))
+                if base_ok:
+                    prior = old
+        if prior:
+            result['images'][service] = dict(sha=prior.sha, version=prior.version, digest=prior.digest, base=prior.base)
         else:
-            allowed = (release.version, 'sha-' + release.sha, 'latest')
-            index = images
-            record(release.version, release.sha)
-        if tag not in allowed:
-            raise ValueError(f'Tag {tag} disagrees with index {digest}')
-        if index.setdefault(release.sha, release) != release:
-            raise ValueError(f'Multiple digests for {release.sha}')
-        return release
+            result['images'][service] = dict(sha=sha, version=inv.version if service == 'app' else tag,
+                                             digest='', base=image_inputs.base_fingerprint(service))
+    return result
 
-    def ensure(index, version, tag):
-        release = index.get(sha)
-        if release is None:
-            if version in git_tags:
-                raise ValueError(f'Git records v{version} but its original image index is missing')
-            registry.build(version, sha)
-            release = observe(tag)
-        if (release.version, release.sha) != (version, sha):
-            raise ValueError('Build returned an unexpected release identity')
-        registry.verify(release)
-        registry.assign(tag, release.digest)
-        return release
 
-    for version, revision in git_tags.items():
-        record(version, revision)
-    tags = registry.tags()
-    # Completed releases are recorded in Git. Inspect orphaned SHA and version
-    # tags as well: a previous job may have stopped after any registry write.
-    recorded_commits = set(by_sha)
-    for tag in sorted(tags):
-        if VERSION.fullmatch(tag) and tag not in git_tags:
-            observe(tag)
-        elif tag.startswith(COMMIT_PREFIXES):
-            revision = tag.rsplit('-', 1)[1]
-            if SHA.fullmatch(revision) and revision not in recorded_commits:
-                observe(tag)
-    latest = {name: observe(name, required=False) for name in (*companions, 'latest')}
-    sha_tag = 'sha-' + sha
-    fixed = {name: name + '-sha-' + sha for name in companions}
-    observe(sha_tag, required=False)
-    for tag in fixed.values():
-        observe(tag, required=False)
-    version = by_sha.get(sha) or next_version(by_version)
-    observe(version, required=False)
-    record(version, sha)
-    release = ensure(images, version, sha_tag)
-    releases = {name: ensure(index, name, fixed[name]) for name, index in companions.items()}
-    registry.assign(version, release.digest)
+def prepare(plan, image, root, arch):
+    """Load each candidate once, before any of the three-service tests run."""
+    if arch not in PLATFORMS:
+        raise ValueError('Unknown architecture')
+    path = root / arch
+    path.mkdir(exist_ok=True, parents=True)
+    tested = {}
+    for service, tag in SMOKE.items():
+        item = plan['images'][service]
+        digest = item['digest']
+        if digest:
+            reference = f'{image}@{digest}'
+            subprocess.run(['docker', 'pull', '--platform', f'linux/{arch}', reference], check=True)
+            subprocess.run(['docker', 'tag', reference, tag], check=True)
+            info = json.loads(run('docker', 'image', 'inspect', tag))[0]
+            labels = info['Config']['Labels']
+            if (info['Os'] != 'linux' or info['Architecture'] != arch or
+                    labels.get(PREFIX + 'revision') != item['sha'] or labels.get(PREFIX + 'version') != item['version']):
+                raise ValueError(f'Published {service} identity mismatch')
+        else:
+            digest = verified_oci.load(path / (service + '.tar'), tag, arch, item['sha'], item['version'])
+        tested[service] = digest
+        print(f'{arch} {service}: tested input {digest}')
+    (path / 'tested.json').write_text(json.dumps({'arch': arch, 'plan': plan, 'digests': tested}))
 
-    # Use commit ancestry, not completion time or tag number. A delayed
-    # ancestor can still receive its fixed tags without replacing latest.
-    ancestors = set(run('git', 'rev-list', sha).splitlines())
-    can_promote = by_sha.keys() <= ancestors and all(index.keys() <= ancestors for index in companions.values())
-    expected = {version: release.digest, sha_tag: release.digest}
-    expected.update({fixed[name]: image.digest for name, image in releases.items()})
-    if can_promote:
-        # Prepare both companions before exposing the new application via latest.
-        for tag, target in {**releases, 'latest': release}.items():
-            prior = latest[tag]
+
+def tested_digests(root, plan):
+    digests = {s: {} for s in TAGS}
+    for arch in sorted(PLATFORMS):
+        receipt = json.loads((root / arch / 'tested.json').read_text())
+        if receipt['arch'] != arch or receipt['plan'] != plan:
+            raise ValueError(f'{arch} artifacts are not from this release plan')
+        for service, item in plan['images'].items():
+            digest = receipt['digests'][service]
+            if not DIGEST.fullmatch(digest) or (item['digest'] and item['digest'] != digest):
+                raise ValueError(f'Mismatched tested digest for {service}/{arch}')
+            digests[service][arch] = digest
+    return digests
+
+
+def publish(registry, plan, root):
+    """Promote only the tested manifests. No Docker daemon runs in this job."""
+    sha, version = plan['commit'], plan['version']
+    inv = Inventory(registry, sha)
+    if inv.version != version:
+        raise ValueError('Release numbering changed since the test run, retry the whole workflow')
+    if set(plan['images']) != TAGS.keys():
+        raise ValueError('Expected exactly three services')
+    digests = tested_digests(root, plan)
+    releases = {}
+    expected = {}
+    for service, item in plan['images'].items():
+        source = item['sha']
+        tag = fixed(service, source)
+        if not SHA.fullmatch(source) or source not in inv.ancestors:
+            raise ValueError(f'Invalid source for {service}')
+        if inv.sources and inv.sources[service] != source:
+            raise ValueError(f'Inconsistent retry for {service}')
+        if item['digest']:
+            image = read_image(registry, service, tag)
+            if not image or image.digest != item['digest']:
+                raise ValueError(f'Tested {tag} is missing or changed')
+        else:
+            if source != sha or item['version'] != (version if service == 'app' else TAGS[service]):
+                raise ValueError(f'Bad release identity for {service}')
+            image = inv.current[service]
+            if not image:
+                if version in inv.git:
+                    raise ValueError('Git records a release but its original image index is missing')
+                attrs = {PREFIX + 'revision': sha, PREFIX + 'version': item['version'], BUNDLE: bundle(plan)}
+                if item['base']:
+                    attrs[BASE] = item['base']
+                with TemporaryDirectory() as directory:
+                    layout = Path(directory) / service
+                    verified_oci.assemble(root, service, source, item['version'], digests[service], layout, attrs)
+                    registry.upload(layout, tag)
+                image = read_image(registry, service, tag)
+            if not image or image.bundle != bundle(plan):
+                raise ValueError(f'Release record mismatch for {tag}')
+            remote = {child['platform']['architecture']: child['digest']
+                      for child in registry.manifest(image.digest)['manifests']}
+            if remote != digests[service]:
+                raise ValueError(f'Published platforms differ from tested images for {service}')
+        if image.version != item['version']:
+            raise ValueError(f'Version mismatch for {tag}')
+        registry.verify(image)
+        expected[tag] = image.digest
+        releases[service] = image
+
+    app = releases['app']
+    if sha not in inv.by_sha and all(item['digest'] for item in plan['images'].values()):
+        print('No changed images. Verified the existing set without creating release tags.')
+        return app
+    registry.assign(version, app.digest)
+    expected[version] = app.digest
+    if inv.promote:
+        # Finish the two dependencies before making a new app visible.
+        for service in ('postgres', 'collaboration', 'app'):
+            tag = TAGS[service]
+            prior = inv.latest[service]
             if registry.digest(tag) != (prior.digest if prior else None):
                 raise ValueError(f'{tag} changed during publication')
-            registry.assign(tag, target.digest, mutable=True)
-            expected[tag] = target.digest
+            target = releases[service].digest
+            if not prior or prior.digest != target:
+                registry.assign(tag, target, mutable=True)
+            expected[tag] = target
 
-    if version not in git_tags:
+    if version not in inv.git:
         subprocess.run(['git', 'push', 'origin', f'{sha}:refs/tags/v{version}'], check=True)
     if git_versions().get(version) != sha:
         raise ValueError(f'Git tag v{version} failed verification')
     for tag, digest in expected.items():
         if registry.digest(tag) != digest:
             raise ValueError(f'Digest mismatch after publication: {tag}')
-    print(f'{registry.image}:{version} {sha_tag} {release.digest} linux/amd64 linux/arm64 '
-          f'latest={"published" if can_promote else "skipped (newer or divergent release)"}')
-    for name, image in releases.items():
-        print(f'{registry.image}:{fixed[name]} {image.digest} linux/amd64 linux/arm64 '
-              f'{name}={"published" if can_promote else "skipped"}')
-    return release
+    print(f'v{version} {sha} stable tags: {"verified" if inv.promote else "preserved newer release"}')
+    for service, image in releases.items():
+        print(f'{service}: {fixed(service, image.sha)}@{image.digest} linux/amd64 linux/arm64')
+    return app
+
+
+def pin_compose(registry, plan, destination):
+    template = Path('compose.yaml').read_text()
+    pins = {}
+    for service, tag in TAGS.items():
+        item = plan['images'][service]
+        source = fixed(service, item['sha'])
+        digest = registry.digest(source)
+        if not digest or (item['digest'] and item['digest'] != digest):
+            raise ValueError(f'Invalid pinned digest for {service}')
+        pins[service] = f'{registry.image}:{source}@{digest}'
+        template = template.replace('tiger2896/new_level:' + tag, pins[service])
+    destination.write_text(template)
+    result = json.loads(run('docker', 'compose', '-p', 'thinkflow', '--env-file', '/dev/null',
+                            '-f', str(destination), 'config', '--format', 'json'))['services']
+    if {s: cfg['image'] for s, cfg in result.items()} != pins:
+        raise ValueError('Unexpected Compose image references')
+    for service, keys in {'app': ['DB_PASSWORD', 'COLLAB_SECRET'], 'postgres': ['DB_PASSWORD', 'POSTGRES_PASSWORD'],
+                          'collaboration': ['COLLAB_SECRET']}.items():
+        if any(result[service]['environment'][k] != '' for k in keys):
+            raise ValueError('Compose credentials must be blank')
+
+
+def main():
+    command = sys.argv[1]
+    sha = os.environ['GITHUB_SHA']
+    root = Path(os.environ['RUNNER_TEMP']) / 'tested'
+    registry = Registry(os.environ['DOCKERHUB_IMAGE'])
+    if command == 'plan':
+        plan = select(registry, sha, force=os.getenv('REBUILD_ALL') == 'true',
+                      check_only=os.getenv('PUBLISH') != 'true')
+        with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+            print('plan=' + json.dumps(plan, separators=(',', ':')), file=output)
+        with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+            for service, item in plan['images'].items():
+                line = f"{service} {'reuse' if item['digest'] else 'build'} {item['sha']} {item['digest']}"
+                print(line)
+                print('- ' + line, file=summary)
+        return
+    plan = json.loads(os.environ['IMAGE_PLAN'])
+    if plan['commit'] != sha:
+        raise ValueError('Unexpected plan commit')
+    if command == 'prepare':
+        prepare(plan, registry.image, root, os.environ['ARCH'])
+    elif command == 'publish':
+        publish(registry, plan, root)
+        pin_compose(registry, plan, root.parent / 'docker-compose.yml')
+    else:
+        raise ValueError('Unknown command')
 
 
 if __name__ == '__main__':
     try:
-        publish(Registry(os.environ['DOCKERHUB_IMAGE']), os.environ['GITHUB_SHA'])
+        main()
     except (ValueError, KeyError, RuntimeError, subprocess.CalledProcessError) as error:
         sys.exit(str(error))

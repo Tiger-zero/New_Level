@@ -13,6 +13,22 @@ on:
         type: choice
         default: release
         options: [release, full, editor, ui]
+      rebuild_all:
+        description: '强制构建全部服务，已发布提交的固定镜像保持不变'
+        type: boolean
+        default: false
+
+# The native builds must know their immutable OCI version before testing.
+# Serialize release candidates from version selection through tag promotion.
+concurrency:
+  group: >-
+    ${{ (github.ref == 'refs/heads/main' && (github.event_name == 'push' ||
+        (github.event_name == 'workflow_dispatch' && inputs.mode == 'release')))
+        && 'dockerhub-publish' || format('thinkflow-check-{0}', github.run_id) }}
+  queue: max
+
+env:
+  DOCKERHUB_IMAGE: ${{ vars.DOCKERHUB_IMAGE || 'tiger2896/new_level' }}
 
 permissions:
   contents: read
@@ -23,6 +39,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       tier: ${{ steps.changes.outputs.tier }}
+      images: ${{ steps.images.outputs.plan }}
       publish: ${{ steps.changes.outputs.publish }}
       backup: ${{ steps.changes.outputs.backup }}
       retention: ${{ steps.changes.outputs.retention }}
@@ -43,6 +60,17 @@ jobs:
       - name: Check changes to the deployment template and validator
         if: steps.changes.outputs.compose_tests == 'true'
         run: python3 -m unittest discover -s tests -p test_compose.py
+
+      - name: Install read-only registry client
+        if: contains(fromJSON('["ui","editor","full"]'), steps.changes.outputs.tier)
+        run: .github/scripts/install-crane.sh
+      - name: Select immutable inputs and reserve the release number
+        id: images
+        if: contains(fromJSON('["ui","editor","full"]'), steps.changes.outputs.tier)
+        env:
+          REBUILD_ALL: ${{ github.event_name == 'schedule' || inputs.mode == 'full' || inputs.rebuild_all == true }}
+          PUBLISH: ${{ steps.changes.outputs.publish }}
+        run: python3 -m scripts.publish_image plan
 
   test:
     needs: plan
@@ -99,8 +127,11 @@ jobs:
           go test -count=1 ./...
         env:
           TEST_DATABASE_URL: postgres://postgres:integration-test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
-      - name: Test release numbering and recovery
-        run: python3 -m unittest discover -s tests -p test_publish_image.py
+      - name: Check image selection, OCI validation and release recovery
+        run: |
+          python3 -m unittest discover -s tests -p test_image_inputs.py
+          python3 -m unittest discover -s tests -p test_verified_oci.py
+          python3 -m unittest discover -s tests -p test_publish_image.py
       - name: Check backups, editor input and writing in Chromium
         if: needs.plan.outputs.tier != 'unit'
         run: |
@@ -119,10 +150,15 @@ jobs:
         include:
           - runner: ubuntu-24.04
             platform: linux/amd64
+            arch: amd64
           - runner: ubuntu-24.04-arm
             platform: linux/arm64
+            arch: arm64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
+    env:
+      ARCH: ${{ matrix.arch }}
+      IMAGE_PLAN: ${{ needs.plan.outputs.images }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -142,13 +178,20 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           chrome=$(command -v google-chrome)
           echo "CHROMIUM_PATH=$chrome" >> "$GITHUB_ENV"
+      - name: Prepare native image directory
+        run: mkdir -p "$RUNNER_TEMP/tested/$ARCH"
       - name: Build the production app on its native architecture
+        if: fromJSON(env.IMAGE_PLAN).images.app.digest == ''
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: ${{ matrix.platform }}
-          load: true
-          tags: new-level:smoke
+          outputs: type=oci,dest=${{ runner.temp }}/tested/${{ matrix.arch }}/app.tar
+          provenance: false
+          sbom: false
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ fromJSON(env.IMAGE_PLAN).images.app.version }}
           cache-from: type=gha,scope=app-${{ runner.arch }}
           # Exporting every intermediate layer can cost more than a cold build.
           # Let the weekly check (or a manual full check on main) refresh them.
@@ -158,13 +201,24 @@ jobs:
                 && format('type=gha,scope=app-{0},mode=max,ignore-error=true', runner.arch) || '' }}
         env:
           DOCKER_BUILD_RECORD_UPLOAD: 'false'
-      - name: Build the companion images and verify the three services
-        env:
-          PLATFORM: ${{ matrix.platform }}
+      - name: Build changed companion services on their native architecture
         run: |
-          docker buildx build --platform "$PLATFORM" --load -t new-level:postgres-smoke deploy/postgres
-          docker buildx build --platform "$PLATFORM" --load -t new-level:collaboration-smoke collaboration
-          .github/scripts/smoke.sh new-level:smoke new-level:postgres-smoke new-level:collaboration-smoke
+          for service in postgres collaboration; do
+            if [[ -n $(jq -r --arg service "$service" '.images[$service].digest' <<< "$IMAGE_PLAN") ]]; then
+              continue
+            fi
+            context=collaboration
+            if [[ $service == postgres ]]; then context=deploy/postgres; fi
+            version=$(jq -er --arg service "$service" '.images[$service].version' <<< "$IMAGE_PLAN")
+            docker buildx build --platform "linux/$ARCH" --provenance=false --sbom=false \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --label "org.opencontainers.image.version=$version" \
+              --output "type=oci,dest=$RUNNER_TEMP/tested/$ARCH/$service.tar" "$context"
+          done
+      - name: Load native archives and pull unchanged images by digest
+        run: python3 -m scripts.publish_image prepare
+      - name: Verify all three services on the native architecture
+        run: .github/scripts/smoke.sh new-level:smoke new-level:postgres-smoke new-level:collaboration-smoke
       - name: Exercise writing, task planning and private reading workflows
         if: matrix.platform == 'linux/amd64'
         env:
@@ -181,6 +235,17 @@ jobs:
           E2E_WAIT_RETENTION: ${{ needs.plan.outputs.retention }}
         run: .github/scripts/deployment-tests.sh "$TIER"
 
+      - name: Transfer only tested images and digest receipts
+        if: needs.plan.outputs.publish == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tested-${{ matrix.arch }}
+          path: ${{ runner.temp }}/tested/${{ matrix.arch }}/
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+          overwrite: true
+
   publish:
     needs: [plan, image]
     if: >-
@@ -191,11 +256,9 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: write
-    concurrency:
-      group: dockerhub-publish
-      queue: max
     env:
       DOCKERHUB_IMAGE: ${{ vars.DOCKERHUB_IMAGE }}
+      IMAGE_PLAN: ${{ needs.plan.outputs.images }}
     steps:
       - name: Check Docker Hub repository setting
         run: |
@@ -206,43 +269,22 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+      - name: Install crane for OCI publishing and verification
+        run: .github/scripts/install-crane.sh
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         with:
-          platforms: arm64
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
-      - name: Install crane for manifest and config verification
-        working-directory: ${{ runner.temp }}
-        run: |
-          curl --fail --silent --show-error --location --retry 3 \
-            https://github.com/google/go-containerregistry/releases/download/v0.22.1/go-containerregistry_Linux_x86_64.tar.gz -o crane.tar.gz
-          echo '0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0  crane.tar.gz' | sha256sum -c -
-          mkdir crane-bin
-          tar -xzf crane.tar.gz -C crane-bin crane
-          echo "$PWD/crane-bin" >> "$GITHUB_PATH"
+          name: tested-amd64
+          path: ${{ runner.temp }}/tested/amd64
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: tested-arm64
+          path: ${{ runner.temp }}/tested/arm64
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - name: Publish or finish an interrupted release
-        run: python3 scripts/publish_image.py
-      - name: Pin the standalone Compose file to the published commit
-        run: |
-          image="$DOCKERHUB_IMAGE:sha-$GITHUB_SHA"
-          database="$DOCKERHUB_IMAGE:postgres-18.7-sha-$GITHUB_SHA"
-          collaboration="$DOCKERHUB_IMAGE:collaboration-sha-$GITHUB_SHA"
-          file="$RUNNER_TEMP/docker-compose.yml"
-          sed -e "s#tiger2896/new_level:latest#$image#" -e "s#tiger2896/new_level:postgres-18\.7#$database#" \
-            -e "s#tiger2896/new_level:collaboration#$collaboration#" \
-            compose.yaml > "$file"
-          docker compose -p thinkflow --env-file /dev/null -f "$file" config --format json |
-            jq -e --arg app "$image" --arg db "$database" --arg collab "$collaboration" '
-              .services.app.image == $app and .services.postgres.image == $db
-              and .services.collaboration.image == $collab
-              and .services.app.environment.COLLAB_SECRET == ""
-              and .services.collaboration.environment.COLLAB_SECRET == ""
-              and .services.app.environment.DB_PASSWORD == ""
-              and .services.postgres.environment.DB_PASSWORD == ""
-              and .services.postgres.environment.POSTGRES_PASSWORD == ""'
+      - name: Publish tested manifests and pin the exact three images
+        run: python3 -m scripts.publish_image publish
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: thinkflow-compose
