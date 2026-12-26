@@ -104,6 +104,7 @@ func (a *App) uploadAsset(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	a.thumbnails.preheat(path, sha, kind, size)
 	return respond(w, 201, M{"id": id, "name": name, "mime": kind})
 }
 func (a *App) getAsset(w http.ResponseWriter, r *http.Request) error {

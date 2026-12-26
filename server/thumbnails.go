@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"io"
 	"os"
+	"runtime"
 	"sync"
 
 	"golang.org/x/image/draw"
@@ -20,16 +21,79 @@ import (
 const thumbnailEdge = 320
 
 type thumbnailCache struct {
-	mu      sync.Mutex
-	items   map[string][]byte
-	order   []string
-	pending map[string]chan struct{}
-	slots   *semaphore.Weighted
+	mu       sync.Mutex
+	items    map[string][]byte
+	order    []string
+	pending  map[string]chan struct{}
+	slots    *semaphore.Weighted
+	capacity int64
+	queue    []thumbnailJob
+}
+
+type thumbnailJob struct {
+	path, sha, kind string
+	size            int64
+}
+
+// One short-lived worker per app. Only queue paths, never open files, original
+// bytes or request contexts. Busy galleries take priority over speculative work.
+func (c *thumbnailCache) preheat(path, sha, kind string, size int64) {
+	if size > 4<<20 || (kind != "image/jpeg" && kind != "image/png") {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	key := kind + sha
+	if _, ok := c.items[key]; ok || len(c.queue) >= 4 || c.pending[key] != nil {
+		return
+	}
+	for _, job := range c.queue {
+		if job.sha == sha && job.kind == kind {
+			return
+		}
+	}
+	c.queue = append(c.queue, thumbnailJob{path, sha, kind, size})
+	if len(c.queue) == 1 {
+		go c.drain()
+	}
+}
+
+func (c *thumbnailCache) drain() {
+	c.mu.Lock()
+	for len(c.queue) > 0 {
+		job := c.queue[0]
+		c.mu.Unlock()
+		if f, err := os.Open(job.path); err == nil {
+			if stat, err := f.Stat(); err == nil && stat.Mode().IsRegular() && stat.Size() == job.size {
+				c.load(context.Background(), f, job.sha, job.kind, job.size, true)
+			}
+			f.Close()
+		}
+		c.mu.Lock()
+		c.queue = c.queue[1:]
+	}
+	c.queue = nil
+	c.mu.Unlock()
+}
+
+// Small images share up to four CPU slots. The weights ensure active images
+// total at most 16 MP, including on a NAS with one, two or three CPUs.
+func thumbnailWeight(pixels int, capacity int64) int64 {
+	if pixels > 8_000_000 {
+		return capacity
+	}
+	if pixels > 4_000_000 {
+		return (capacity + 1) / 2
+	}
+	return 1
 }
 
 // Authorization and opening the original happen before this, even for hits.
 // Same-image requests share one conversion; other hits never wait on a decoder.
 func (c *thumbnailCache) get(ctx context.Context, f *os.File, sha, kind string, size int64) []byte {
+	return c.load(ctx, f, sha, kind, size, false)
+}
+func (c *thumbnailCache) load(ctx context.Context, f *os.File, sha, kind string, size int64, background bool) []byte {
 	if (kind != "image/jpeg" && kind != "image/png") || size > 16<<20 {
 		return nil
 	}
@@ -43,6 +107,10 @@ func (c *thumbnailCache) get(ctx context.Context, f *os.File, sha, kind string, 
 			c.mu.Unlock()
 			return data
 		}
+		if background && len(c.pending) != 0 {
+			c.mu.Unlock()
+			return nil
+		}
 		if done := c.pending[key]; done != nil {
 			c.mu.Unlock()
 			select {
@@ -55,20 +123,21 @@ func (c *thumbnailCache) get(ctx context.Context, f *os.File, sha, kind string, 
 		if c.pending == nil {
 			c.pending = make(map[string]chan struct{})
 			c.items = make(map[string][]byte)
-			c.slots = semaphore.NewWeighted(2)
+			c.capacity = int64(min(4, runtime.GOMAXPROCS(0)))
+			c.slots = semaphore.NewWeighted(c.capacity)
 		}
 		c.pending[key] = make(chan struct{})
 		c.mu.Unlock()
 		break
 	}
-	data := makeThumbnail(ctx, c.slots, f, kind, size)
+	data := c.makeThumbnail(ctx, f, kind, size, background)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	close(c.pending[key])
 	delete(c.pending, key)
 	// A cancelled owner must not poison the cache: a waiting request retries
 	// using its own open file and context.
-	if ctx.Err() != nil {
+	if ctx.Err() != nil || (background && data == nil) {
 		return nil
 	}
 	// Cache decisions to keep originals, too (small images, unsupported
@@ -82,7 +151,7 @@ func (c *thumbnailCache) get(ctx context.Context, f *os.File, sha, kind string, 
 	return data
 }
 
-func makeThumbnail(ctx context.Context, slots *semaphore.Weighted, f *os.File, kind string, size int64) []byte {
+func (c *thumbnailCache) makeThumbnail(ctx context.Context, f *os.File, kind string, size int64, background bool) []byte {
 	// Use independent section readers so all fallback paths preserve the
 	// full file, its cursor and range handling.
 	reader := func() io.Reader { return io.NewSectionReader(f, 0, size) }
@@ -91,15 +160,16 @@ func makeThumbnail(ctx context.Context, slots *semaphore.Weighted, f *os.File, k
 		cfg.Width > 16_000_000/cfg.Height || max(cfg.Width, cfg.Height) <= thumbnailEdge {
 		return nil
 	}
-	// Limit the combined pixel budget to that of one 16 MP decode on a NAS.
-	weight := int64(1)
-	if cfg.Width*cfg.Height > 8_000_000 {
-		weight = 2
-	}
-	if slots.Acquire(ctx, weight) != nil {
+	pixels := cfg.Width * cfg.Height
+	// Leave large originals to an explicit request. Do not cache this skip.
+	if background && pixels > 4_000_000 {
 		return nil
 	}
-	defer slots.Release(weight)
+	weight := thumbnailWeight(pixels, c.capacity)
+	if c.slots.Acquire(ctx, weight) != nil {
+		return nil
+	}
+	defer c.slots.Release(weight)
 	// Browsers honor EXIF orientation and APNG animation. Never flatten those
 	// into an incorrectly oriented or static thumbnail.
 	if !staticImage(f, format) {
