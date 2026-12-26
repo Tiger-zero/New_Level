@@ -73,7 +73,7 @@ try {
   await btn('关闭',dialog).click()
   assert.equal((await api('snippets')).lists.some(s=>s.title===label),false)
   console.log('PASS 个人清单插入分配新 ID、重置状态，撤销和模板删除互不影响')
-  for (const [typed,title] of [['/search','搜索工作区'],['/network','页面关系图']]) {
+  for (const [typed,title] of [['/search','搜索工作区'],['/network','页面关系图'],['/swdt','大纲思维导图'],['/present','演示模式']]) {
     const line=editor.locator(':scope>p').last()
     if (await line.textContent()) {
       await line.click()
@@ -88,7 +88,7 @@ try {
     assert.equal(await line.textContent(),'')
   }
   assert.deepEqual(errors,[])
-  console.log('PASS /search 和 /network 打开已有工具，不残留指令')
+  console.log('PASS 搜索、关系图、思维导图与演示快捷命令不残留指令')
 } finally {
   if (id) await tab.request.delete('/api/pages/'+id)
   await browser.close()

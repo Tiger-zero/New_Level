@@ -11,13 +11,39 @@
 .tf-map header,.tf-map footer,.map-controls { padding:12px 18px }
 .tf-map header { border-bottom:1px solid var(--ws-line) }
 .tf-map header strong { font-size:16px; color:var(--ws-ink) }
-.tf-map header button { margin-left:auto }
+.tf-map header span { margin-right:auto }
+.tf-map header .map-save { color:var(--ws-active); font-weight:600; background:var(--ws-tint) }
 .tf-map header span,.tf-map footer { font-size:13px; color:var(--ws-muted) }
+.tf-map footer [role=alert] { color:var(--ws-danger) }
+.map-touch { display:none }
 .tf-map header button,.map-controls button { padding:6px 10px; font-size:13px; min-height:34px }
 .tf-map button:enabled:hover { background:var(--ws-hover) }
 .map-controls { justify-content:space-between }
 .map-controls [role=group] { gap:2px; background:var(--ws-surface); border-radius:8px; padding:3px }
+.map-controls select {
+  font-size:13px; padding:5px; border:1px solid var(--ws-line); border-radius:6px;
+  color:var(--ws-ink); background:var(--ws-paper); min-height:34px; cursor:pointer;
+}
 .map-controls [aria-pressed=true] { color:var(--ws-active); background:var(--ws-tint); font-weight:600 }
+.tf-map [data-palette] {
+  --map-a:var(--ws-active); --map-b:color-mix(in srgb,#00877d 78%,var(--ws-ink));
+  --map-c:color-mix(in srgb,#3c77cf 78%,var(--ws-ink)); --map-d:color-mix(in srgb,#9861bc 78%,var(--ws-ink));
+  --map-tint:var(--ws-tint);
+}
+.tf-map [data-palette=松青] {
+  --map-a:color-mix(in srgb,#00877d 52%,var(--ws-ink)); --map-b:#44987d;
+  --map-c:#45899e; --map-d:#81a265; --map-tint:color-mix(in srgb,var(--map-a) 16%,var(--ws-paper));
+}
+.tf-map [data-palette=靛蓝] {
+  --map-a:color-mix(in srgb,#546dc7 52%,var(--ws-ink)); --map-b:#8570bf;
+  --map-c:#578ec5; --map-d:#a068a8; --map-tint:color-mix(in srgb,var(--map-a) 16%,var(--ws-paper));
+}
+.map-controls .map-swatch { display:grid; place-items:center; width:34px; padding:0; background:transparent }
+.map-swatch::before {
+  content:""; width:18px; height:18px; border-radius:50%;
+  background:conic-gradient(var(--map-a) 25%,var(--map-b) 25% 50%,var(--map-c) 50% 75%,var(--map-d) 75%);
+}
+.map-swatch[aria-pressed=true]::before { outline:2px solid var(--map-a); outline-offset:2px }
 .map-empty { margin:0; padding:32px; line-height:1.7 }
 .map-viewport {
   min-width:0; overflow:auto; overscroll-behavior:contain;
@@ -27,10 +53,10 @@
 }
 .map-viewport:focus-visible { outline-offset:-2px }
 .map-viewport:active { cursor:grabbing }
-.map-viewport [data-branch="0"] { color:var(--ws-active) }
-.map-viewport [data-branch="1"] { color:color-mix(in srgb,#00877d 78%,var(--ws-ink)) }
-.map-viewport [data-branch="2"] { color:color-mix(in srgb,#3c77cf 78%,var(--ws-ink)) }
-.map-viewport [data-branch="3"] { color:color-mix(in srgb,#9861bc 78%,var(--ws-ink)) }
+.map-viewport [data-branch="0"] { color:var(--map-a) }
+.map-viewport [data-branch="1"] { color:var(--map-b) }
+.map-viewport [data-branch="2"] { color:var(--map-c) }
+.map-viewport [data-branch="3"] { color:var(--map-d) }
 .map-content { margin:auto; position:relative; overflow:clip; user-select:none }
 .map-topic {
   position:absolute; display:flex; align-items:center; gap:4px;
@@ -38,7 +64,7 @@
   border:1px solid color-mix(in srgb,currentColor 60%,var(--ws-border));
   background:var(--ws-paper); box-shadow:0 3px 5px rgb(0 0 0 / 5%);
 }
-.map-topic[data-branch="-1"] { justify-content:center; background:var(--ws-tint); color:var(--ws-active) }
+.map-topic[data-branch="-1"] { justify-content:center; background:var(--map-tint); color:var(--map-a) }
 .map-topic strong,.map-jump span {
   display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden;
   overflow-wrap:anywhere; line-height:1.35;
@@ -53,8 +79,15 @@
 .map-list .map-topic strong,.map-list .map-jump span { display:block }
 @media (max-width:600px) {
   .tf-map { height:100dvh; width:100vw; border:none; border-radius:0 }
-  .tf-map header,.tf-map footer,.map-controls { padding:10px 12px }
-  .tf-map header kbd { display:none }
-  .map-controls button { padding-inline:7px }
+  .tf-map header,.tf-map footer,.map-controls { padding:8px 10px; gap:6px }
+  .tf-map header kbd,.map-keys { display:none }
+  .map-touch { display:inline }
+  .tf-map header button,.map-controls button { padding-inline:6px }
+  .map-controls select { padding-inline:1px }
+  .map-controls .map-swatch { width:31px }
   .map-fold { width:32px; height:32px }
+}
+@media (max-width:360px) {
+  .tf-map header span { order:1; width:100% }
+  .tf-map header strong { margin-right:auto }
 }

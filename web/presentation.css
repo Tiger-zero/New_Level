@@ -2,17 +2,32 @@
   margin: 0; padding: 0; border: 0; max-width: none; max-height: none; width: 100vw; height: 100dvh;
   background: var(--ws-paper); color: var(--ws-ink);
 }
-.tf-slides[open] { display: grid; grid-template-rows: auto minmax(0,1fr) auto }
-.tf-slides header, .tf-slides footer {
-  display: flex; align-items: center; justify-content: center; gap: 16px; padding: 14px 4vw; color: var(--ws-secondary);
+.tf-slides[open] { display: grid; grid-template-rows: auto minmax(0,1fr) auto; grid-template-columns: minmax(0,1fr) }
+.tf-slides > header, .tf-slides > footer {
+  display: flex; align-items: center; justify-content: center; gap: 10px; padding: 10px 3vw; color: var(--ws-secondary);
 }
-.tf-slides header { justify-content: space-between; border-bottom: 1px solid var(--ws-line) }
+.tf-slides > header { border-bottom: 1px solid var(--ws-line) }
+.tf-slides > footer { position: relative; border-top: 1px solid var(--ws-line) }
+.tf-slides > footer > span { font-variant-numeric: tabular-nums; white-space: nowrap }
+.tf-slides > header kbd { margin-left:4px; color:var(--ws-muted); font-size:12px }
+.tf-slide-modes { display:flex; padding:3px; background:var(--ws-surface); border-radius:9px }
+.tf-slides .tf-slide-modes button { padding:5px 10px; border-radius:6px }
+.tf-slide-modes button[aria-pressed=true] {
+  background:var(--ws-paper); color:var(--ws-active); box-shadow:0 1px 4px rgb(0 0 0 / 12%);
+}
 .tf-slides strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .tf-slides button { padding: 7px 10px; flex: none }
 .tf-slides button:hover:enabled { background: var(--ws-hover) }
-.tf-slides article { display: grid; overflow: auto; overscroll-behavior: contain; padding: 5vh 7vw }
+.tf-slides > article { overflow:auto; overscroll-behavior:contain; min-width:0 }
+.tf-slides > article:focus-visible { outline: 1px solid var(--ws-border); outline-offset:-1px }
+.tf-slide-page { position:relative; display:flex; min-height:100%; padding:max(5vh,60px) 7vw }
+.tf-slides .ws-preview > .tiptap > :last-child { margin-bottom:0 }
+@media (prefers-reduced-motion:no-preference) {
+  .tf-slide-page .ws-preview { animation:tf-slide-in .16s ease-out }
+  @keyframes tf-slide-in { from { opacity:.4 } }
+}
 .tf-slides .ws-preview {
-  width: min(100%, 48em); margin: auto; padding: 0; border: none; background: transparent;
+  width: min(100%, 48em); min-width:0; margin: auto; padding: 0; border: none; background: transparent;
   font-size: clamp(19px, 2vw, 34px); max-height: none; line-height: 1.7; overflow-wrap: anywhere;
 }
 .tf-slides .ws-preview img { max-height: 62vh; object-fit: contain }
@@ -32,8 +47,24 @@
 .tf-slide-grid span { font-size:13px }
 .tf-slide-keys { display:grid; grid-template-columns:auto auto; gap:16px }
 .tf-slide-keys dd { margin:0 }
-@media (max-width:560px) {
-  .tf-slides header { gap:2px }
-  .tf-slides header button { padding-inline:5px }
-  .tf-slides header kbd { display:none }
+.tf-slide-outline button { display:flex; width:100%; gap:10px; align-items:baseline; text-align:left }
+.tf-slide-outline button span { flex:1; overflow-wrap:anywhere }
+.tf-slide-outline small { flex:none; color:var(--ws-muted) }
+@media (max-width:960px) {
+  .tf-slides > header { gap:2px; padding-inline:10px }
+  .tf-slides > header kbd { display:none }
+}
+@media (max-width:640px) {
+  .tf-slides > header { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); padding:6px 10px }
+  .tf-slides > header strong, .tf-slide-modes { grid-column:span 2 }
+  .tf-slide-modes { justify-self:end }
+  .tf-slides .tf-slide-modes button { padding-inline:8px }
+  .tf-slides > header > button { padding:6px 0; white-space:nowrap }
+  .tf-slides > footer { gap:4px; padding:8px 4px }
+  .tf-slides > footer > button { padding-inline:7px }
+  .tf-slide-keys { font-size:13px; grid-template-columns:2fr 3fr; gap:10px }
+}
+@media (max-width:540px) {
+  /* Leave the last line clear of the two-row annotation palette. */
+  .tf-slide-page { padding-bottom:104px }
 }

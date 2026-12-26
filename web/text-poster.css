@@ -1,0 +1,77 @@
+.ws-dialog:has(.tf-poster) { width: min(740px, calc(100vw - 30px)) }
+.tf-poster {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 250px;
+  gap: 24px;
+}
+.tf-poster-stage {
+  display: grid;
+  place-items: center;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: clamp(320px, 53dvh, 450px);
+  padding: 18px;
+  background: var(--ws-surface);
+  border-radius: 8px;
+}
+.tf-poster-stage canvas {
+  max-height: calc(clamp(320px, 53dvh, 450px) - 36px);
+  max-width: 100%;
+  box-shadow: 0 3px 14px rgb(0 0 0 / 13%);
+}
+.tf-poster-options {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+.tf-poster-options fieldset {
+  margin: 0;
+  padding: 0;
+  border: none;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.tf-poster-options legend {
+  padding: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.ws-dialog .tf-poster-options fieldset button {
+  padding: 7px;
+  font-variant-numeric: tabular-nums;
+}
+.ws-dialog .tf-poster-options button[aria-pressed=true] {
+  border-color: var(--ws-accent);
+  box-shadow: inset 0 0 0 1px var(--ws-accent);
+  color: var(--ws-active);
+}
+.tf-poster-options button span {
+  display: block;
+  position: relative;
+  height: 34px;
+  overflow: hidden;
+  border-radius: 3px;
+  margin-bottom: 5px;
+}
+.tf-poster-options button span::after {
+  content: '';
+  position: absolute;
+  inset: 66% -10% -40%;
+  border-radius: 55%;
+  background: currentColor;
+  transform: rotate(6deg);
+}
+.ws-dialog .tf-poster-options label { display: flex; align-items: center; cursor: pointer }
+.tf-poster-options input { width: 16px; height: 16px; margin: 0 }
+.tf-poster-save { display: grid; gap: 8px; margin-top: auto; text-align: center }
+.tf-poster-save small { font-size: 12px; color: var(--ws-muted) }
+.tf-poster [role=alert] { margin: 0; color: var(--ws-danger); font-size: 13px }
+@media (max-width: 660px) {
+  .tf-poster { grid-template-columns: minmax(0, 1fr); gap: 14px }
+  .tf-poster-stage { min-height: 30dvh; padding: 10px }
+  .tf-poster-stage canvas { max-height: calc(30dvh - 20px) }
+  .tf-poster-options { gap: 14px }
+  .tf-poster-options button span { height: 24px }
+}

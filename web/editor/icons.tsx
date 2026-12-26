@@ -8,6 +8,7 @@ const lines: Record<string, string> = {
   task: 'M5 3.5h14q1.5 0 1.5 1.5v14q0 1.5-1.5 1.5H5q-1.5 0-1.5-1.5V5q0-1.5 1.5-1.5ZM7 12l3 3 7-7',
   code: 'm7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16',
   page: 'M6 3h8l5 5v13H6ZM14 3v5h5M9 12h7M9 16h5', rule: 'M3 12h18', outline: 'M4 5h16M8 10h12M8 15h12M4 20h16', panel: 'M3 4h18v16H3Zm12 0v16',
+  poster: 'M5 3h14v18H5ZM8 7h8M12 7v6m-2 0h4m-6 4h8',
   image: 'M3 4h18v16H3ZM3 17l5-5 4 4 4-6 5 7M8 8h.01',
   table: 'M3 4h18v16H3Zm0 5h18M3 14h18M9 4v16',
   attach: 'm7 13 7-7a3 3 0 0 1 4 4l-9 9a5 5 0 0 1-7-7l9-9',

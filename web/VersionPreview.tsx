@@ -3,7 +3,14 @@ import { useLayoutEffect, useState } from 'react'
 import { manuscriptExtensions } from './editor/schema'
 import type { Doc } from './data'
 
-export default function VersionPreview({ doc, onMerge, reference }: { doc: Doc; reference?: {block?: string}; onMerge?: (doc: Doc) => void }) {
+type Props = {
+  doc: Doc
+  reference?: { block?: string }
+  onMerge?: (doc: Doc) => void
+  onView?: (root: HTMLElement) => void
+}
+
+export default function VersionPreview({ doc, onMerge, reference, onView }: Props) {
   const [changed, setChanged] = useState(false)
   const editor = useEditor({
     immediatelyRender: false,
@@ -16,6 +23,9 @@ export default function VersionPreview({ doc, onMerge, reference }: { doc: Doc; 
     },
     onUpdate: () => setChanged(true),
   })
+  useLayoutEffect(() => {
+    if (editor) onView?.(editor.view.dom)
+  }, [editor,onView])
   const [missing, setMissing] = useState(false)
   useLayoutEffect(() => {
     if (!editor || !reference?.block) return

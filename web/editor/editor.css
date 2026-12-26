@@ -435,7 +435,7 @@
 .editor-option:hover, .editor-block-menu button:hover { background: var(--ws-surface) }
 .editor-option.selected { background: var(--ws-tint); color: var(--ws-active) }
 .editor-option.selected b { color: var(--ws-active) }
-.editor-block-menu { padding: 5px; width: 182px }
+.editor-block-menu { padding: 5px; width: 182px; max-height: calc(100dvh - 12px); overflow-y: auto }
 .editor-block-menu button { min-height: 31px }
 .editor-float { display: flex; padding: 3px }
 .editor-shade {

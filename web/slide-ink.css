@@ -1,0 +1,44 @@
+.tf-ink-layer {
+  position: absolute; inset: 0; z-index: 1; overflow: hidden;
+  pointer-events: none; user-select: none;
+}
+.tf-ink-layer[data-tool] { pointer-events: auto; touch-action: none; cursor: crosshair }
+.tf-ink-layer > svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none }
+/* The boards share the article's grid cell, independent of its scroll position. */
+.tf-slides > article, .tf-slides > .tf-ink-layer[data-board] { grid-area: 2 / 1 }
+.tf-slides > .tf-ink-layer[data-board] { position: relative; min-width: 0; min-height: 0; background: #fff }
+.tf-slides > .tf-ink-layer[data-board=black] { background: #182123 }
+.tf-ink-layer:is([data-tool=laser],[data-tool=eraser]) { cursor: none }
+.tf-ink-layer > span {
+  position: absolute; pointer-events: none; transform: translate(-50%,-50%); border-radius: 50%;
+  width: 13px; height: 13px; border: 2px solid white; background: currentColor;
+  box-shadow: 0 0 0 2px currentColor, 0 0 14px 3px currentColor;
+}
+.tf-ink-layer[data-tool=eraser] > span {
+  width: 20px; height: 20px; background: #ffffff80; border-width: 1px; box-shadow: 0 0 0 1px #555;
+}
+.tf-slides .tf-ink-toggle { display: inline-flex; align-items: center; gap: 5px }
+.tf-slides .tf-ink-toggle[aria-expanded=true], .tf-ink-tools button[aria-pressed=true]:not(.tf-ink-color) {
+  color: var(--ws-active); background: var(--ws-tint);
+}
+.tf-ink-tools {
+  position: absolute; z-index: 2; left: 50%; bottom: calc(100% + 6px); transform: translateX(-50%);
+  width: max-content; max-width: calc(100vw - 16px); display: flex; flex-wrap: wrap; justify-content: center;
+  padding: 5px; border: 1px solid var(--ws-line); border-radius: 12px; color: var(--ws-text);
+  background: var(--ws-paper); box-shadow: var(--ws-shadow);
+}
+.tf-ink-tools > div { display: flex; align-items: center; padding: 0 4px }
+.tf-ink-tools > div + div { border-left: 1px solid var(--ws-line) }
+.tf-slides .tf-ink-tools button {
+  display: grid; place-items: center; min-width: 35px; height: 35px; padding: 0 6px; border-radius: 7px; font-size: 13px;
+}
+.tf-ink-color span { width: 15px; height: 15px; border-radius: 50% }
+.tf-ink-color[aria-pressed=true] span { outline: 1.5px solid var(--ws-ink); outline-offset: 2px }
+@media (max-width: 540px) {
+  .tf-ink-toggle span { display: none }
+  .tf-ink-tools { width: 300px; row-gap: 5px }
+  .tf-ink-tools > div:nth-child(3) { border-left: 0 }
+  .tf-ink-tools > div:nth-child(odd) { justify-content: end; width: 123px }
+  .tf-ink-tools > div:nth-child(even) { justify-content: center; width: 155px }
+  .tf-ink-tools > div:last-child button { flex: 1 }
+}

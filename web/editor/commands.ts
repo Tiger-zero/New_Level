@@ -31,6 +31,8 @@ export const blockCommands = [
   ['now','当前日期和时间','clock','xz','xianzai 现在'],
   ['search','打开工作区搜索','panel','search','sousuo 搜索 查找'],
   ['graph','打开页面关系图','panel','network','ymgxt 关系图'],
+  ['mindmap','打开大纲思维导图','panel','mindmap','swdt naotu brainmap 脑图'],
+  ['present','进入演示模式','panel','present','yanshi 幻灯片'],
   ['page','新建子页面','page','page','ym yemian 页面 子页'],
   ['embed','嵌入原文','link','embed','只读 qianru qr 原文'],
   ['rule','分割线','rule','fgx','divider horizontal rule fengexian'],

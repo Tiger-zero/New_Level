@@ -12,7 +12,7 @@ export default function CommandHelp() {
     <p>在正文段首输入 <code>/</code> 或 <code>、</code> 打开菜单。继续输入可筛选命令，用 <kbd>↑</kbd> <kbd>↓</kbd> 选择，按 <kbd>Enter</kbd> 确认。按 <kbd>Esc</kbd> 关闭并保留原文。</p>
     <p className="ws-help-example">试一试　输入 <code>/h1</code> 后按 <kbd>Enter</kbd>，再写一级标题。写完按回车，下一段继续写正文。</p>
     <div className="ws-help-topics" role="group" aria-label="帮助主题">
-      {['标题', '内容块', '目录与查找', '阅读与速记', '分享与协作'].map(name =>
+      {['标题', '内容块', '目录与查找', '阅读与速记', '创作与演示', '分享与协作'].map(name =>
         <button key={name} type="button" aria-pressed={topic === name} onClick={() => setTopic(name)}>{name}</button>)}
     </div>
     {topic === '标题' && <>
@@ -76,9 +76,8 @@ export default function CommandHelp() {
       <p>按 <kbd>Ctrl + ,</kbd>，点击侧栏的日历按钮，或从右上角「…」选择「今日速记」。首次使用会按设备当天日期新建每日计划。同一账号当天再点，改过页名也能回到原页。</p>
       <p>此入口需要联网。离线时从页面树打开已访问的笔记。若速记已移入回收站，请先恢复。</p>
       <p>手机底部「记一笔」可追加文字、网址或待办。离线时草稿仅存本机，联网后请核对目标再保存。已分享页不能作为目标。</p>
-      <h3>外观、演示与导出</h3>
+      <h3>外观与导出</h3>
       <p>在「工作区设置 → 外观主题」选择浅色、深色或跟随系统。每台设备单独记忆。</p>
-      <p>用 <code>/fgx</code> 插入分割线，在「更多操作 → 演示模式」用左右方向键翻页，按 <kbd>T</kbd> 选页，<kbd>?</kbd> 查看快捷键，<kbd>Esc</kbd> 先关浮层再退出。演示只显示启动时的正文。</p>
       <p>在「导入与导出 → 按页面树导出资料包」勾选子页，解压后打开 <code>index.html</code> 离线阅读。</p>
       <p>「更多操作 → 离线阅读」可下载未分享的页面和附件，之后从同一浏览器打开。断网冷启动需要 HTTPS 或 localhost 和已就绪的离线缓存。</p>
       <p>从版本历史中可以复制一段或插入副本。回收站可按标题查找，恢复前请核对目录和子页数量。</p>
@@ -87,6 +86,18 @@ export default function CommandHelp() {
       <h3>预览链接和图片</h3>
       <p>悬停在内部链接上，或把光标放在链接中按 <kbd>Alt + Enter</kbd> 查看摘要。手机上点链接旁的「预览」。</p>
       <p>点击 PDF 或文本附件可以预览。双击图片或点「查看大图」，在「识别文字」中校对并保存后，只有你能在搜索中查到图片文字。用 <kbd>+</kbd> 和 <kbd>−</kbd> 缩放，<kbd>0</kbd> 复位，<kbd>Esc</kbd> 返回原文。</p>
+    </>}
+    {topic === '创作与演示' && <>
+      <h3>从笔记开始演示</h3>
+      <p>按 <kbd>{mod} + Shift + Y</kbd>、输入 <code>/present</code> 或选「更多操作 → 演示模式」。从当前阅读位置开始，演示只显示打开时的正文。</p>
+      <p>默认用 <code>/fgx</code> 插入的顶层分割线分页。按 <kbd>A</kbd> 在一、二级标题处也分页，<kbd>C</kbd> 连续阅读，<kbd>M</kbd> 回到手动分页。</p>
+      <p>按左右键翻页，<kbd>T</kbd> 看缩略页，<kbd>L</kbd> 选标题，<kbd>R</kbd> 从头开始，<kbd>?</kbd> 查看全部按键。<kbd>Esc</kbd> 先关浮层或标注，再退出。</p>
+      <h3>边讲边画</h3>
+      <p>点「标注」或按 <kbd>1</kbd> 用画笔，<kbd>2</kbd> 擦掉整笔，<kbd>G</kbd> 开关激光笔。<kbd>B</kbd> 和 <kbd>W</kbd> 分别打开黑板和白板。按 <kbd>E</kbd> 清空当前画面，<kbd>{mod} + Z</kbd> 撤销。退出演示后笔迹全部清除。</p>
+      <h3>导出思维导图</h3>
+      <p>输入 <code>/mindmap</code> 或 <code>/swdt</code>，选择展开层级与配色。点「导出 PNG」保存所有已展开的标题，画面外的节点也包括在内。点百分比或按 <kbd>0</kbd> 回到根节点。</p>
+      <h3>生成文字海报</h3>
+      <p>选中文字，或点段落、标题、引用左侧的六点菜单，选择「生成文字海报」。挑选主题和画幅，预览后保存 PNG。默认隐藏页面标题，画面放不下时请缩短选区或换用竖版。</p>
     </>}
     {topic === '分享与协作' && <>
       <h3>让朋友一起改一页笔记</h3>

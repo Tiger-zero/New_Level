@@ -9,7 +9,7 @@ export function outlineTree(doc:Doc, title:string) {
   const root:Topic = { id:'', label:title, level:0, children:[] }
   const ancestors = [root]
   const parents = new Set<string>()
-  let count = 0
+  let count = 0, maxDepth = 0
   for (const node of doc.content as JSONContent[]) {
     if (node.type !== 'heading' || !node.attrs?.id) continue
     const level = Number(node.attrs.level)
@@ -20,13 +20,26 @@ export function outlineTree(doc:Doc, title:string) {
     const parent = ancestors.at(-1)!
     if (parent.id) parents.add(parent.id)
     parent.children.push(topic)
+    maxDepth = Math.max(maxDepth,ancestors.length)
     ancestors.push(topic)
     count++
   }
-  return {root, parents, count}
+  return {root, parents, count, maxDepth}
 }
 
-type Placed = { topic:Topic; depth:number; branch:number; row:number; parent?:Placed }
+// Depth counts visible nesting, not heading rank. H1 → H4 has two levels.
+export function foldToDepth(root:Topic, limit:number) {
+  const folded=new Set<string>()
+  function visit(topic:Topic,depth:number) {
+    if (!topic.children.length) return
+    if (depth>=limit && topic.id) folded.add(topic.id)
+    for (const child of topic.children) visit(child,depth+1)
+  }
+  visit(root,0)
+  return folded
+}
+
+export type Placed = { topic:Topic; depth:number; branch:number; row:number; parent?:Placed }
 // Each visible leaf owns one row, with its parent midway between the first
 // and last child. The traversal order also gives a usable linear outline.
 export function placeTopics(root:Topic, folded:Set<string>) {
@@ -45,5 +58,6 @@ export function placeTopics(root:Topic, folded:Set<string>) {
     return current.row
   }
   place(root,0,-1)
-  return {positions,rows,columns}
+  const uniform=positions.every(p=>!folded.has(p.topic.id) || p.depth===columns-1)
+  return {positions,rows,columns,level:uniform ? columns-1 : undefined}
 }

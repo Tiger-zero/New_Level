@@ -307,6 +307,15 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
       setDesktopOutline(v => !v)
     }
   }
+  function showDocument(tool:'mindmap'|'present') {
+    if (!active || !current) return
+    setMenu('')
+    const open = tool==='mindmap' ? setMindMap : setPresentation
+    // The slash command may just have been consumed in this editor transaction.
+    const editor = activeEditor.current
+    const doc = editor && !editor.isDestroyed ? editor.getJSON() as Doc : active.room?.currentDoc() ?? active.doc
+    open({doc, title:current.title})
+  }
   const navigationKeys = useEffectEvent((e: KeyboardEvent) => {
     if (e.repeat || modal || e.getModifierState('AltGraph') ||
         document.querySelector('.editor-shade,dialog[open],.editor-palette') ||
@@ -317,6 +326,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
     else if (!e.shiftKey && e.ctrlKey && (key === 'Backquote' || key === 'Comma')) openToday()
     else if (!e.shiftKey && key === 'Backslash' && !outlineDrawerOpen) toggleTree()
     else if (active && e.shiftKey && key === 'KeyL' && !mobile) toggleOutline()
+    else if (active && e.shiftKey && key === 'KeyY') showDocument('present')
     else if (active && e.shiftKey && key === 'KeyU') setShowBlocks(v => !v)
     else return
     e.preventDefault()
@@ -856,17 +866,11 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
                   {current && (
                     <>
                       <button onMouseDown={e => e.preventDefault()} onClick={() => manage('share', current)}><Icon name="share" />分享与协作</button>
-                      {active && <button onClick={()=>{
-                        setMenu('')
-                        setMindMap({doc:active.room?.currentDoc() ?? active.doc, title:current.title})
-                      }}><Icon name="branches" />大纲思维导图</button>}
+                      {active && <button onClick={()=>showDocument('mindmap')}><Icon name="branches" />大纲思维导图</button>}
                       <button onClick={showGraph}><Icon name="branches" />页面关系图</button>
                       <button onClick={() => manage('rename', current)}><Icon name="newPage" />重命名</button>
                       {mobileRead && <button onClick={() => manage('history')}><Icon name="history" />版本历史</button>}
-                      {active && <button onClick={() => {
-                        setMenu('')
-                        setPresentation({doc:active.room?.currentDoc() ?? active.doc, title:current.title})
-                      }}><Icon name="present" />演示模式</button>}
+                      {active && <button onClick={()=>showDocument('present')} title="演示模式 · Ctrl / ⌘ + Shift + Y"><Icon name="present" />演示模式</button>}
                       <button onClick={() => manage('exchange')}><Icon name="exchange" />导入与导出</button>
                     </>
                   )}
@@ -924,7 +928,7 @@ export default function Workspace({ user, signout }: { user: User; signout: () =
               pages={livePages}
               onHelp={showHelp}
               createChild={(name,doc,key)=>createPage(name,doc,active.page.id,key)}
-              openTool={tool=>manage(tool)}
+              openTool={tool=>tool==='mindmap' || tool==='present' ? showDocument(tool) : manage(tool)}
               subpages={subpages}
               onOpenPage={open}
               content={active.initial}

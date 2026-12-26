@@ -2,6 +2,7 @@ import { Fragment as OptionGroup, memo, useCallback, useEffect, useLayoutEffect,
 import { EditorContent, useEditor, useEditorState, type Editor as TiptapEditor } from '@tiptap/react'
 import { Fragment, type Node as PMNode } from '@tiptap/pm/model'
 import { uuid, type Doc, type Page, type RoomState } from './data'
+import { feature } from './feature'
 import { liveExtensions, LiveBar, useLive } from './live'
 import { excerptPlugin, embedLink } from './editor/embeds'
 import { useBlockReferences } from './editor/useBlockReferences'
@@ -32,9 +33,15 @@ import Backlinks from './Backlinks'
 import { Icon } from './editor/icons'
 import './editor/editor.css'
 
+const TextPoster = feature('文字海报', () => import('./TextPoster'))
+
+function posterText(node:PMNode, from=0, to=node.content.size) {
+  return node.textBetween(from,to,'\n',leaf=>leaf.type.name==='hardBreak'?'\n':'').trim()
+}
+
 interface Props {
   title: string, onHelp: () => void,
-  createChild?: CreateChild, openTool?: (tool: 'search'|'graph') => void,
+  createChild?: CreateChild, openTool?: (tool: 'search'|'graph'|'mindmap'|'present') => void,
   userId: string, pageId: string, pages: Page[], subpages: {id:string, title:string}[], onOpenPage: (id:string, block?:string) => void,
   onReference: (id:string, block?:string) => void, onGraph: () => void,
   desktopOutline: boolean, outlineDrawerOpen: boolean, onCloseOutline: () => void,
@@ -83,6 +90,7 @@ function Editor(props: Props) {
   })
   const [folded, setFolded] = useState<Set<string>>(readFolds)
   const [active, setActive] = useState('')
+  const [poster,setPoster] = useState<string>()
   const [saveList,setSaveList] = useState<PMNode>()
   const [pageAction,setPageAction] = useState<PageAction>()
   const [note,setNote] = useState<NoteRange>()
@@ -277,7 +285,7 @@ function Editor(props: Props) {
     if (empty || !($from.parent.isTextblock)) setFloating(null)
     else {
       const at = view.coordsAtPos(from), end = view.coordsAtPos(to)
-      setFloating({x: (at.left+end.left)/2-95,y:at.top-41})
+      setFloating({x: (at.left+end.left)/2-110,y:at.top-41})
     }
     const typed = empty ? typedCommand($from) : undefined
     const old = menuRef.current
@@ -595,7 +603,7 @@ function Editor(props: Props) {
       editor.view.focus()
       return
     }
-    if ((key==='search' || key==='graph') && props.openTool) {
+    if ((key==='search' || key==='graph' || key==='mindmap' || key==='present') && props.openTool) {
       if (m?.kind==='slash') {
         const {selection,tr}=editor.state
         const typed=typedCommand(selection.$from)
@@ -815,7 +823,9 @@ function Editor(props: Props) {
     if (pos===null) return
     const node=editor.state.doc.nodeAt(pos)!
     setBlockMenu(null)
-    if (action==='saveList') {
+    if (action==='poster') {
+      setPoster(posterText(node))
+    } else if (action==='saveList') {
       setSaveList(node)
     } else if (action==='convert') {
       setPickBlock({kind:'convert',doc:editor.state.doc,at:pos})
@@ -832,6 +842,14 @@ function Editor(props: Props) {
     else if (action==='fold') fold(blockMenu.id)
   }
   const openLink=()=>{ setLink(String(editor?.getAttributes('link').href||'')); setFloating(null) }
+  function posterSelection() {
+    if (!editor?.isEditable) return
+    setFloating(null)
+    const {doc,selection}=editor.state
+    const text=posterText(doc,selection.from,selection.to)
+    if (text) setPoster(text)
+    else setNotice('请先选取要生成海报的文字。')
+  }
   function referenceSelection() {
     if (!editor?.isEditable) return
     const {selection,doc,schema}=editor.state
@@ -849,6 +867,7 @@ function Editor(props: Props) {
     <Button label={float?'选区加粗':'加粗'} icon="bold" pressed={format?.bold} onClick={()=>editor?.chain().focus().toggleBold().run()}/>
     <Button label={float?'选区斜体':'斜体'} icon="italic" pressed={format?.italic} onClick={()=>editor?.chain().focus().toggleItalic().run()}/>
     {float && editor && <HighlightTools editor={editor} user={props.userId}/>}
+    {float && <Button label="生成文字海报" icon="poster" onClick={posterSelection}/>}
     {float && <Button label="引用页面" icon="page" onClick={referenceSelection}/>}
     <Button label={float?'选区链接':'插入链接'} icon="link" pressed={format?.link} onClick={openLink}/>
   </>
@@ -856,8 +875,10 @@ function Editor(props: Props) {
   const menuTop = menu && inlineMenu && menu.y+menuHeight>innerHeight && menu.y>menuHeight+36
     ? menu.y-menuHeight-36 : menu?.y ?? 0
   const blockAt = blockMenu && editor ? blockOffset(editor.state.doc,blockMenu.id) : null
-  const convertible = blockAt !== null && canConvert(editor?.state.doc.nodeAt(blockAt))
-  const listMenu=blockAt!==null && ['taskList','bulletList','orderedList'].includes(editor?.state.doc.nodeAt(blockAt)?.type.name??'')
+  const block=blockAt!==null ? editor?.state.doc.nodeAt(blockAt) : null
+  const convertible = canConvert(block)
+  const listMenu=block && ['taskList','bulletList','orderedList'].includes(block.type.name)
+  const canPoster=block && ['paragraph','heading','blockquote'].includes(block.type.name) && !!block.textContent.trim()
   const isHeadingMenu=blockMenu && outline.find(c=>c.id===blockMenu.id)
   return <div className={'editor-manuscript'+(props.desktopOutline?'':' outline-closed')+(outline.length || props.subpages.length?'':' outline-empty')+(readOnly?' is-reading':'')}>
     <div className="editor-work">
@@ -962,6 +983,7 @@ function Editor(props: Props) {
           )
         }
       }} />}
+    {poster && <TextPoster text={poster} title={props.title} close={()=>setPoster(undefined)} />}
     {saveList && !readOnly && <SaveList source={saveList} close={message=>{
       setSaveList(undefined)
       if (message) setNotice(message)
@@ -970,7 +992,7 @@ function Editor(props: Props) {
       setPickBlock(undefined)
       requestAnimationFrame(() => { if (!editor.isDestroyed) editor.view.focus() })
     }} />}
-    {blockMenu && <div role="menu" className="editor-popup editor-block-menu" style={place(blockMenu.x,blockMenu.y,batch?156:isHeadingMenu?238:listMenu?206:174,182)} onKeyDown={e=>{if (e.key==='Escape')setBlockMenu(null)}}>
+    {blockMenu && <div role="menu" className="editor-popup editor-block-menu" style={place(blockMenu.x,blockMenu.y,batch?156:(isHeadingMenu?238:listMenu?206:174)+(canPoster?32:0),182)} onKeyDown={e=>{if (e.key==='Escape')setBlockMenu(null)}}>
       {batch ? <>
         <button role="menuitem" disabled={!batch.from} onClick={()=>selection.apply('up')}>上移 {batch.count} 块</button>
         <button role="menuitem" disabled={batch.to===batch.doc.content.size} onClick={()=>selection.apply('down')}>下移 {batch.count} 块</button>
@@ -979,6 +1001,7 @@ function Editor(props: Props) {
       </> : <>
       <button role="menuitem" disabled={!convertible} title={convertible ? '保留文字与链接' : '仅支持转换正文段落和标题'} onClick={()=>blockAction('convert')}>转换为…</button>
       <button role="menuitem" onClick={()=>blockAction('copy')}>创建块副本</button><button role="menuitem" onClick={()=>blockAction('link')}>复制块链接</button>
+      {canPoster && <button role="menuitem" onClick={()=>blockAction('poster')}>生成文字海报</button>}
       {listMenu && <button role="menuitem" onClick={()=>blockAction('saveList')}>保存为我的清单</button>}
       {isHeadingMenu && <><button role="menuitem" onClick={()=>blockAction('fold')}>{folded.has(isHeadingMenu.id)?'展开章节':'折叠章节'}</button><button role="menuitem" onClick={()=>blockAction('move')}>移动整章…</button></>}
       <button role="menuitem" className="ws-danger" onClick={()=>blockAction('delete')}>删除此块</button>
@@ -1011,7 +1034,7 @@ function Editor(props: Props) {
         }}>帮助</button>
       </div>
     </div>}
-    {floating && !menu && link===null && !readOnly && <div className="editor-float" role="toolbar" aria-label="选区格式" style={place(floating.x,floating.y,82,218)}>{formatTools(true)}</div>}
+    {floating && !menu && link===null && !readOnly && <div className="editor-float" role="toolbar" aria-label="选区格式" style={place(floating.x,floating.y,82,250)}>{formatTools(true)}</div>}
     {link!==null && editor && <div className="editor-shade"><form className="editor-move-modal" role="dialog" aria-label="编辑链接" onKeyDown={e=>{
       if (e.key==='Escape' && !e.nativeEvent.isComposing) { e.preventDefault(); setLink(null); editor.view.focus() }
     }} onSubmit={e=>{
