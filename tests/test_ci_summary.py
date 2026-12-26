@@ -23,6 +23,7 @@ class SummaryTest(unittest.TestCase):
         result = summary(dict(run_attempt=1, created_at=at('03:09')), jobs)
         self.assertIn('8 分 54 秒', result)
         self.assertIn('64 秒', result)
+        self.assertIn('9 分 48 秒', result)
         self.assertIn('| +134s | 362s | `deploy` (126s)', result)
 
     def test_overlapping_failures_and_skips(self):
@@ -31,6 +32,8 @@ class SummaryTest(unittest.TestCase):
         result = summary(dict(run_attempt=1, created_at=at('03:00')), jobs)
         self.assertIn('0 分 30 秒', result)
         self.assertIn('20 秒', result)
+        self.assertIn('0 分 59 秒', result)
+        self.assertNotIn('发布完成', result)
         self.assertIn('`third` | failure', result)
         self.assertIn('`publish` | skipped | —', result)
 
@@ -49,3 +52,51 @@ class SummaryTest(unittest.TestCase):
         sleep.assert_called_once()
         api.side_effect = OSError()
         self.assertIn('暂不可用', report())
+
+
+@patch.dict(os.environ, GITHUB_JOB='report')
+class HistoryTest(unittest.TestCase):
+    def setUp(self):
+        self.run_info = dict(run_number=29, workflow_id=7, run_attempt=1, event='push', head_branch='main',
+                             created_at=at('03:00'))
+        self.jobs = [job('test', '03:03', '03:17'), job('publish', '03:20', '03:30')]
+        self.jobs[0]['steps'] = [job('Run deployment checks (ui)', '03:07', '03:12')]
+        self.previous = dict(id=42, run_number=28, run_attempt=1, created_at=at('02:00'))
+
+    @patch('scripts.ci_summary.api')
+    def test_only_previous_successful_push_with_publish(self, api):
+        # Skip a newer run and a successful docs push. Exclude report on both sides.
+        history = [dict(run_number=30), dict(id=44, run_number=28, run_attempt=1), dict(self.previous, run_number=25)]
+        docs = [job('publish', '02:02', '02:04', 'skipped')]
+        prior = [job('test', '02:04', '02:11'), job('publish', '02:12', '02:22'), job('report', '02:23', '02:35')]
+        prior[0]['steps'] = [job('Run deployment checks (full)', '02:08', '02:10')]
+        api.side_effect = [dict(workflow_runs=history), dict(total_count=1, jobs=docs), dict(total_count=3, jobs=prior)]
+        result = summary(self.run_info, self.jobs, 'base')
+        self.assertIn('/workflows/7/runs?branch=main&event=push&status=success', api.call_args_list[0].args[0])
+        self.assertIn('/runs/42/attempts/1/jobs?', api.call_args.args[0])
+        self.assertIn('#25 对比（full → ui）', result)
+        self.assertIn('实际用时变化 **+8 秒**', result)
+        self.assertIn('累计运行器用时变化 **+7 秒**', result)
+
+    @patch('scripts.ci_summary.api')
+    def test_no_comparison_for_test_only_failures_or_retries(self, api):
+        for event in ('pull_request', 'workflow_dispatch', 'schedule'):
+            summary({**self.run_info, 'event': event}, self.jobs, 'base')
+        summary({**self.run_info, 'run_attempt': 2, 'run_started_at': at('03:00')}, self.jobs, 'base')
+        for status in ('failure', 'skipped'):
+            self.jobs[1]['conclusion'] = status
+            summary(self.run_info, self.jobs, 'base')
+        api.assert_not_called()
+
+    @patch('scripts.ci_summary.api')
+    def test_missing_or_incomplete_history_preserves_current_metrics(self, api):
+        for responses, note in [
+                ([OSError()], '无法获取历史'),
+                ([dict(workflow_runs=[])], '没有可比较的发布'),
+                ([dict(workflow_runs=[dict(self.previous, run_attempt=2)])], '包含重试'),
+                ([dict(workflow_runs=[self.previous]), dict(total_count=2, jobs=[])], '无法获取历史')]:
+            api.side_effect = responses
+            result = summary(self.run_info, self.jobs, 'base')
+            self.assertIn(note, result)
+            self.assertIn('0 分 30 秒', result)
+            self.assertIn('0 分 24 秒', result)
