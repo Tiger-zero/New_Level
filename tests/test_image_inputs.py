@@ -19,7 +19,7 @@ class InputTest(unittest.TestCase):
                          'deploy/postgres/healthcheck.sh'],
             'collaboration': ['collaboration/server.mjs', 'collaboration/package-lock.json',
                               'collaboration/.dockerignore', 'collaboration/Dockerfile'],
-            None: ['docs/example.png', 'README.md', 'server/backup_test.go', 'tests/e2e/workspace.mjs',
+            None: ['scripts/ci_summary.py', 'docs/example.png', 'README.md', 'server/backup_test.go', 'tests/e2e/workspace.mjs',
                    'collaboration/server.test.mjs', 'deploy/postgres/README.md'],
         }
         for wanted, paths in cases.items():

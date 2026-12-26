@@ -38,11 +38,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      tier: ${{ steps.changes.outputs.tier }}
+      tier: ${{ steps.checks.outputs.tier }}
       images: ${{ steps.images.outputs.plan }}
-      publish: ${{ steps.changes.outputs.publish }}
-      backup: ${{ steps.changes.outputs.backup }}
-      retention: ${{ steps.changes.outputs.retention }}
+      publish: ${{ steps.checks.outputs.publish }}
+      backup: ${{ steps.checks.outputs.backup }}
+      retention: ${{ steps.checks.outputs.retention }}
+      backend: ${{ steps.checks.outputs.backend }}
+      suites: ${{ steps.checks.outputs.suites }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -71,6 +73,12 @@ jobs:
           REBUILD_ALL: ${{ github.event_name == 'schedule' || inputs.mode == 'full' || inputs.rebuild_all == true }}
           PUBLISH: ${{ steps.changes.outputs.publish }}
         run: python3 -m scripts.publish_image plan
+      - name: Include checks for rebuilt services
+        id: checks
+        env:
+          SELECTION: ${{ steps.changes.outputs.selection }}
+          IMAGE_PLAN: ${{ steps.images.outputs.plan }}
+        run: python3 -m scripts.ci_plan --with-images
 
   test:
     needs: plan
@@ -79,7 +87,10 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:18.7-bookworm@sha256:d010eedf02d9fddccef1645e12d6ea4154b2b412606e130bc2149740613fcbc0
+        # An empty service image disables PostgreSQL for frontend-only tests.
+        image: >-
+          ${{ needs.plan.outputs.backend != 'false' &&
+              'postgres:18.7-bookworm@sha256:d010eedf02d9fddccef1645e12d6ea4154b2b412606e130bc2149740613fcbc0' || '' }}
         env:
           POSTGRES_PASSWORD: integration-test
         ports:
@@ -99,6 +110,7 @@ jobs:
             package-lock.json
             collaboration/package-lock.json
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        if: needs.plan.outputs.backend != 'false'
         with:
           go-version: '1.26.x'
           check-latest: true
@@ -106,6 +118,7 @@ jobs:
       - run: npm ci --prefix collaboration --no-audit --no-fund
       - run: npm test --prefix collaboration
       - name: Use matching PostgreSQL tools for backup and restore tests
+        if: needs.plan.outputs.backend != 'false'
         run: |
           # Reuse the production clients and their matching libpq, even on
           # runners that have an older PostgreSQL client installation.
@@ -121,6 +134,7 @@ jobs:
           echo "$client" >> "$GITHUB_PATH"
       - run: npm test
       - name: Run Go API, database and backup tests
+        if: needs.plan.outputs.backend != 'false'
         run: |
           go mod verify
           go vet ./...
@@ -258,6 +272,7 @@ jobs:
         if: matrix.check != 'deployment'
         env:
           THINKFLOW_SUITE: ${{ matrix.check }}
+          THINKFLOW_BROWSER_SUITES: ${{ needs.plan.outputs.suites }}
         run: .github/scripts/smoke.sh new-level:smoke new-level:postgres-smoke new-level:collaboration-smoke
       - name: Run deployment checks (${{ needs.plan.outputs.tier }})
         if: matrix.check == 'deployment'
