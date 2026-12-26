@@ -82,17 +82,33 @@ async function upload(file: File) {
 const noWriter = () => () => {}
 
 function SaveStatus({ writer, hasDrafts }: { writer: Writer; hasDrafts: boolean }) {
-  useSyncExternalStore(writer.subscribe, writer.getRevision)
-  const status = writer.paused ? '已暂停整页保存' : !writer.dirty && hasDrafts ? '有待找回的本机草稿' : writer.status
-  const warning = writer.error || writer.conflict || writer.storageError || hasDrafts
+  // React preserves a contenteditable selection by traversing the DOM on
+  // commit. Avoid two traversals through a long document for every IndexedDB
+  // write. Only the text and tooltip change during a burst of local edits.
+  const label = useRef<HTMLSpanElement>(null)
+  const warning = !!(writer.error || writer.conflict || writer.storageError || hasDrafts)
+  useSyncExternalStore(writer.subscribe, () =>
+    writer.error || writer.conflict || writer.storageError || writer.paused
+      ? writer.getRevision() : writer.saving ? 'saving' : writer.dirty ? 'dirty' : 'saved')
+  useLayoutEffect(() => {
+    const refresh = () => {
+      const span = label.current
+      if (!span || !span.parentElement) return
+      const text = writer.paused ? '已暂停整页保存' : !writer.dirty && hasDrafts ? '有待找回的本机草稿' : writer.status
+      const title = writer.storageError || writer.error || text
+      if (span.textContent !== text) span.textContent = text
+      if (span.parentElement.title !== title) span.parentElement.title = title
+    }
+    refresh()
+    return writer.subscribe(refresh)
+  }, [writer, hasDrafts])
   return (
     <span
       className={'ws-status' + (warning ? ' warn' : writer.saving ? ' saving' : '')}
       role="status"
-      title={writer.storageError || writer.error || status}
     >
       <Icon name={warning ? 'warning' : writer.saving ? 'circle' : writer.dirty ? 'file' : 'saved'} size={17} />
-      <span>{status}</span>
+      <span ref={label} />
     </span>
   )
 }
@@ -100,7 +116,8 @@ function SaveStatus({ writer, hasDrafts }: { writer: Writer; hasDrafts: boolean 
 function SaveAlerts({ writer, busy, downloadDraft, compare, saveCopy }: {
   writer: Writer; busy: boolean; downloadDraft: () => void; compare: () => void; saveCopy: () => void
 }) {
-  useSyncExternalStore(writer.subscribe, writer.getRevision)
+  useSyncExternalStore(writer.subscribe, () =>
+    writer.storageError || writer.error || writer.conflict || writer.paused ? writer.getRevision() : null)
   return <>
     {writer.storageError && (
       <div className="ws-notice" role="alert">

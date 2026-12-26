@@ -70,7 +70,8 @@ export function insertFootnote(state:EditorState, {doc,from,to}:NoteRange, reuse
   return tr.setSelection(TextSelection.create(tr.doc,caret)).setStoredMarks([]).setMeta('preventAutolink',true)
 }
 
-type Index = {notes:Notes, decorations:DecorationSet, last:Map<string,number>, repairs:Repair[]}
+type Labels = ReadonlyMap<string,Pick<Note,'id'|'number'|'text'>>
+type Index = {labels:Labels, readonly notes:Notes, decorations:DecorationSet, last:Map<string,number>, repairs:Repair[]}
 const key=new PluginKey<Index>('footnotes')
 
 function jump(view:EditorView,id:string,from?:number) {
@@ -123,29 +124,51 @@ function indexNotes(doc:PMNode,last=new Map<string,number>()):Index {
     if (at!=null && !refs.includes(at)) last.delete(id)
     const stamp=id+'-'+number
     items.push(Decoration.widget(pos+1,view=>noteButton(view,note),
-      {key:'note-back-'+stamp,side:-1,marks:[],stopEvent:()=>true}))
+      {key:'note-back-'+stamp,noteBack:id,side:-1,marks:[],stopEvent:()=>true}))
     const preview=note.text.slice(0,160)
     for (const ref of refs) {
       items.push(Decoration.widget(ref,(view,getPos)=>noteButton(view,note,getPos),
-        {key:'note-ref-'+stamp+preview,marks:[],stopEvent:()=>true}))
+        {key:'note-ref-'+stamp+preview,noteRef:id,marks:[],stopEvent:()=>true}))
       items.push(Decoration.inline(ref,ref+1,{class:'tf-note-marker','aria-hidden':'true'}))
     }
   }
-  return {notes,last,repairs,decorations:DecorationSet.create(doc,items)}
+  return {labels:notes,notes,last,repairs,decorations:DecorationSet.create(doc,items)}
 }
 
-// A single inline replacement in a block without markers cannot add,
-// reorder or remove notes. A marker anywhere in that block can join the
-// inserted text via an inclusive link, so let the normal scan handle it.
+// ProseMirror already maintains the exact widget positions. Resolve them
+// only when someone follows a reference. Keep no mapping history or previous
+// document here, even after thousands of consecutive keystrokes.
+function mappedIndex(labels:Labels, decorations:DecorationSet, last:Map<string,number>):Index {
+  let positions: Notes | undefined
+  return {
+    labels, decorations, last, repairs:[],
+    get notes() {
+      if (positions) return positions
+      positions = new Map()
+      for (const {id,number,text} of labels.values())
+        positions.set(id,{id,number,text,pos:0,refs:[]})
+      for (const {from,spec} of decorations.find()) {
+        if (spec.noteBack) positions.get(spec.noteBack)!.pos = from-1
+        if (spec.noteRef) positions.get(spec.noteRef)!.refs.push(from)
+      }
+      return positions
+    },
+  }
+}
+
+// A single inline replacement cannot change ordinals unless it touches
+// a marker. Include both neighboring characters: inclusive links can join
+// the replacement to a marker even if the marker itself wasn't replaced.
 function canMapNotes(tr:Transaction, old:Index) {
   const step=tr.steps[0]
   if (old.repairs.length || tr.steps.length!==1 || !(step instanceof ReplaceStep) ||
       step.slice.openStart || step.slice.openEnd) return false
-  const from=tr.before.resolve(step.from)
-  if (!from.parent.isTextblock || !from.sameParent(tr.before.resolve(step.to)) ||
-      from.parent.type.name==='footnote') return false
-  return !step.slice.content.content.some(n=>!n.isInline || n.text?.includes(noteMarker)) &&
-    !from.parent.content.content.some(n=>n.text?.includes(noteMarker))
+  const from=tr.before.resolve(step.from), to=tr.before.resolve(step.to)
+  if (!from.parent.isTextblock || !from.sameParent(to) || from.parent.type.name==='footnote' ||
+      step.slice.content.content.some(n=>!n.isInline || n.text?.includes(noteMarker))) return false
+  if (!from.parent.content.content.some(n=>n.text?.includes(noteMarker))) return true
+  return !from.parent.textBetween(Math.max(0,from.parentOffset-1),
+    Math.min(from.parent.content.size,to.parentOffset+1)).includes(noteMarker)
 }
 
 export function footnotePlugin() {
@@ -163,19 +186,15 @@ export function footnotePlugin() {
           if (!next.deleted) mapped.set(id,next.pos)
         }
         if (!canMapNotes(tr,old)) return indexNotes(tr.doc,mapped)
-        if (!old.notes.size || tr.before.content.size===tr.doc.content.size) return old
-        const notes:Notes=new Map()
-        for (const [id,note] of old.notes) {
-          notes.set(id,{...note,pos:tr.mapping.map(note.pos),refs:note.refs.map(pos=>tr.mapping.map(pos))})
-        }
-        return {notes,last:mapped,repairs:[],decorations:old.decorations.map(tr.mapping,tr.doc)}
+        if (!old.labels.size || tr.before.content.size===tr.doc.content.size) return old
+        return mappedIndex(old.labels, old.decorations.map(tr.mapping,tr.doc), mapped)
       },
     },
     // Tiptap links are inclusive. After revisiting a note at the end of a
     // paragraph, ordinary typing must not extend the hidden marker's link.
     appendTransaction(transactions,_old,state) {
       const index=key.getState(state)
-      if (!index?.notes.size) return
+      if (!index?.labels.size) return
       // Browser DOM edits (including IME commits) and remote Yjs updates
       // can supply explicit marks and bypass storedMarks. Split only mixed
       // text runs pointing at real footnotes, keeping all other styles.
@@ -187,9 +206,9 @@ export function footnotePlugin() {
       if (state.storedMarks || !state.selection.empty ||
           !transactions.some(t=>t.selectionSet || t.docChanged)) return
       const {$from}=state.selection
-      if (!$from.nodeBefore?.text?.endsWith(noteMarker) && !$from.nodeAfter?.text?.startsWith(noteMarker)) return
       const href=$from.marks().find(m=>m.type.name==='link')?.attrs.href
-      if (typeof href==='string' && href.startsWith('#b-') && key.getState(state)?.notes.has(href.slice(3)))
+      if (typeof href!=='string' || !href.startsWith('#b-') || !index.labels.has(href.slice(3))) return
+      if ($from.nodeBefore?.text?.endsWith(noteMarker) || $from.nodeAfter?.text?.startsWith(noteMarker))
         return state.tr.removeStoredMark(state.schema.marks.link).setMeta('addToHistory',false)
     },
     props:{decorations:state=>key.getState(state)?.decorations},

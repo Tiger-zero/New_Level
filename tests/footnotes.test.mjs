@@ -114,3 +114,60 @@ test('单步插入引用、链接续写与撤销后，脚注编号与链接格�
   assert(undo(state,tr=>{state=state.apply(tr)}))
   assert.deepEqual(plugin.getState(state).notes,notesOf(state.doc))
 })
+
+test('长文连续输入复用脚注装饰，访问时才解析嵌套、相邻和复用引用的精确位置', t=>{
+  const plugin=footnotePlugin(), noteId=id(), unused=id()
+  const mark=schema.mark('link',{href:'#b-'+noteId})
+  const nested=schema.node('paragraph',{id:id()},[schema.text('正文之前'),schema.text('※※',[mark])])
+  const repeated=schema.node('paragraph',{id:id()},[schema.text('后文'),schema.text('※',[mark])])
+  const doc=schema.node('doc',null,[
+    schema.node('blockquote',null,[nested]),...Array.from({length:100},()=>paragraph('另一段')),
+    repeated,schema.node('footnote',{id:noteId},schema.text('说明')),schema.node('footnote',{id:unused}),
+  ])
+  let state=EditorState.create({doc,plugins:[plugin]})
+  const first=plugin.getState(state)
+  const second=first.notes.get(noteId).refs[1]
+  state=state.apply(state.tr.setMeta(plugin,{id:noteId,from:second}))
+  const original=first.decorations.find().map(d=>d.type)
+  const find=t.mock.method(Object.getPrototypeOf(first.decorations),'find')
+  for (let i=0;i<40;i++) state=state.apply(state.tr.insertText('新',3))
+  const index=plugin.getState(state)
+  assert.equal(find.mock.callCount(),0)
+  assert.equal(index.labels,first.labels)
+  assert.equal(index.last.get(noteId),second+40)
+  assert.deepEqual(index.notes,notesOf(state.doc))
+  assert.equal(index.notes.get(noteId).refs[1],second+40)
+  assert.equal(find.mock.callCount(),1)
+  assert.equal(first.notes.get(noteId).refs[1],second)
+  const mapped=index.decorations.find()
+  assert.equal(mapped.length,original.length)
+  mapped.forEach((d,i)=>assert.equal(d.type,original[i]))
+})
+
+test('相邻插删、跨步修改和撤销后，脚注位置与全量重建相同，删除跳转点会清除返回位置',()=>{
+  const plugin=footnotePlugin(), noteId=id()
+  const mark=schema.mark('link',{href:'#b-'+noteId})
+  const cited=schema.node('paragraph',{id:id()},[schema.text('甲乙丙'),schema.text('※※',[mark])])
+  const doc=schema.node('doc',null,[cited,paragraph('另段'),schema.node('footnote',{id:noteId},schema.text('说明'))])
+  let state=EditorState.create({doc,plugins:[plugin,history()]})
+  const apply=tr=>{
+    state=state.apply(tr)
+    const index=plugin.getState(state)
+    const expected=notesOf(state.doc)
+    assert.deepEqual(index.notes,expected)
+    const note=expected.get(noteId), widgets=index.decorations.find()
+    assert.deepEqual(widgets.filter(d=>d.spec.noteRef===noteId).map(d=>d.from),note.refs)
+    assert.equal(widgets.find(d=>d.spec.noteBack===noteId).from,note.pos+1)
+    return note.refs
+  }
+  const refs=apply(state.tr.insertText('改',2))
+  apply(state.tr.setMeta(plugin,{id:noteId,from:refs[1]}))
+  const after=apply(state.tr.insert(refs[1],schema.text('续',[mark])))
+  assert.equal(state.doc.firstChild.child(2).marks.length,0)
+  assert.equal(plugin.getState(state).last.get(noteId),after[1])
+  const moved=apply(state.tr.delete(1,after[0]).insertText('前言',1))
+  assert.equal(plugin.getState(state).last.get(noteId),moved[1])
+  apply(state.tr.delete(moved[1],moved[1]+1))
+  assert.equal(plugin.getState(state).last.has(noteId),false)
+  assert(undo(state,apply))
+})
