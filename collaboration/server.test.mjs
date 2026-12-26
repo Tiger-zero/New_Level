@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
+import { gunzipSync } from 'node:zlib'
 import { once } from 'node:events'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -12,17 +13,23 @@ test('ambiguous commit reloads every peer and replays once', { timeout: 15000 },
   const room = randomUUID() + ':' + randomUUID()
   const ticket = () => randomBytes(32).toString('base64url')
   const secret = ticket()
-  let seq = 0, joins = 0, state = ''
+  let seq = 0, joins = 0, state = '', compressed = 0
   let doc = { type: 'doc', content: [
     { type: 'paragraph', attrs: { id: randomUUID() }, content: [{ type:'text', text:'起点' }] },
   ] }
   const app = createServer(async (request, response) => {
-    let body = ''
-    for await (const chunk of request) body += chunk
-    const req = JSON.parse(body)
+    const chunks = []
+    for await (const chunk of request) chunks.push(chunk)
+    const body = Buffer.concat(chunks)
+    const gzip = request.headers['content-encoding'] === 'gzip'
+    const req = JSON.parse(gzip ? gunzipSync(body) : body)
+    if (gzip) compressed++
     assert.equal(req.room,room)
     assert.equal(request.headers.authorization,'Bearer ' + secret)
-    if (req.action === 'join') joins++
+    if (req.action === 'join') {
+      assert.equal(req.stateOnly, true)
+      joins++
+    }
     if (req.action === 'commit') {
       assert.equal(req.seq,seq)
       seq++
@@ -30,7 +37,7 @@ test('ambiguous commit reloads every peer and replays once', { timeout: 15000 },
       state = req.state
       if (seq === 1) return response.writeHead(503).end()
     }
-    response.end(JSON.stringify({ seq, version: 1, doc, state, permit: ticket() }))
+    response.end(JSON.stringify({ seq, version: 1, doc: state ? undefined : doc, state, gzip: true, permit: ticket() }))
   })
   app.listen(0, '127.0.0.1')
   await once(app,'listening')
@@ -75,4 +82,10 @@ test('ambiguous commit reloads every peer and replays once', { timeout: 15000 },
   await until(() => clients.every(done) && text(a).toString() === '乙甲起点')
   assert.equal(seq,2)
   assert.equal(doc.content[0].content[0].text,'乙甲起点')
+  assert.equal(compressed,0)
+  const long = '正文'.repeat(25000)
+  text(a).insert(0,long)
+  await until(() => clients.every(done) && text(b).toString() === long + '乙甲起点')
+  assert.equal(compressed,1)
+  assert.equal(doc.content[0].content[0].text,long + '乙甲起点')
 })

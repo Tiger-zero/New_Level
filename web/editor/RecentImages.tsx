@@ -15,7 +15,7 @@ export default function RecentImages({ insert, close }: { insert: (item: Picture
       !images ? <p role="status">加载中…</p> : !images.length ? <p>上传过的图片会显示在这里。</p> :
       <div className="tf-gallery">{images.map(item =>
         <button key={item.id} onClick={() => insert(item)} title={item.name}>
-          <img loading="lazy" src={'/api/assets/'+item.id} alt="" />
+          <img loading="lazy" decoding="async" src={'/api/assets/'+item.id+'?thumbnail=1'} alt="" />
           <span>{item.name}</span>
         </button>)}
       </div>}

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -144,7 +145,13 @@ func (a *App) serveAsset(w http.ResponseWriter, r *http.Request, row pgx.Row) er
 		w.Header().Set("X-Asset-Type", kind)
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
-	http.ServeContent(w, r, name, info.ModTime(), f)
+	var content io.ReadSeeker = f
+	if r.URL.Query().Get("thumbnail") == "1" {
+		if data := a.thumbnails.get(r.Context(), f, sha, kind, size); data != nil {
+			content = bytes.NewReader(data)
+		}
+	}
+	http.ServeContent(w, r, name, info.ModTime(), content)
 	return nil
 }
 

@@ -67,8 +67,21 @@ func (a *App) validateDoc(raw []byte) error {
 }
 
 func inspectDocument(raw json.RawMessage, assignIDs bool) (document, error) {
+	return inspectWrite(raw, assignIDs, false)
+}
+
+func inspectWrite(raw json.RawMessage, assignIDs, guest bool) (document, error) {
 	var root editorNode
-	if json.Unmarshal(raw, &root) != nil || root.Type != "doc" || len(root.Content) == 0 || len(root.Marks) > 0 || root.Text != "" {
+	if json.Unmarshal(raw, &root) != nil {
+		return document{}, fail(400, "文档格式不正确")
+	}
+	return inspectTree(root, raw, assignIDs, guest)
+}
+
+// Validate and index the same tree. A patched tree has no original encoding,
+// and an unchanged collaborative tree must preserve its exact block IDs.
+func inspectTree(root editorNode, raw json.RawMessage, assignIDs, guest bool) (document, error) {
+	if root.Type != "doc" || len(root.Content) == 0 || len(root.Marks) > 0 || root.Text != "" {
 		return document{}, fail(400, "文档格式不正确")
 	}
 	v := docInspector{blockIDs: make(map[string]bool), assetIDs: make(map[string]bool), assignIDs: assignIDs}
@@ -77,7 +90,10 @@ func inspectDocument(raw json.RawMessage, assignIDs bool) (document, error) {
 			return document{}, err
 		}
 	}
-	if assignIDs {
+	if guest && !safeSharedNode(root) {
+		return document{}, fail(400, "分享正文包含不支持的属性或过大的表格")
+	}
+	if assignIDs || raw == nil {
 		var err error
 		raw, err = json.Marshal(root)
 		if err != nil {

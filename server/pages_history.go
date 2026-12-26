@@ -44,9 +44,13 @@ func insertVersion(ctx context.Context, tx pgx.Tx, owner, id string, version int
         VALUES($1,$2,$3,NULLIF($4,''),NULLIF($5,''),$6)`, id, version, doc.raw, request.key, request.hash, request.guest); err != nil {
 		return err
 	}
-	if len(doc.assets) > 0 {
+	return linkVersionAssets(ctx, tx, owner, id, version, doc.assets)
+}
+
+func linkVersionAssets(ctx context.Context, tx pgx.Tx, owner, id string, version int, assets []string) error {
+	if len(assets) > 0 {
 		_, err := tx.Exec(ctx, `INSERT INTO version_assets(page_id,version,asset_id)
-            SELECT $1,$2,unnest($3::text[]::uuid[])`, id, version, doc.assets)
+            SELECT $1,$2,unnest($3::text[]::uuid[])`, id, version, assets)
 		if err != nil {
 			return err
 		}
@@ -54,7 +58,7 @@ func insertVersion(ctx context.Context, tx pgx.Tx, owner, id string, version int
 		_, err = tx.Exec(ctx, `UPDATE assets SET used_at=now()
             WHERE id=ANY($3::text[]::uuid[]) AND owner_id=$4 AND NOT EXISTS
             (SELECT 1 FROM version_assets WHERE page_id=$1 AND version=$2 AND asset_id=assets.id)`,
-			id, version-1, doc.assets, owner)
+			id, version-1, assets, owner)
 		return err
 	}
 	return nil

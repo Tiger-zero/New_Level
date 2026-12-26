@@ -21,6 +21,7 @@ import (
 )
 
 type App struct {
+	thumbnails                               thumbnailCache
 	db                                       *pgxpool.Pool
 	databaseURL, assetDir, backupDir, origin string
 	maxUpload                                int64

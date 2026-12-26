@@ -1,4 +1,6 @@
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+import { gzip } from 'node:zlib'
 import { timingSafeEqual } from 'node:crypto'
 import { MessageType, Server } from '@hocuspocus/server'
 import { createDecoder, readVarString, readVarUint } from 'lib0/decoding'
@@ -13,11 +15,19 @@ const authorization = 'Bearer ' + secret
 const colors = ['#1466bc', '#b84b22', '#7b48bf', '#00836b', '#ba3470', '#806313', '#405ac0', '#257984']
 const rooms = new WeakMap()
 
+const compress = promisify(gzip)
+
 async function call(action, context, data) {
+  const headers = { Authorization: authorization, 'Content-Type': 'application/json' }
+  let body = JSON.stringify({ action, room: context.room, ticket: context.ticket, ...data })
+  // Older app images and small edits keep the existing JSON transport.
+  if (context.gzip && action === 'commit' && Buffer.byteLength(body) >= 256 * 1024) {
+    body = await compress(body, { level: 1 })
+    headers['Content-Encoding'] = 'gzip'
+  }
   const res = await fetch(endpoint, {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
-    headers: { Authorization: authorization, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action, room: context.room, ticket: context.ticket, ...data }),
+    headers, body,
   })
   if (!res.ok) {
     await res.body?.cancel()
@@ -128,8 +138,8 @@ export const server = new Server({
   },
   async onAuthenticate({ token, documentName: room }) {
     if (!/^[\da-f-]{36}:[\da-f-]{36}$/.test(room) || !/^[\w-]{43}$/.test(token)) throw new Error('Invalid ticket')
-    const join = await call('join', { room, ticket: token })
-    return { room, ticket: join.permit, guest: join.guest, join }
+    const join = await call('join', { room, ticket: token }, { stateOnly: true })
+    return { room, ticket: join.permit, guest: join.guest, gzip: join.gzip, join }
   },
   async onLoadDocument({ document, context }) {
     const { seq, version } = context.join

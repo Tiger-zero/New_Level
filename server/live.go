@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/subtle"
 	"encoding/base64"
@@ -184,8 +185,11 @@ func (a *App) liveTicket(w http.ResponseWriter, r *http.Request) error {
 	return respond(w, 200, M{"room": g.room, "ticket": ticket})
 }
 
+const liveRequestLimit = 40 << 20 // JSON document plus a base64-encoded Yjs snapshot
+
 type liveRequest struct {
 	Action, Ticket, Room string
+	StateOnly            bool
 	Seq                  *int64
 	Doc                  json.RawMessage
 	State                []byte
@@ -194,6 +198,19 @@ type liveRequest struct {
 func (a *App) liveInternal(w http.ResponseWriter, r *http.Request) error {
 	if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+a.live.secret)) != 1 {
 		return fail(403, "协作服务验证失败")
+	}
+	// Bound both the wire body (in routes) and the decompressed JSON.
+	switch r.Header.Get("Content-Encoding") {
+	case "gzip":
+		reader, err := gzip.NewReader(r.Body)
+		if err != nil {
+			return fail(400, "协作数据压缩格式无效")
+		}
+		defer reader.Close()
+		r.Body = http.MaxBytesReader(w, reader, liveRequestLimit)
+	case "", "identity":
+	default:
+		return fail(415, "不支持的协作数据编码")
 	}
 	var b liveRequest
 	if err := decode(r, &b); err != nil {
@@ -214,10 +231,11 @@ func (a *App) liveInternal(w http.ResponseWriter, r *http.Request) error {
 		result = M{}
 		switch b.Action {
 		case "join":
-			if err = room.snapshot(ctx, tx, result); err != nil {
+			if err = room.snapshot(ctx, tx, result, b.StateOnly); err != nil {
 				return err
 			}
 			result["guest"] = g.guest
+			result["gzip"] = true
 		case "check":
 		case "commit", "checkpoint":
 			if b.Seq == nil || *b.Seq != room.seq {
@@ -226,7 +244,7 @@ func (a *App) liveInternal(w http.ResponseWriter, r *http.Request) error {
 			if b.Action == "commit" {
 				err = room.commit(ctx, tx, b, g.guest)
 			} else {
-				err = room.checkpoint(ctx, tx)
+				err = room.checkpointIndexed(ctx, tx)
 			}
 			if err != nil {
 				return err

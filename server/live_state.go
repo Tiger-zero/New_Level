@@ -42,15 +42,20 @@ func authorizeRoom(ctx context.Context, tx pgx.Tx, g liveGrant) (liveRoom, error
 	return room, err
 }
 
-func (room liveRoom) snapshot(ctx context.Context, tx pgx.Tx, result M) error {
+func (room liveRoom) snapshot(ctx context.Context, tx pgx.Tx, result M, stateOnly bool) error {
 	var doc json.RawMessage
 	var state []byte
 	var dirty bool
-	err := tx.QueryRow(ctx, "SELECT COALESCE(d.pending,v.doc),d.state,d.pending IS NOT NULL"+currentPage+"WHERE p.id=$1", room.page).Scan(&doc, &state, &dirty)
+	// A returning Yjs client needs only the state. Do not detoast or send
+	// the equivalent JSON unless seeding a room or serving an older client.
+	err := tx.QueryRow(ctx, `SELECT CASE WHEN NOT $2 OR d.state IS NULL THEN COALESCE(d.pending,v.doc) END,
+        d.state,d.pending IS NOT NULL`+currentPage+"WHERE p.id=$1", room.page, stateOnly).Scan(&doc, &state, &dirty)
 	if err != nil {
 		return err
 	}
-	result["doc"] = doc
+	if doc != nil {
+		result["doc"] = doc
+	}
 	result["dirty"] = dirty
 	result["state"] = base64.StdEncoding.EncodeToString(state)
 	return nil
@@ -65,14 +70,11 @@ func (room *liveRoom) commit(ctx context.Context, tx pgx.Tx, b liveRequest, gues
 	}
 	// Never assign IDs here: the indexed JSON and the structures sent to
 	// Yjs peers must carry exactly the same block identities.
-	doc, err := inspectDocument(b.Doc, false)
+	doc, err := inspectWrite(b.Doc, false, guest)
 	if err != nil {
 		return err
 	}
 	if guest {
-		if err = validateSharedDocument(doc.raw); err != nil {
-			return err
-		}
 		if err = checkSharedAssets(ctx, tx, room.page, doc.assets); err != nil {
 			return err
 		}
@@ -90,6 +92,35 @@ func (room *liveRoom) commit(ctx context.Context, tx pgx.Tx, b liveRequest, gues
 		return err
 	}
 	_, err = tx.Exec(ctx, "UPDATE pages SET updated_at=now() WHERE id=$1", room.page)
+	return err
+}
+
+// Only liveInternal calls this after locking the page and checking the
+// room generation and sequence. commit indexed the exact pending tree and
+// its assets atomically. Promote it in PostgreSQL without a JSON round trip.
+// Recovery and room retirement still use the full checkpoint below.
+func (room *liveRoom) checkpointIndexed(ctx context.Context, tx pgx.Tx) error {
+	var assets []string
+	err := tx.QueryRow(ctx, `WITH batch AS (
+        UPDATE live_documents SET pending=NULL,guest=false,asset_ids='{}'
+        WHERE page_id=$1 AND seq=$2 AND pending IS NOT NULL
+        RETURNING OLD.pending,OLD.guest,OLD.asset_ids
+    ), saved AS (
+        INSERT INTO page_versions(page_id,version,doc,guest)
+        SELECT $1,$3,pending,guest FROM batch RETURNING version
+    )
+    SELECT asset_ids::text[] FROM batch,saved`, room.page, room.seq, room.version+1).Scan(&assets)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil // repeated checkpoint of the same accepted sequence
+	}
+	if err != nil {
+		return err
+	}
+	room.version++
+	if err = linkVersionAssets(ctx, tx, room.owner, room.page, room.version, assets); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, "UPDATE pages SET head_version=$2 WHERE id=$1", room.page, room.version)
 	return err
 }
 

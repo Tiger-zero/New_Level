@@ -147,7 +147,7 @@ func (a *App) routes(web fs.FS) http.Handler {
 			case "/api/setup", "/api/login":
 				limit = 8192
 			case "/api/live/internal":
-				limit = 40 << 20 // JSON document plus a base64-encoded Yjs snapshot
+				limit = liveRequestLimit
 			case "/api/assets":
 				limit = a.maxUpload + (1 << 20)
 			}
