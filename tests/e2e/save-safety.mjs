@@ -18,8 +18,10 @@ const doc = (...texts) => ({
   type: 'doc',
   content: texts.map(text => ({ type: 'paragraph', content: [{ type: 'text', text }] })),
 })
+// Reuse only the login cookie. Each test gets fresh browser storage and pages.
+let storageState
 async function fixture(t, ...texts) {
-  const context = await browser.newContext({ baseURL, viewport: desktop, serviceWorkers: 'block' })
+  const context = await browser.newContext({ baseURL, storageState, viewport: desktop, serviceWorkers: 'block' })
   t.after(() => context.close())
   const page = await context.newPage()
   page.setDefaultTimeout(8000)
@@ -28,7 +30,10 @@ async function fixture(t, ...texts) {
     assert(response.ok(), method + ' ' + path + ' HTTP ' + response.status())
     return response.json()
   }
-  await api('login', 'POST', { username, password })
+  if (!storageState) {
+    await api('login', 'POST', { username, password })
+    storageState = await context.storageState()
+  }
   const { id } = await api('pages', 'POST', { title: t.name + ' ' + randomUUID(), doc: doc(...texts) })
   const path = 'pages/' + id
   const button = name => page.getByRole('button', { name, exact: true })

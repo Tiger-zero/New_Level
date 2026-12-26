@@ -164,20 +164,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        if: matrix.platform == 'linux/amd64'
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            collaboration/package-lock.json
-      - name: Prepare browser regression tests for the production image
-        if: matrix.platform == 'linux/amd64'
-        run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          chrome=$(command -v google-chrome)
-          echo "CHROMIUM_PATH=$chrome" >> "$GITHUB_ENV"
       - name: Prepare native image directory
         run: mkdir -p "$RUNNER_TEMP/tested/$ARCH"
       - name: Build the production app on its native architecture
@@ -215,17 +201,66 @@ jobs:
               --label "org.opencontainers.image.version=$version" \
               --output "type=oci,dest=$RUNNER_TEMP/tested/$ARCH/$service.tar" "$context"
           done
-      - name: Load native archives and pull unchanged images by digest
-        run: python3 -m scripts.publish_image prepare
-      - name: Verify all three services on the native architecture
-        run: .github/scripts/smoke.sh new-level:smoke new-level:postgres-smoke new-level:collaboration-smoke
-      - name: Exercise writing, task planning and private reading workflows
-        if: matrix.platform == 'linux/amd64'
+      - name: Verify the three services on native ARM64
+        if: matrix.arch == 'arm64'
+        run: |
+          python3 -m scripts.publish_image prepare
+          .github/scripts/smoke.sh new-level:smoke new-level:postgres-smoke new-level:collaboration-smoke
+      # Include the plan even when all three images are reused and no tar exists.
+      - name: Record AMD64 candidate inputs
+        if: matrix.arch == 'amd64'
+        run: printf '%s\n' "$IMAGE_PLAN" > "$RUNNER_TEMP/tested/amd64/plan.json"
+      - name: Transfer native archives within this run
+        if: matrix.arch == 'amd64' || needs.plan.outputs.publish == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: native-${{ matrix.arch }}
+          path: ${{ runner.temp }}/tested/${{ matrix.arch }}/
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+          overwrite: true
+
+  verify:
+    needs: [plan, image]
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [core, features, deployment]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Prepare browser regression tests for the production image
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          chrome=$(command -v google-chrome)
+          echo "CHROMIUM_PATH=$chrome" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: native-amd64
+          path: ${{ runner.temp }}/tested/amd64
+      - name: Load the same AMD64 candidate and pinned dependencies
         env:
-          THINKFLOW_SUITE: features
+          IMAGE_PLAN: ${{ needs.plan.outputs.images }}
+          ARCH: amd64
+        run: |
+          cmp "$RUNNER_TEMP/tested/amd64/plan.json" - <<< "$IMAGE_PLAN"
+          python3 -m scripts.publish_image prepare
+      - name: Run browser checks in an isolated three-service project
+        if: matrix.check != 'deployment'
+        env:
+          THINKFLOW_SUITE: ${{ matrix.check }}
         run: .github/scripts/smoke.sh new-level:smoke new-level:postgres-smoke new-level:collaboration-smoke
       - name: Run deployment checks (${{ needs.plan.outputs.tier }})
-        if: matrix.platform == 'linux/amd64'
+        if: matrix.check == 'deployment'
         env:
           THINKFLOW_IMAGE: new-level:smoke
           THINKFLOW_POSTGRES_IMAGE: new-level:postgres-smoke
@@ -234,20 +269,17 @@ jobs:
           E2E_BACKUP_TRIGGER: ${{ needs.plan.outputs.backup }}
           E2E_WAIT_RETENTION: ${{ needs.plan.outputs.retention }}
         run: .github/scripts/deployment-tests.sh "$TIER"
-
-      - name: Transfer only tested images and digest receipts
-        if: needs.plan.outputs.publish == 'true'
+      - name: Record the verified AMD64 digests
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: tested-${{ matrix.arch }}
-          path: ${{ runner.temp }}/tested/${{ matrix.arch }}/
-          compression-level: 0
+          name: receipt-${{ matrix.check }}
+          path: ${{ runner.temp }}/tested/amd64/tested.json
           retention-days: 3
           if-no-files-found: error
           overwrite: true
 
   publish:
-    needs: [plan, test, image]
+    needs: [plan, test, image, verify]
     if: >-
       needs.plan.outputs.publish == 'true' &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
@@ -273,12 +305,16 @@ jobs:
         run: .github/scripts/install-crane.sh
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         with:
-          name: tested-amd64
+          name: native-amd64
           path: ${{ runner.temp }}/tested/amd64
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         with:
-          name: tested-arm64
+          name: native-arm64
           path: ${{ runner.temp }}/tested/arm64
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          pattern: receipt-*
+          path: ${{ runner.temp }}/tested
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}

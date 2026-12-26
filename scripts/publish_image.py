@@ -269,9 +269,17 @@ def prepare(plan, image, root, arch):
 
 
 def tested_digests(root, plan):
+    # Independent jobs upload only after their checks pass. Partial reruns
+    # must not combine receipts from different builds of the same commit.
+    def receipt_at(name):
+        return json.loads((root / name / 'tested.json').read_text())
+
+    amd64 = receipt_at('receipt-core')
+    for group in ('features', 'deployment'):
+        if receipt_at('receipt-' + group) != amd64:
+            raise ValueError(f'AMD64 {group} tested different images')
     digests = {s: {} for s in TAGS}
-    for arch in sorted(PLATFORMS):
-        receipt = json.loads((root / arch / 'tested.json').read_text())
+    for arch, receipt in [('amd64', amd64), ('arm64', receipt_at('arm64'))]:
         if receipt['arch'] != arch or receipt['plan'] != plan:
             raise ValueError(f'{arch} artifacts are not from this release plan')
         for service, item in plan['images'].items():

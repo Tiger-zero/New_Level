@@ -137,9 +137,11 @@ class ReleaseTest(unittest.TestCase):
         for arch in pub.PLATFORMS:
             digests = {s: item['digest'] or native_digest(s, item['sha'], arch)
                        for s, item in plan['images'].items()}
-            path = self.root / arch
-            path.mkdir(exist_ok=True)
-            (path / 'tested.json').write_text(json.dumps({'arch': arch, 'digests': digests, 'plan': plan}))
+            targets = ['arm64'] if arch == 'arm64' else ['receipt-core', 'receipt-features', 'receipt-deployment']
+            for target in targets:
+                path = self.root / target
+                path.mkdir(exist_ok=True)
+                (path / 'tested.json').write_text(json.dumps({'arch': arch, 'digests': digests, 'plan': plan}))
         return plan
 
     def publish(self, **options):
@@ -433,6 +435,22 @@ class ReleaseTest(unittest.TestCase):
         self.head = OLD
         self.assertEqual(self.publish().version, '0.00')
         self.assertEqual(self.registry.refs['latest'], app.digest)
+
+    def test_incomplete_or_mixed_parallel_checks_stop_upload(self):
+        for group in ('core', 'features', 'deployment'):
+            with self.subTest(group=group):
+                plan = self.candidate()
+                path = self.root / ('receipt-' + group) / 'tested.json'
+                receipt = json.loads(path.read_text())
+                path.unlink()
+                with self.assertRaises(FileNotFoundError):
+                    pub.publish(self.registry, plan, self.root)
+                receipt['digests']['app'] = native_digest('app', NEW, 'amd64')
+                path.write_text(json.dumps(receipt))
+                with self.assertRaisesRegex(ValueError, 'tested different images'):
+                    pub.publish(self.registry, plan, self.root)
+                self.assertFalse(self.registry.uploads)
+                self.assertFalse(self.git)
 
     def test_receipt_substitution_stops_upload(self):
         plan = self.candidate()

@@ -17,8 +17,10 @@ after(() => browser.close())
 const image = index => ({ name: 'image-' + index + '.png', mimeType: 'image/png', buffer: diagram(index) })
 const first = image(1), second = image(2)
 const upload = '**/api/assets'
+// Reuse only the login cookie. Each test gets fresh browser storage and pages.
+let storageState
 async function fixture(t) {
-  const context = await browser.newContext({ baseURL, serviceWorkers: 'block' })
+  const context = await browser.newContext({ baseURL, storageState, serviceWorkers: 'block' })
   t.after(() => context.close())
   const page = await context.newPage()
   page.setDefaultTimeout(12000)
@@ -27,7 +29,10 @@ async function fixture(t) {
     assert(response.ok(), path + ' HTTP ' + response.status())
     return response.json()
   }
-  await api('login', { username, password })
+  if (!storageState) {
+    await api('login', { username, password })
+    storageState = await context.storageState()
+  }
   async function create() {
     const title = '队列测试 ' + randomUUID()
     const content = ['甲', '乙', '丙'].map(text => ({ type: 'paragraph', content: [{ type: 'text', text }] }))
