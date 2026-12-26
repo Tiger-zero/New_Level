@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'release 在默认分支全量测试后发布，其他选项只测试'
+        description: 'release 在默认分支全量测试后发布，full 全测并刷新本分支构建缓存，其他选项只测试'
         type: choice
         default: release
         options: [release, full, editor, ui]
@@ -186,10 +186,11 @@ jobs:
             org.opencontainers.image.version=${{ fromJSON(env.IMAGE_PLAN).images.app.version }}
           cache-from: type=gha,scope=app-${{ runner.arch }}
           # Exporting every intermediate layer can cost more than a cold build.
-          # Let the weekly check (or a manual full check on main) refresh them.
+          # A manual full check can also warm the selected branch. GitHub
+          # isolates refs, so a branch/PR cannot populate main's cache.
           cache-to: >-
             ${{ (github.event_name == 'schedule' ||
-                (github.event_name == 'workflow_dispatch' && inputs.mode == 'full' && github.ref == 'refs/heads/main'))
+                (github.event_name == 'workflow_dispatch' && inputs.mode == 'full' && startsWith(github.ref, 'refs/heads/')))
                 && format('type=gha,scope=app-{0},mode=max,ignore-error=true', runner.arch) || '' }}
         env:
           DOCKER_BUILD_RECORD_UPLOAD: 'false'

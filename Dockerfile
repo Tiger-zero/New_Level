@@ -15,14 +15,17 @@ FROM scratch AS webdist
 COPY --from=web /build/dist/ /dist/
 
 FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS backend
+WORKDIR /go/src/thinkflow
+# Only production Go inputs and the embedded files affect compilation.
+COPY go.mod go.sum *.go ./
+COPY server/ server/
+COPY migrations/ migrations/
 ARG TARGETOS TARGETARCH
-RUN --mount=type=bind,target=/src \
-    --mount=type=bind,from=webdist,source=/dist,target=/go/src/thinkflow/dist \
+RUN --mount=type=bind,from=webdist,source=/dist,target=/go/src/thinkflow/dist \
     --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     --mount=type=secret,id=npm_ca \
     if [ -r /run/secrets/npm_ca ]; then export SSL_CERT_FILE=/run/secrets/npm_ca; fi && \
-    cd /go/src/thinkflow && cp /src/*.go /src/go.mod /src/go.sum ./ && cp -R /src/server /src/migrations ./ && \
     go mod download && go mod verify && \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -tags production -trimpath -ldflags="-s -w" -o /out/thinkflow .
 

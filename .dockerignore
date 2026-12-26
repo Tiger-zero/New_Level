@@ -16,6 +16,9 @@ backup-export
 .testdata
 docs
 tests
+scripts
+deploy
+**/*_test.go
 *.md
 .github
 *.tar.gz
