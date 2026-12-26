@@ -137,8 +137,46 @@ export default function Backups() {
   useEffect(refresh, [])
   useEffect(() => {
     if (!data?.last?.running || busy || error) return
-    const timer = setTimeout(refresh, 5000)
-    return () => clearTimeout(timer)
+    const started = data.last.at
+    const controller = new AbortController()
+    const { signal } = controller
+    let pending = false, timer: number | undefined
+    const schedule = () => {
+      if (!signal.aborted && !document.hidden && navigator.onLine)
+        timer = window.setTimeout(check, 5000)
+    }
+    async function check() {
+      if (pending || signal.aborted) return
+      clearTimeout(timer)
+      if (document.hidden || !navigator.onLine) return
+      pending = true
+      try {
+        const { last } = await api<Pick<Overview, 'last'>>('backups/status', 'GET', undefined, signal)
+        if (signal.aborted) return
+        if (!last?.running || last.at !== started) {
+          refresh()
+          return
+        }
+      } catch (err) {
+        if (signal.aborted) return
+        if (err instanceof HttpError && (err.status === 403 || err.status === 401)) {
+          setError(err.message)
+          return
+        }
+        // Retry a transient status failure without rescanning the directory.
+      }
+      pending = false
+      schedule()
+    }
+    schedule()
+    document.addEventListener('visibilitychange', check)
+    window.addEventListener('online', check)
+    return () => {
+      controller.abort()
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', check)
+      window.removeEventListener('online', check)
+    }
   }, [data, busy, error])
 
   function create() {

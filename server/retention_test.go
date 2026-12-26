@@ -145,6 +145,14 @@ func TestRetentionHistory(t *testing.T) {
 	versions("?before=7&limit=2", 6, 5)
 	c.call(t, "GET", history+"?before=0", nil, 400)
 
+	usage := func(client pagesClient) impact {
+		t.Helper()
+		return parsePageResult[struct{ Usage impact }](t, client.call(t, "POST", "retention/preview", M{}, 200)).Usage
+	}
+	totalSize := usage(c)
+	if totalSize.Count != 8 || totalSize.Bytes <= 0 || usage(other) != (impact{}) {
+		t.Fatal("incorrect or cross-account capacity", totalSize)
+	}
 	estimate := preview(M{})
 	if estimate.Count != 2 || estimate.Bytes <= 0 {
 		t.Fatal(estimate)
@@ -172,6 +180,9 @@ func TestRetentionHistory(t *testing.T) {
 		}
 		total.Count += got.Count
 		total.Bytes += got.Bytes
+	}
+	if after := usage(c); after.Count != totalSize.Count-total.Count || after.Bytes != totalSize.Bytes-total.Bytes {
+		t.Fatalf("usage should reflect just the removed snapshots: %+v", after)
 	}
 	if total != estimate {
 		t.Fatalf("actual %+v vs preview %+v", total, estimate)

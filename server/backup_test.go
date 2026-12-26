@@ -145,6 +145,7 @@ func TestBackupAPI(t *testing.T) {
 	call(admin, "PUT", "", `{"enabled":true,"time":"00:00","keepDays":1,"timeZone":"UTC"}`, 200)
 	if err := a.backupSession(ctx, false, func(_ *pgx.Conn) error {
 		call(admin, "POST", "", "", 409)
+		call(admin, "PUT", "", `{"enabled":false,"time":"00:00","keepDays":5,"timeZone":"UTC"}`, 409)
 		id, err := a.runDueBackup(ctx)
 		if id != "" {
 			t.Fatal("timer started a second backup")
@@ -342,5 +343,99 @@ func TestBackupInterruptedRestoreBlocksStartup(t *testing.T) {
 	}
 	if err = target.migrate(ctx); err == nil || !strings.Contains(err.Error(), "整站恢复未完成") {
 		t.Fatal("incomplete restore must block startup", err)
+	}
+}
+
+// Hold the success receipt open after publication and automatic readback.
+// Ordinary writes must pass, but another backup or restore must still fail.
+func TestBackupPostPublicationWrites(t *testing.T) {
+	if _, err := exec.LookPath("pg_dump"); err != nil {
+		t.Skip("install pg_dump for backup tests")
+	}
+	a := testApp(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	backupSQL(t, a, `INSERT INTO users(username,password_hash) VALUES('owner','test');
+	    UPDATE backup_settings SET enabled=true,scheduled_time='00:00';
+	    CREATE FUNCTION pause_receipt() RETURNS trigger LANGUAGE plpgsql AS $$
+	    BEGIN PERFORM pg_advisory_xact_lock(792640); RETURN NEW; END $$;
+	    CREATE TRIGGER pause_receipt BEFORE UPDATE ON backup_runs
+	    FOR EACH ROW WHEN (NEW.ok) EXECUTE FUNCTION pause_receipt()`)
+	block, err := a.db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer block.Rollback(context.Background())
+	if _, err = block.Exec(ctx, "SELECT pg_advisory_xact_lock(792640)"); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	worker, stop := context.WithCancel(ctx)
+	defer stop()
+	go func() { _, err := a.runDueBackup(worker); done <- err }()
+	for {
+		var waiting bool
+		err = a.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_locks
+		      WHERE database=(SELECT oid FROM pg_database WHERE datname=current_database())
+		      AND locktype='advisory' AND objid=792640 AND NOT granted)`).Scan(&waiting)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			break
+		}
+		select {
+		case err = <-done:
+			t.Fatal("backup did not reach receipt", err)
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	if err := a.write(ctx, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE users SET username='after'")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = a.performBackup(ctx, false, ""); !errors.Is(err, errBackupBusy) {
+		t.Fatal("concurrent backup", err)
+	}
+	if err = a.backupCommand(ctx, []string{"restore", "missing"}); !errors.Is(err, errBackupBusy) {
+		t.Fatal("concurrent restore", err)
+	}
+
+	// Cancellation before journaling must preserve the immutable package
+	// for the existing reconciliation path, without retrying or expiring.
+	stop()
+	if err = <-done; err == nil {
+		t.Fatal("cancelled backup reported success")
+	}
+	if err = block.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// A cancelled pgx connection may finish closing asynchronously.
+	if _, err = a.db.Exec(ctx, "SELECT pg_advisory_xact_lock(792616)"); err != nil {
+		t.Fatal(err)
+	}
+	if next, err := a.runDueBackup(ctx); err != nil || next != "" {
+		t.Fatal("unexpected retry", next, err)
+	}
+	last, err := a.lastBackup(ctx)
+	if err != nil || last == nil || !last.OK || last.Running {
+		t.Fatal("failed reconciliation", last, err)
+	}
+	if _, err = exec.LookPath("pg_restore"); err != nil {
+		t.Skip("install pg_restore for restore test")
+	}
+	target := testEmptyApp(t)
+	target.backupDir = a.backupDir
+	if err = target.backupCommand(ctx, []string{"restore", last.ID}); err != nil {
+		t.Fatal(err)
+	}
+	var original, compressed bool
+	err = target.db.QueryRow(ctx, `SELECT (SELECT username FROM users)='owner',
+	    (SELECT attcompression='l' FROM pg_attribute WHERE attrelid='page_versions'::regclass AND attname='doc')
+	    = (SELECT 'lz4'=ANY(enumvals) FROM pg_settings WHERE name='default_toast_compression')`).Scan(&original, &compressed)
+	if err != nil || !original || !compressed {
+		t.Fatal("restore changed snapshot or compression policy", err)
 	}
 }

@@ -84,8 +84,15 @@ func (s backupStore) expireOld(ctx context.Context, conn *pgx.Conn, instance, la
 func (a *App) performBackup(ctx context.Context, automatic bool, admin string) (string, error) {
 	s := a.backupStorage()
 	var completed string
-	err := a.backupSession(ctx, true, func(conn *pgx.Conn) error {
+	err := a.backupSession(ctx, false, func(conn *pgx.Conn) error {
 		if recovered, err := s.reconcile(ctx, conn); err != nil || recovered && automatic {
+			return err
+		}
+
+		// Keep the backup session lock through reconciliation, readback,
+		// journal updates and expiry. Only the snapshot and publication
+		// require exclusive access to live database and attachment writes.
+		if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock(792614)"); err != nil {
 			return err
 		}
 
@@ -119,6 +126,13 @@ func (a *App) performBackup(ctx context.Context, automatic bool, admin string) (
 		}
 
 		hash, err := a.createBackup(ctx, conn, id, instance, automatic)
+		if err == nil {
+			// The published directory is self-contained and immutable.
+			// Closing the dedicated session also unlocks on every error path.
+			if _, err = conn.Exec(ctx, "SELECT pg_advisory_unlock(792614)"); err != nil {
+				return err // publication may have succeeded; reconcile next time
+			}
+		}
 		if err == nil && automatic {
 			_, err = s.verify(ctx, id, hash)
 		}

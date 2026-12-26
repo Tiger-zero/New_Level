@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { nextTaskUpdate, taskPoll } from './taskPoll'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { Editor } from '@tiptap/core'
 import { HocuspocusProvider } from '@hocuspocus/provider'
 import { Doc } from 'yjs'
@@ -118,34 +119,42 @@ export default function Tasks(props: Props) {
   const [over,setOver] = useState('')
   const [now,setNow] = useState(() => Date.now())
   const dragged = useRef<Task|null>(null)
-  const serial = useRef(0)
-  const refresh = useCallback(async () => {
-    const ticket = ++serial.current
-    try {
+  const feed = useRef<ReturnType<typeof taskPoll> | null>(null)
+  useEffect(() => {
+    const visible = () => !document.hidden && !dragged.current
+    const poll = taskPoll(async signal => {
       if (props.active?.dirty) await props.active.flush()
-      const result = await api<Task[]>('tasks')
-      if (ticket === serial.current) {
-        setTasks(result)
-        setNow(Date.now())
-      }
-    } catch {
-      if (ticket === serial.current) setError('无法读取待办，请检查网络后刷新。')
+      signal.throwIfAborted()
+      return api<Task[]>('tasks', 'GET', undefined, signal)
+    }, result => {
+      setTasks(result)
+      setNow(Date.now())
+    }, () => setError('无法读取待办，请检查网络后刷新。'), visible)
+    feed.current = poll
+    const focus = () => {
+      if (!visible()) return
+      setNow(Date.now())
+      void poll.refresh()
     }
-  },[props.active])
+    focus()
+    window.addEventListener('focus', focus)
+    document.addEventListener('visibilitychange', focus)
+    return () => {
+      poll.stop()
+      window.removeEventListener('focus', focus)
+      document.removeEventListener('visibilitychange', focus)
+    }
+  }, [props.active])
+  // A quiet server must not delay a local reminder or a calendar day change.
   useEffect(() => {
-    void refresh()
-    return () => { serial.current++ }
-  },[refresh])
-  useEffect(() => {
-    if (busy) return
-    const poll = () => { if (!document.hidden && !dragged.current) void refresh() }
-    const timer = window.setInterval(poll,8000)
-    window.addEventListener('focus',poll)
-    return () => { clearInterval(timer); window.removeEventListener('focus',poll) }
-  },[refresh,busy])
+    if (!tasks) return
+    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, nextTaskUpdate(tasks, now) - Date.now()))
+    return () => clearTimeout(timer)
+  }, [tasks, now])
   async function change(task: Task, patch:Partial<TaskFields>, reminder?:string|null) {
     if (busy) return
-    serial.current++
+    const poll = feed.current
+    poll?.pause()
     setBusy(true)
     setError('')
     let saved = false
@@ -164,7 +173,7 @@ export default function Tasks(props: Props) {
       setError(message)
       if (editing) throw new Error(message)
     } finally {
-      await refresh()
+      await poll?.resume()
       window.dispatchEvent(new Event('thinkflow:reminders'))
       setBusy(false)
     }
@@ -238,7 +247,7 @@ export default function Tasks(props: Props) {
   return <section className="task-center" data-view={view}>
     <div role="group" aria-label="视图">
       {views.map(([key,label])=><button key={key} aria-pressed={key===view} onClick={()=>switchView(key)}>{label}</button>)}
-      <button disabled={busy} onClick={()=>{setError(''); void refresh()}}>刷新</button>
+      <button disabled={busy} onClick={()=>{setError(''); void feed.current?.refresh()}}>刷新</button>
     </div>
     <div className="tf-filter">
       <input type="search" placeholder="搜索待办或来源页" aria-label="搜索待办或来源页" value={query}

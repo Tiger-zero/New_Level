@@ -99,6 +99,16 @@ func (a *App) setBackupPolicy(w http.ResponseWriter, r *http.Request) error {
 		return fail(400, "请检查备份时间、时区和保留天数（1–365）")
 	}
 	err := a.write(ctx, func(tx pgx.Tx) error {
+		// Expiry uses the policy captured at the start of the backup.
+		// Never acknowledge a new policy while the old one can still
+		// delete packages. Don't wait here: the job locks in reverse order.
+		var acquired bool
+		if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock(792616)").Scan(&acquired); err != nil {
+			return err
+		}
+		if !acquired {
+			return fail(409, errBackupBusy.Error())
+		}
 		var valid bool
 		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_timezone_names WHERE name=$1)", p.TimeZone).Scan(&valid); err != nil {
 			return err

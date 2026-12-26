@@ -10,7 +10,7 @@ const backup = { id: earlier, assets: 2, bytes: 24007, automatic: true, createdA
 const items = [backup]
 let policy = { enabled: false, time: '03:00', timeZone: 'Asia/Shanghai', keepDays: 7 }
 let last = null
-let failed = true
+let failed = true, lists = 0
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',
   args: ['--no-sandbox', '--disable-dev-shm-usage'],
@@ -25,7 +25,10 @@ try {
     if (path === '/api/pages') return route.fulfill({ json: [] })
     if (path === '/api/backups/status') return route.fulfill({ json: { last } })
     if (path === '/api/backups') {
-      if (req.method() === 'GET') return route.fulfill({ json: { policy, items, last } })
+      if (req.method() === 'GET') {
+        lists++
+        return route.fulfill({ json: { policy, items, last } })
+      }
       if (req.method() === 'PUT') {
         policy = req.postDataJSON()
         return route.fulfill({ json: policy })
@@ -78,9 +81,13 @@ try {
   await page.getByText('备份进行中', { exact: true }).waitFor()
   assert.ok(await button('立即备份').isDisabled())
   assert.equal(await page.getByText('上次备份失败').count(), 0)
+  const initialLists = lists
+  await page.waitForResponse('**/api/backups/status', { timeout: 9000 })
+  assert.equal(lists, initialLists)
   last = { ok: false, running: false, at: '2026-01-02T04:44:00Z', message: '备份中断，请手动补做。' }
   await page.getByText(/备份中断，请手动补做/).waitFor({ timeout: 12000 })
   assert.ok(await button('立即备份').isEnabled())
+  assert.equal(lists, initialLists + 1)
   console.log('PASS 备份运行中禁用重复操作，任务中断后面板自动刷新并允许补做')
 
   await button('立即备份').click()

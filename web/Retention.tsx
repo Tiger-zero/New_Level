@@ -4,6 +4,7 @@ import './retention.css'
 
 type Policy = { enabled: boolean; fullHours: number; hourlyDays: number }
 type Impact = { count: number; bytes: number }
+type Preview = Impact & { usage?: Impact }
 
 function checkImpact(result: Impact) {
   if (!Number.isSafeInteger(result?.count) || result.count < 0 || !Number.isFinite(result.bytes) || result.bytes < 0)
@@ -27,7 +28,7 @@ export default function Retention() {
   const [enabled, setEnabled] = useState(false)
   const [hours, setHours] = useState('')
   const [days, setDays] = useState('')
-  const [preview, setPreview] = useState<Impact>()
+  const [preview, setPreview] = useState<Preview>()
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState('')
   const [message, setMessage] = useState('')
@@ -132,6 +133,7 @@ export default function Retention() {
           更早的版本按天保留最新一份。时间按 UTC 划分。</p>
       )}
       <p>始终保留当前版本、手动标记的版本和所有附件，跳过回收站。</p>
+      {preview?.usage && <p>当前账号的正文快照共 {describe(preview.usage)}，含当前版本，不含回收站、附件和索引。</p>}
       <div className="retention-result" role="status">
         {busy || message || (preview && (preview.count
           ? `预计清理 ${describe(preview)}。`
@@ -157,7 +159,9 @@ export default function Retention() {
             {(!preview || !changed) && (
               <button className={needsPreview || (!changed && !preview) ? 'ws-primary' : ''} disabled={!!busy || !!invalid}
                 onClick={() => request('正在计算清理范围…', async () => {
-                  setPreview(checkImpact(await api<Impact>('retention/preview', 'POST', { fullHours, hourlyDays })))
+                  const result = await api<Preview>('retention/preview', 'POST', { fullHours, hourlyDays })
+                  if (result?.usage) checkImpact(result.usage)
+                  setPreview(checkImpact(result))
                 })}>
                 {preview ? '重新预览' : '预览清理'}
               </button>

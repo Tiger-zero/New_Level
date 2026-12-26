@@ -11,6 +11,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Tiger-zero/New_Level/migrations"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -120,7 +121,8 @@ func (a *App) createBackup(ctx context.Context, conn *pgx.Conn, id, instance str
 	}
 	archive := filepath.Join(dir, "database.dump")
 	if err = a.pgTool(ctx, "pg_dump", "--format=custom", "--no-owner", "--no-acl",
-		"--exclude-table-data=public.auth_sessions", "--snapshot", snapshot, "--file", archive); err != nil {
+		// The restore host may be built without the source's TOAST codec.
+		"--no-toast-compression", "--exclude-table-data=public.auth_sessions", "--snapshot", snapshot, "--file", archive); err != nil {
 		return "", err
 	}
 	assets, err := listBackupAssets(ctx, tx)
@@ -263,6 +265,16 @@ func (a *App) restoreBackup(ctx context.Context, conn *pgx.Conn, id string) erro
 		// pending edits. Upgrade under the existing restore barrier before
 		// recording those edits as immutable versions.
 		if err = applyMigrations(ctx, tx); err != nil {
+			return err
+		}
+		// A current backup already records this migration, but pg_dump
+		// intentionally omits host-specific compression settings. Reapply
+		// the idempotent policy against the target's available codecs.
+		compression, err := migrations.SQL.ReadFile("016_history_compression.sql")
+		if err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, string(compression)); err != nil {
 			return err
 		}
 		if err = a.recoverLive(ctx, tx); err != nil {

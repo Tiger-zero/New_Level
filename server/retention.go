@@ -40,18 +40,24 @@ const retentionFields = "retention_enabled, retention_full_hours, retention_hour
 
 // Include pinned versions when ranking, but never delete pinned or current snapshots.
 // A NULL hour makes a separate daily bucket even when the hourly bucket is midnight.
-const candidatesSQL = `WITH ranked AS (
- SELECT v.page_id,v.version,v.pinned,p.head_version,pg_column_size(v.doc) AS bytes,
+// Materialize narrow metadata so ranking never has to sort JSONB bodies.
+// The preview also aggregates capacity from the same per-account scan.
+const versionSizesSQL = `WITH sizes AS MATERIALIZED (
+ SELECT v.page_id,v.version,v.created_at,v.pinned,p.head_version,pg_column_size(v.doc) AS bytes
+ FROM page_versions v JOIN pages p ON p.id=v.page_id WHERE p.owner_id=$1 AND p.deleted_at IS NULL`
+const candidatesSQL = `), ranked AS (
+ SELECT v.*,
  row_number() OVER (PARTITION BY v.page_id,(v.created_at AT TIME ZONE 'UTC')::date,
  CASE WHEN v.created_at >= now()-$3::int*interval '24 hours' THEN extract(hour FROM v.created_at AT TIME ZONE 'UTC') END
  ORDER BY v.created_at DESC,v.version DESC) AS position
- FROM page_versions v JOIN pages p ON p.id=v.page_id WHERE p.owner_id=$1 AND p.deleted_at IS NULL
- AND v.created_at < now()-$2::int*interval '1 hour'
+ FROM sizes v WHERE v.created_at < now()-$2::int*interval '1 hour'
 ), candidates AS (
  SELECT page_id,version,bytes FROM ranked WHERE position>1 AND NOT pinned AND version<>head_version
 ) `
 const retentionTotals = "SELECT count(*),COALESCE(sum(bytes),0) "
-const pruneSQL = candidatesSQL + `, removed AS (
+const previewSQL = versionSizesSQL + candidatesSQL + `SELECT * FROM
+ (` + retentionTotals + `FROM candidates) c CROSS JOIN (` + retentionTotals + `FROM sizes) s`
+const pruneSQL = versionSizesSQL + ` AND v.created_at < now()-$2::int*interval '1 hour'` + candidatesSQL + `, removed AS (
  DELETE FROM page_versions v USING candidates c WHERE v.page_id=c.page_id AND v.version=c.version
  RETURNING v.page_id,v.version,v.request_key,v.request_hash,c.bytes
 ), receipts AS (
@@ -128,7 +134,13 @@ func (a *App) reviewRetention(w http.ResponseWriter, r *http.Request) error {
 			}
 			p = &current
 		}
-		err = a.db.QueryRow(ctx, candidatesSQL+retentionTotals+"FROM candidates", owner, p.FullHours, p.HourlyDays).Scan(&result.Count, &result.Bytes)
+		var usage impact
+		err = a.db.QueryRow(ctx, previewSQL, owner, p.FullHours, p.HourlyDays).
+			Scan(&result.Count, &result.Bytes, &usage.Count, &usage.Bytes)
+		if err != nil {
+			return err
+		}
+		return respond(w, 200, M{"count": result.Count, "bytes": result.Bytes, "usage": usage})
 	}
 	if err != nil {
 		return err
