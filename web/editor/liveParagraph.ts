@@ -1,8 +1,8 @@
 import type { Node } from '@tiptap/pm/model'
-import { Plugin, PluginKey, type Transaction } from '@tiptap/pm/state'
+import { Plugin, PluginKey, TextSelection, type Selection, type Transaction } from '@tiptap/pm/state'
 import { ReplaceStep } from '@tiptap/pm/transform'
 import { getRelativeSelection, updateYFragment, ySyncPluginKey, type ProsemirrorBinding } from '@tiptap/y-tiptap'
-import { XmlElement, XmlText } from 'yjs'
+import { createRelativePositionFromTypeIndex, XmlElement, XmlText } from 'yjs'
 
 const key = new PluginKey('live-paragraph')
 
@@ -33,7 +33,27 @@ function paragraph(binding: ProsemirrorBinding, tr: Transaction) {
   const text = element.length ? element.get(0) : undefined
   if (element.length > 1 || (text && !(text instanceof XmlText)) ||
       (text?.length ?? 0) !== before.content.size) return
-  return { element, after }
+  return { element, after, index }
+}
+
+// In one mapped text run the cursor offset already is the Y.XmlText offset.
+// Match y-tiptap's left association and absolute fallbacks without walking
+// from the document root separately for the anchor and head. An empty
+// paragraph can retain a deleted text run, so let the library resolve it.
+function paragraphCaret(binding: ProsemirrorBinding, target: NonNullable<ReturnType<typeof paragraph>>, selection: Selection) {
+  const cursor = selection instanceof TextSelection ? selection.$cursor : null
+  const {element, after, index} = target
+  if (!cursor || cursor.depth !== 1 || cursor.index(0) !== index || cursor.parent !== after ||
+      !after.childCount || element.length !== 1) return
+  const text = element.get(0)
+  if (!(text instanceof XmlText) || text.length !== after.content.size) return
+  const mapped = binding.mapping.get(text)
+  if (!Array.isArray(mapped) || mapped.length !== 1 || mapped[0] !== after.firstChild) return
+  const anchor = createRelativePositionFromTypeIndex(text, cursor.parentOffset, -1)
+  return {
+    type: 'text', depth: undefined, anchor, head: anchor,
+    absAnchor: cursor.pos, absHead: cursor.pos, bookmark: undefined,
+  }
 }
 
 // @tiptap/y-tiptap 3.3.3 supplies verified local transactions to this
@@ -58,7 +78,8 @@ export function liveParagraphPlugin() {
         binding.doc.transact(() => {
           binding.mapping.set(binding.type, doc)
           updateYFragment(binding.doc, target.element, target.after, binding)
-          binding.beforeTransactionSelection = getRelativeSelection(binding, view.state)
+          binding.beforeTransactionSelection = paragraphCaret(binding, target, view.state.selection)
+            ?? getRelativeSelection(binding, view.state)
         }, ySyncPluginKey)
       }
       binding._prosemirrorChanged = update

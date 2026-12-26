@@ -89,6 +89,39 @@ test('plain paragraph edits match full Yjs reconciliation without enumerating si
   assert.equal(full.scans(), 4)
 })
 
+test('mapped text carets match the official selection and skip both root lookups', t=>{
+  // Seed is [前][正文][后]. Use identical replica/client IDs so Yjs positions
+  // pointing at newly inserted text are comparable as well.
+  const initial = seed()
+  const cases = [
+    ['first position', tr=>tr.insertText('甲', 1), 1, 1, true],
+    ['middle after emoji', tr=>tr.insertText('🌈', 5), 7, 7, true],
+    ['last position', tr=>tr.insertText('乙', 9), 10, 10, true],
+    ['cursor in another paragraph', tr=>tr.insertText('甲', 5), 1, 1, false],
+    ['backwards range', tr=>tr.insertText('甲', 5), 6, 4, false],
+    ['cross-paragraph range', tr=>tr.insertText('甲', 5), 2, 6, false],
+    ['emptied paragraph', tr=>tr.delete(4, 6), 4, 4, false],
+  ]
+  for (const [label, edit, anchor, head, local] of cases) {
+    const direct = open(t, initial), full = open(t, initial, false)
+    full.y.clientID = direct.y.clientID
+    const results = [direct, full].map(({view, y, root, binding})=>{
+      // Each absolutePositionToRelativePosition walk starts at root._first.
+      // The ordinary undo and before-transaction captures must remain intact.
+      const walks = t.mock.getter(root, '_first')
+      let captured
+      y.on('update', ()=>{ captured = binding.beforeTransactionSelection })
+      const tr = edit(view.state.tr)
+      view.dispatch(tr.setSelection(TextSelection.create(tr.doc, anchor, head)))
+      assert.equal(captured.absAnchor, anchor, label)
+      assert.equal(captured.absHead, head, label)
+      return {captured, walks:walks.mock.callCount()}
+    })
+    assert.deepEqual(results[0].captured, results[1].captured, label)
+    assert.equal(results[1].walks - results[0].walks, local ? 2 : 0, label)
+  }
+})
+
 test('concurrent edits converge and undo/redo preserve the other client and the selection', t=>{
   const bytes = seed()
   const a = open(t, bytes), b = open(t, bytes)
