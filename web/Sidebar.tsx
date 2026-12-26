@@ -1,5 +1,5 @@
 import { TaskEntry } from './TaskEntry'
-import { useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
+import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
 import { api, type Page, type User } from './data'
 import { Brand, Tool } from './Controls'
 import { Icon, PageIcon } from './icons'
@@ -60,23 +60,160 @@ type Props = {
   pagesList: () => Promise<Page[]>
 }
 
+type Drop = { id: string; zone: 'before' | 'inside' | 'after' }
+type RowProps = Pick<Props, 'open' | 'side' | 'manage' | 'setMenu' | 'ancestors' | 'actionable' | 'busy'> & {
+  p: Page
+  siblings: Page[]
+  order: number
+  depth: number
+  query: string
+  expandable: boolean
+  parent: boolean
+  isCollapsed: boolean
+  selected: boolean
+  selectedLink: Ref<HTMLButtonElement>
+  active: boolean
+  menuOpen: boolean
+  dragged: RefObject<Page | undefined>
+  drop?: Drop['zone']
+  setDrop: (target?: Drop) => void
+  fold: (id: string, collapsed: boolean) => void
+  moveTree: (source: Page, target: Page, zone: Drop['zone']) => Promise<void>
+}
+
+const PageRow = memo(function PageRow({
+  p, siblings, order, depth, query, expandable, parent, isCollapsed, selected, selectedLink, active, menuOpen,
+  busy, setMenu, manage, dragged, drop, setDrop, open, side, fold, moveTree, actionable, ancestors,
+}: RowProps) {
+  return (
+    <div
+      data-ws-menu
+      draggable
+      onDragStart={(e) => {
+        dragged.current = p
+        e.dataTransfer.setData('application/x-page-id', p.id)
+        e.dataTransfer.effectAllowed = 'move'
+      }}
+      onDragEnd={() => {
+        dragged.current = undefined
+        setDrop(undefined)
+      }}
+      onDragOver={(e) => {
+        if (
+          !dragged.current ||
+          dragged.current.id === p.id ||
+          ancestors(p).some((a) => a.id === dragged.current?.id)
+        )
+          return
+        e.preventDefault()
+        const rect = e.currentTarget.getBoundingClientRect(),
+          ratio = (e.clientY - rect.top) / rect.height
+        const zone = ratio < 0.3 ? 'before' : ratio > 0.7 ? 'after' : 'inside'
+        if (drop !== zone) setDrop({ id: p.id, zone })
+      }}
+      onDrop={(e) => {
+        e.preventDefault()
+        const source = dragged.current
+        if (source && drop) void actionable(() => moveTree(source, p, drop))
+        dragged.current = undefined
+        setDrop(undefined)
+      }}
+      className={
+        'ws-row ' +
+        (selected ? 'chosen ' : '') +
+        (drop ? 'drop-' + drop : '')
+      }
+      style={{ paddingLeft: `calc(${Math.min(depth, 6)} * var(--ws-indent))` }}
+    >
+      <button
+        className="ws-expander"
+        aria-label={expandable ? (isCollapsed ? '展开 ' : '折叠 ') + p.title : undefined}
+        aria-hidden={!expandable}
+        aria-expanded={expandable ? !isCollapsed : undefined}
+        disabled={!expandable}
+        onClick={() => fold(p.id, !isCollapsed)}
+      >
+        {expandable && <Icon name={isCollapsed ? 'chev' : 'down'} size={16} />}
+      </button>
+      <button
+        ref={selected ? selectedLink : undefined}
+        className="ws-page-link"
+        title={p.title}
+        aria-label={p.title}
+        aria-current={active ? 'page' : undefined}
+        onClick={e=>{if(e.altKey)side(p.id);else if(e.metaKey||e.ctrlKey)window.open('/p/'+p.id,'_blank','noopener');else void open(p.id)}}
+        onAuxClick={e=>{if(e.button===1){e.preventDefault();window.open('/p/'+p.id,'_blank','noopener')}}}
+      >
+        <PageIcon id={p.id} title={p.title} parent={parent} />
+        <span>{query ? highlight(p.title, query) : p.title}</span>
+      </button>
+      <span className={'ws-actions ' + (menuOpen ? 'shown' : '')}>
+        <Tool
+          name="plus"
+          label={'在「' + p.title + '」下新建子页'}
+          click={() => manage('new', undefined, p.id)}
+        />
+        <Tool
+          name="more"
+          label={'管理「' + p.title + '」'}
+          click={() => setMenu(menuOpen ? '' : p.id)}
+        />
+      </span>
+      {menuOpen && (
+        <PageMenu>
+          <button onClick={()=>side(p.id)}><Icon name="file"/>在右侧打开</button>
+          <button onClick={() => manage('rename', p)}><Icon name="newPage" />重命名</button>
+          <button onClick={() => manage('move', p)}><Icon name="move" />移动到…</button>
+          <button
+            disabled={busy || order === 0}
+            onClick={() => {
+              setMenu('')
+              void actionable(() => moveTree(p, siblings[order - 1], 'before'))
+            }}
+          >
+            <Icon name="up" />上移
+          </button>
+          <button
+            disabled={busy || order === siblings.length - 1}
+            onClick={() => {
+              setMenu('')
+              void actionable(() => moveTree(p, siblings[order + 1], 'after'))
+            }}
+          >
+            <Icon name="down" />下移
+          </button>
+          <button className="ws-danger" onClick={() => manage('delete', p)}><Icon name="trash" />移到回收站</button>
+        </PageMenu>
+      )}
+    </div>
+  )
+})
+
 export default function Sidebar({
   ref, user, livePages, current, recent, mobile, hidden, menu, busy, setMenu,
   closeMobile, today, side, open, manage, ancestors, actionable, pagesList,
 }: Props) {
   const [treeOpen, setTreeOpen] = useState(true)
-  const [savedCollapsed, setSavedCollapsed] = useState<string[]>(() => {
-    try { return JSON.parse(localStorage.getItem('thinkflow/' + user.id + '/collapsed') || '[]') }
-    catch { return [] }
+  const collapsedKey = 'thinkflow/' + user.id + '/collapsed'
+  const [savedCollapsed, setSavedCollapsed] = useState(() => {
+    try { return new Set<string>(JSON.parse(localStorage.getItem(collapsedKey) || '[]')) }
+    catch { return new Set<string>() }
   })
-  const [filter, setFilter] = useState({ text: '', open: true, collapsed: [] as string[] })
+  const lastSaved = useRef(savedCollapsed)
+  useEffect(() => {
+    if (savedCollapsed === lastSaved.current) return
+    lastSaved.current = savedCollapsed
+    try { localStorage.setItem(collapsedKey, JSON.stringify([...savedCollapsed])) }
+    catch { /* Keep navigation usable if the browser's storage is full. */ }
+  }, [savedCollapsed, collapsedKey])
+  const [filter, setFilter] = useState({ text: '', open: true, collapsed: new Set<string>() })
   const query = filter.text.trim().toLowerCase()
   const showPages = query ? filter.open : treeOpen
   const collapsed = query ? filter.collapsed : savedCollapsed
   const filterInput = useRef<HTMLInputElement>(null)
   const selectedLink = useRef<HTMLButtonElement>(null)
-  const dragged = useRef<string | undefined>(undefined)
-  const [drop, setDrop] = useState<{ id: string; zone: 'before' | 'inside' | 'after' }>()
+  const dragged = useRef<Page | undefined>(undefined)
+  const [drop, setDrop] = useState<Drop>()
 
   // Preserve the API's (position, id) order for both display and moves, even
   // if an older database has multiple pages in the same slot.
@@ -106,44 +243,50 @@ export default function Sidebar({
     }
     return { groups, matches }
   }, [query, childrenByParent, livePages, ancestors])
-  const branches = [...groups.keys()].filter(id => id !== null)
-  const selectedPage = current && (ancestors(current).find(p => collapsed.includes(p.id)) ?? current)
+  const branches = useMemo(() => [...groups.keys()].filter(id => id !== null), [groups])
+  const selectedPage = current && (ancestors(current).find(p => collapsed.has(p.id)) ?? current)
   useLayoutEffect(() => {
     selectedLink.current?.scrollIntoView({ block: 'nearest' })
   }, [selectedPage?.id, mobile, hidden, showPages, !!query])
-  const recentPages = recent.map((id) => livePages.find((p) => p.id === id)).filter((p): p is Page => !!p)
-  const allFolded = branches.length > 0 && branches.every((id) => collapsed.includes(id))
+  const recentPages = useMemo(() => recent.map(id => livePages.find(p => p.id === id))
+    .filter((p): p is Page => !!p), [recent, livePages])
+  const allFolded = useMemo(() => branches.length > 0 && branches.every(id => collapsed.has(id)), [branches, collapsed])
 
   function updateFilter(text: string) {
-    setFilter({ text, open: true, collapsed: [] })
+    setFilter({ text, open: true, collapsed: new Set() })
     setMenu('')
   }
   function setShowPages(open: boolean) {
     if (query) setFilter(prev => ({ ...prev, open }))
     else setTreeOpen(open)
   }
-  function persistCollapsed(ids: string[]) {
-    setSavedCollapsed(ids)
-    localStorage.setItem('thinkflow/' + user.id + '/collapsed', JSON.stringify(ids))
-  }
-  function saveCollapsed(ids: string[]) {
-    if (query) setFilter(prev => ({ ...prev, collapsed: ids }))
-    else persistCollapsed(ids)
-  }
+  const saveCollapsed = useCallback((update: (ids: Set<string>) => Set<string>) => {
+    if (query) setFilter(prev => ({ ...prev, collapsed: update(prev.collapsed) }))
+    else setSavedCollapsed(update)
+  }, [query])
+  const fold = useCallback((id: string, closed: boolean) => {
+    saveCollapsed(ids => {
+      if (ids.has(id) === closed) return ids
+      const next = new Set(ids)
+      if (closed) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  }, [saveCollapsed])
   useImperativeHandle(ref, () => ({
     revealCurrent() {
       if (!current) return
       updateFilter('')
       setTreeOpen(true)
       const path = new Set(ancestors(current).map(p => p.id))
-      if (savedCollapsed.some(id => path.has(id))) persistCollapsed(savedCollapsed.filter(id => !path.has(id)))
+      setSavedCollapsed(ids => new Set([...ids].filter(id => !path.has(id))))
       requestAnimationFrame(() => {
         selectedLink.current?.scrollIntoView({ block: 'nearest' })
         selectedLink.current?.focus({ preventScroll: true })
       })
     },
   }))
-  async function moveTree(source: Page, target: Page, zone: 'before' | 'after' | 'inside') {
+  const moveTree = useCallback(async (source: Page, target: Page, zone: Drop['zone']) => {
     if (source.id === target.id || ancestors(target).some((p) => p.id === source.id)) return
     const parentId = zone === 'inside' ? target.id : target.parentId
     const siblings = (childrenByParent.get(parentId) || []).filter(p => p.id !== source.id)
@@ -152,115 +295,22 @@ export default function Sidebar({
         ? siblings.length
         : siblings.findIndex((p) => p.id === target.id) + Number(zone === 'after')
     await api('pages/' + source.id, 'PATCH', { parentId, position })
-    if (zone === 'inside') saveCollapsed(collapsed.filter((id) => id !== target.id))
+    if (zone === 'inside') fold(target.id, false)
     await pagesList()
-  }
+  }, [ancestors, childrenByParent, fold, pagesList])
   function tree(parent: string | null, depth = 0): ReactNode {
     const siblings = groups.get(parent) || []
     return siblings.map((p, order) => {
       const children = groups.has(p.id)
-      const isCollapsed = collapsed.includes(p.id)
+      const isCollapsed = collapsed.has(p.id)
       return (
         <div key={p.id} role="none">
-          <div
-            data-ws-menu
-            draggable
-            onDragStart={(e) => {
-              dragged.current = p.id
-              e.dataTransfer.setData('application/x-page-id', p.id)
-              e.dataTransfer.effectAllowed = 'move'
-            }}
-            onDragEnd={() => {
-              dragged.current = undefined
-              setDrop(undefined)
-            }}
-            onDragOver={(e) => {
-              if (
-                !dragged.current ||
-                dragged.current === p.id ||
-                ancestors(p).some((a) => a.id === dragged.current)
-              )
-                return
-              e.preventDefault()
-              const rect = e.currentTarget.getBoundingClientRect(),
-                ratio = (e.clientY - rect.top) / rect.height
-              setDrop({ id: p.id, zone: ratio < 0.3 ? 'before' : ratio > 0.7 ? 'after' : 'inside' })
-            }}
-            onDrop={(e) => {
-              e.preventDefault()
-              const source = livePages.find((item) => item.id === dragged.current)
-              if (source && drop?.id === p.id) void actionable(() => moveTree(source, p, drop.zone))
-              dragged.current = undefined
-              setDrop(undefined)
-            }}
-            className={
-              'ws-row ' +
-              (selectedPage?.id === p.id ? 'chosen ' : '') +
-              (drop?.id === p.id ? 'drop-' + drop.zone : '')
-            }
-            style={{ paddingLeft: `calc(${Math.min(depth, 6)} * var(--ws-indent))` }}
-          >
-            <button
-              className="ws-expander"
-              aria-label={children ? (isCollapsed ? '展开 ' : '折叠 ') + p.title : undefined}
-              aria-hidden={!children}
-              aria-expanded={children ? !isCollapsed : undefined}
-              disabled={!children}
-              onClick={() => saveCollapsed(isCollapsed ? collapsed.filter((x) => x !== p.id) : [...collapsed, p.id])}
-            >
-              {children && <Icon name={isCollapsed ? 'chev' : 'down'} size={16} />}
-            </button>
-            <button
-              ref={selectedPage?.id === p.id ? selectedLink : undefined}
-              className="ws-page-link"
-              title={p.title}
-              aria-label={p.title}
-              aria-current={current?.id === p.id ? 'page' : undefined}
-              onClick={e=>{if(e.altKey)side(p.id);else if(e.metaKey||e.ctrlKey)window.open('/p/'+p.id,'_blank','noopener');else void open(p.id)}}
-              onAuxClick={e=>{if(e.button===1){e.preventDefault();window.open('/p/'+p.id,'_blank','noopener')}}}
-            >
-              <PageIcon id={p.id} title={p.title} parent={childrenByParent.has(p.id)} />
-              <span>{query ? highlight(p.title, query) : p.title}</span>
-            </button>
-            <span className={'ws-actions ' + (menu === p.id ? 'shown' : '')}>
-              <Tool
-                name="plus"
-                label={'在「' + p.title + '」下新建子页'}
-                click={() => manage('new', undefined, p.id)}
-              />
-              <Tool
-                name="more"
-                label={'管理「' + p.title + '」'}
-                click={() => setMenu(menu === p.id ? '' : p.id)}
-              />
-            </span>
-            {menu === p.id && (
-              <PageMenu>
-                <button onClick={()=>side(p.id)}><Icon name="file"/>在右侧打开</button>
-                <button onClick={() => manage('rename', p)}><Icon name="newPage" />重命名</button>
-                <button onClick={() => manage('move', p)}><Icon name="move" />移动到…</button>
-                <button
-                  disabled={busy || order === 0}
-                  onClick={() => {
-                    setMenu('')
-                    void actionable(() => moveTree(p, siblings[order - 1], 'before'))
-                  }}
-                >
-                  <Icon name="up" />上移
-                </button>
-                <button
-                  disabled={busy || order === siblings.length - 1}
-                  onClick={() => {
-                    setMenu('')
-                    void actionable(() => moveTree(p, siblings[order + 1], 'after'))
-                  }}
-                >
-                  <Icon name="down" />下移
-                </button>
-                <button className="ws-danger" onClick={() => manage('delete', p)}><Icon name="trash" />移到回收站</button>
-              </PageMenu>
-            )}
-          </div>
+          <PageRow p={p} siblings={siblings} order={order} depth={depth} query={query}
+            expandable={children} parent={childrenByParent.has(p.id)} isCollapsed={isCollapsed}
+            selected={selectedPage?.id === p.id} selectedLink={selectedLink} active={current?.id === p.id}
+            menuOpen={menu === p.id} busy={menu === p.id && busy} setMenu={setMenu} manage={manage}
+            dragged={dragged} drop={drop?.id === p.id ? drop.zone : undefined} setDrop={setDrop}
+            open={open} side={side} fold={fold} moveTree={moveTree} actionable={actionable} ancestors={ancestors}/>
           {children && !isCollapsed && tree(p.id, depth + 1)}
         </div>
       )
@@ -303,7 +353,7 @@ export default function Sidebar({
           hint={/Mac|iPhone|iPad/.test(navigator.platform) ? '搜索工作区  ⌘ K' : '搜索工作区  Ctrl K'} />
         <Tool name="branches" label={showPages && !allFolded ? '折叠全部子页' : '展开全部子页'}
           disabled={!branches.length} click={() => {
-            saveCollapsed(showPages && !allFolded ? branches : [])
+            saveCollapsed(() => new Set(showPages && !allFolded ? branches : []))
             setShowPages(true)
             setMenu('')
           }} />

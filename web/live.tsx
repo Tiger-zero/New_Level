@@ -8,6 +8,7 @@ import { Awareness } from 'y-protocols/awareness'
 import { ObservableV2 } from 'lib0/observable'
 import { api, HttpError, uuid } from './data'
 import { visitor } from './Participation'
+import { firstFlushDelay, liveFlushDelay } from './liveBatch'
 import './live.css'
 
 type Participant = { name: string; color: string }
@@ -62,6 +63,7 @@ export function useLive(pageId: string, enabled: boolean, token?: string): LiveS
     const { awareness } = provider
     let socket: HocuspocusProvider | undefined
     let disposed = false, stopped = false, connected = false, pending = false
+    let lastEdit = -Infinity
     let retry: number | undefined
     let previous = ''
     let identity: Participant | undefined
@@ -91,7 +93,12 @@ export function useLive(pageId: string, enabled: boolean, token?: string): LiveS
     }
     awareness.on('change', participants)
     doc.on('update', (_bytes, _origin, _doc, transaction) => {
-      if (!transaction.local || pending) return
+      if (!transaction.local) return
+      // Registered before Hocuspocus so its next fixed window sees this edit.
+      const now = performance.now()
+      if (socket) socket.configuration.flushDelay = liveFlushDelay(now - lastEdit, pending || !connected)
+      lastEdit = now
+      if (pending) return
       pending = true
       update({ dirty: true, status: connected ? '同步中' : '连接中断，修改尚未同步' })
     })
@@ -120,7 +127,7 @@ export function useLive(pageId: string, enabled: boolean, token?: string): LiveS
       const room = first.room
       socket = new HocuspocusProvider({
         url: (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/live/socket',
-        name: room, document: doc, awareness, flushDelay: 35, maxDelay: 5000,
+        name: room, document: doc, awareness, flushDelay: firstFlushDelay, maxDelay: 5000,
         token: async () => {
           const grant = first ?? await authorize()
           first = undefined

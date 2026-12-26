@@ -14,6 +14,7 @@ test('ambiguous commit reloads every peer and replays once', { timeout: 15000 },
   const ticket = () => randomBytes(32).toString('base64url')
   const secret = ticket()
   let seq = 0, joins = 0, state = '', compressed = 0
+  let rejectCommit
   let doc = { type: 'doc', content: [
     { type: 'paragraph', attrs: { id: randomUUID() }, content: [{ type:'text', text:'起点' }] },
   ] }
@@ -32,6 +33,10 @@ test('ambiguous commit reloads every peer and replays once', { timeout: 15000 },
     }
     if (req.action === 'commit') {
       assert.equal(req.seq,seq)
+      if (req.doc.content[0].content[0].text.startsWith('拒绝')) {
+        rejectCommit = () => response.writeHead(422).end()
+        return
+      }
       seq++
       doc = req.doc
       state = req.state
@@ -88,4 +93,18 @@ test('ambiguous commit reloads every peer and replays once', { timeout: 15000 },
   await until(() => clients.every(done) && text(b).toString() === long + '乙甲起点')
   assert.equal(compressed,1)
   assert.equal(doc.content[0].content[0].text,long + '乙甲起点')
+
+  // Hold Go's reply while another peer edits. The rejected update must
+  // never be visible or become the base for the next queued commit.
+  b.on('stateless', ({payload}) => {
+    if (JSON.parse(payload).reason === 'invalid') b.disconnect()
+  })
+  text(b).insert(0,'拒绝')
+  await until(() => rejectCommit)
+  assert.equal(text(a).toString(), long + '乙甲起点')
+  text(a).insert(0,'通过')
+  rejectCommit()
+  await until(() => done(a) && seq === 4)
+  assert.equal(doc.content[0].content[0].text, '通过' + long + '乙甲起点')
+  assert.equal(text(a).toString(), doc.content[0].content[0].text)
 })

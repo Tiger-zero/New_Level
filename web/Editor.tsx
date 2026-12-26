@@ -54,6 +54,7 @@ interface Props {
 }
 interface Point { x: number, y: number }
 interface Menu extends Point, MenuQuery { selected: number, anchor?: string }
+interface BlockHit { top: HTMLElement, doc: PMNode, pos: number, node: PMNode }
 interface Gutter { id: string, top: number, chapter: boolean }
 const pageKey = () => location.pathname
 function readFolds(): Set<string> {
@@ -126,7 +127,7 @@ function Editor(props: Props & { ready:boolean; extensions:LiveSession['extensio
   const [uploading, setUploading] = useState('')
   const uploads = useRef<{file:PendingFile, retry:boolean}[]>([])
   const busy = useRef(false)
-  const drag = useRef<{doc:PMNode,id:string,multiple:boolean}|null>(null)
+  const drag = useRef<{doc:PMNode,id:string,multiple:boolean,from:number,sections?:Map<string,Chapter>}|null>(null)
   const [line, setLine] = useState<number | null>(null)
   const dropPosition = useRef(0)
   const fileKind = useRef<'image' | 'attachment'>('attachment')
@@ -135,6 +136,8 @@ function Editor(props: Props & { ready:boolean; extensions:LiveSession['extensio
   const alive = useRef(true)
   const composing = useRef(false)
   const gutterFrame = useRef(0)
+  const hover = useRef<HTMLElement | null>(null)
+  const lastHit = useRef<BlockHit | null>(null)
   const locator = useRef<Animation | null>(null)
   const protection = useEditProtection(props.userId, props.pageId, props.readOnly)
   const {ready, extensions} = props
@@ -179,6 +182,7 @@ function Editor(props: Props & { ready:boolean; extensions:LiveSession['extensio
     },
     onFocus({editor}) { actions.current.update(editor.view) },
     onTransaction({editor, transaction}) {
+      if (transaction.docChanged) lastHit.current = null
       // A selection replacement can put a new trigger at the same offset.
       if (dismissed.current !== null && transaction.docChanged && transaction.mapping.mapResult(dismissed.current).deleted)
         dismissed.current = null
@@ -267,9 +271,9 @@ function Editor(props: Props & { ready:boolean; extensions:LiveSession['extensio
         ? ed.state.selection.$from.parent.attrs.level : undefined,
     }),
   })
-  function showGutter(view: EditorView, pos: number) {
-    const node = view.state.doc.nodeAt(pos)
-    const dom = view.nodeDOM(pos)
+  function showGutter(view: EditorView, pos: number, pointed?: BlockHit) {
+    const node = pointed?.node ?? view.state.doc.nodeAt(pos)
+    const dom = pointed?.top ?? view.nodeDOM(pos)
     if (!node?.attrs.id || !(dom instanceof HTMLElement) || !shell.current) return
     const rect = dom.getBoundingClientRect()
     let y = rect.top + Math.min(8,Math.max(0,(rect.height-24)/2))
@@ -282,15 +286,30 @@ function Editor(props: Props & { ready:boolean; extensions:LiveSession['extensio
     const chapter = node.type.name === 'heading'
     setGutter(old => old && old.id === node.attrs.id && old.chapter === chapter && Math.abs(old.top-top)<1 ? old : {id:node.attrs.id,top,chapter})
   }
+  // Selection and pointer updates share a frame. Read live geometry only
+  // once, since wrapping, scrolling a list or loading an image can move it.
+  function queueGutter(view: EditorView, top: HTMLElement | null) {
+    hover.current = top
+    if (gutterFrame.current) return
+    gutterFrame.current = requestAnimationFrame(() => {
+      gutterFrame.current = 0
+      const target = hover.current
+      hover.current = null
+      if (view.isDestroyed || !view.editable || composing.current || view.composing || drag.current) return
+      if (target) {
+        const pointed = hit(target)
+        if (pointed) showGutter(view, pointed.pos, pointed)
+      } else if (view.hasFocus()) {
+        const {$from} = view.state.selection
+        showGutter(view, $from.depth ? $from.before(1) : $from.pos)
+      }
+    })
+  }
   function refreshSelection(view:EditorView) {
     if (view.isDestroyed || readOnly || composing.current || view.composing || !view.hasFocus()) return
     const {$from,from,to,empty} = view.state.selection
-    // Coalesce layout reads, but keep the slash menu current for the next key.
-    if (!gutterFrame.current) gutterFrame.current = requestAnimationFrame(() => {
-      gutterFrame.current = 0
-      if (!view.isDestroyed && view.editable && view.hasFocus() && !composing.current)
-        showGutter(view,currentBlock(view).pos)
-    })
+    // Keep the slash menu current for the next key.
+    queueGutter(view, null)
     if (empty || !($from.parent.isTextblock)) setFloating(null)
     else {
       const at = view.coordsAtPos(from), end = view.coordsAtPos(to)
@@ -311,6 +330,7 @@ function Editor(props: Props & { ready:boolean; extensions:LiveSession['extensio
     return () => {
       alive.current = false
       cancelAnimationFrame(gutterFrame.current)
+      hover.current = lastHit.current = null
       locator.current?.cancel()
       gutterFrame.current = 0
     }
@@ -759,11 +779,14 @@ function Editor(props: Props & { ready:boolean; extensions:LiveSession['extensio
   }
   function hit(target:EventTarget|null) {
     if (!editor || !(target instanceof Element)) return null
-    const top=target.closest('.editor-prose > *')
-    if (!top || !editor.view.dom.contains(top)) return null
+    const top=target.closest<HTMLElement>('.editor-prose > *')
+    if (!top || top.parentElement !== editor.view.dom) return null
+    const previous = lastHit.current
+    if (previous?.top === top && previous.doc === editor.state.doc) return previous
     const index=Array.prototype.indexOf.call(editor.view.dom.childNodes,top)
     const pos=editor.view.posAtDOM(editor.view.dom,index),node=editor.state.doc.nodeAt(pos)
-    return node ? {pos,node,rect:top.getBoundingClientRect()} : null
+    lastHit.current = node ? {pos,node,top,doc:editor.state.doc} : null
+    return lastHit.current
   }
   function toolbarMenu(button:HTMLElement) {
     if (menu?.kind === 'toolbar') { setMenu(null); return }
@@ -774,9 +797,12 @@ function Editor(props: Props & { ready:boolean; extensions:LiveSession['extensio
   function startDrag(e:React.DragEvent,id:string) {
     if (!editor?.isEditable) return
     const doc=editor.state.doc, pos=blockOffset(doc,id)
-    const multiple=!!batch && pos!==null && batch.doc===doc && pos>=batch.from && pos<batch.to
+    if (pos===null) {e.preventDefault(); return}
+    const multiple=!!batch && batch.doc===doc && pos>=batch.from && pos<batch.to
     if (batch && !multiple) selection.clear()
-    drag.current={id,doc,multiple}
+    const sections = !multiple && doc.nodeAt(pos)?.type.name==='heading'
+      ? new Map(chapters(doc).map(section=>[section.id,section])) : undefined
+    drag.current={id,doc,multiple,from:pos,sections}
     e.dataTransfer.effectAllowed='move'
     e.dataTransfer.setData('application/x-manuscript-block',id)
     setBlockMenu(null)
@@ -785,24 +811,24 @@ function Editor(props: Props & { ready:boolean; extensions:LiveSession['extensio
   function dropAt(e:React.DragEvent, commit:boolean) {
     if (!drag.current || !editor?.isEditable || !shell.current) return
     e.preventDefault(); e.stopPropagation()
-    const {doc,id,multiple}=drag.current
+    const {doc,id,multiple,from,sections}=drag.current
     if (editor.state.doc!==doc || (multiple && !batch)) {
       setLine(null)
       if (commit) setNotice('正文或选区已变化，请重新选择。')
       return
     }
-    const target=hit(e.target),from=blockOffset(doc,id)
-    if (!target || from===null) { setLine(null); return }
-    const after=e.clientY>=target.rect.top+target.rect.height/2
+    const target=hit(e.target)
+    if (!target) { setLine(null); return }
+    const rect=target.top.getBoundingClientRect()
+    const after=e.clientY>=rect.top+rect.height/2
     dropPosition.current=target.pos+(after ? target.node.nodeSize:0)
     const source=editor.state.doc.nodeAt(from)!
     if (!commit) {
-      let edge = after ? target.rect.bottom : target.rect.top
+      let edge = after ? rect.bottom : rect.top
       if (multiple && batch) {
         if (dropPosition.current>=batch.from && dropPosition.current<=batch.to) { setLine(null); return }
-      } else if (source.type.name==='heading') {
-        const index=chapters(editor.state.doc)
-        const a=index.find(s=>s.id===source.attrs.id), b=index.find(s=>s.id===target.node.attrs.id)
+      } else if (sections) {
+        const a=sections.get(id), b=sections.get(target.node.attrs.id)
         if (!a || !b || a.id===b.id || a.parent!==b.parent || a.level!==b.level) { setLine(null); return }
         if (after) {
           const following = editor.view.nodeDOM(b.end)
@@ -925,7 +951,11 @@ function Editor(props: Props & { ready:boolean; extensions:LiveSession['extensio
           const marker = markerRange(p,editor.view)
           if (marker && marker.from < marker.to) editor.commands.deleteRange(marker)
         }}catch(e){setNotice(String(e))}}}>移除</button></>}</div>)}</div>}
-      <div className="editor-paper" ref={shell} onMouseMove={e=>{if (!readOnly && !blockMenu && !drag.current && editor) {const b=hit(e.target);if (b) showGutter(editor.view,b.pos)}}}
+      <div className="editor-paper" ref={shell} onMouseMove={e=>{
+        if (readOnly || blockMenu || drag.current || !editor || !(e.target instanceof Element)) return
+        const top = e.target.closest<HTMLElement>('.editor-prose > *')
+        if (top) queueGutter(editor.view,top)
+      }}
         onDragOverCapture={e=>dropAt(e,false)} onDropCapture={e=>dropAt(e,true)}>
         {gutter && !readOnly && <div className="editor-gutter" style={{top:gutter.top}}>
           <button type="button" aria-label="在块后插入" title="在块后插入" onMouseDown={e=>e.preventDefault()} onClick={e=>{const r=e.currentTarget.getBoundingClientRect();setMenu({kind:'plus',anchor:gutter.id,query:'',start:0,selected:0,x:r.left,y:r.bottom});setBlockMenu(null)}}><Icon size={14} name="plus"/></button>

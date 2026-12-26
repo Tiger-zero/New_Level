@@ -41,7 +41,10 @@ try {
     ...Array.from({length:28},(_,i)=>paragraph('段落'+i)),
     heading('回顾'), paragraph(once), {type:'paragraph'},
   ]}})
-  const child = await api('pages',{title:'子页'+token,parentId:id,doc:sample})
+  const batchTerm = '分批检索' + token
+  const child = await api('pages',{title:'子页'+token,parentId:id,doc:{
+    type:'doc',content:[...sample.content,...Array.from({length:105},(_,i)=>paragraph(batchTerm + i))],
+  }})
   const initial = await api('pages/'+id)
   await page.goto('/p/'+id)
   await editor.waitFor()
@@ -54,7 +57,21 @@ try {
   assert(await editor.evaluate(focusInside))
   await page.keyboard.press('Control+k')
   const q = page.getByRole('searchbox',{name:'搜索页名或正文'})
+  // Keep one search pending until the app aborts it. A cancelled fetch must
+  // not start an offline scan or replace the next query's results.
+  await page.evaluate(term => {
+    const original = window.fetch
+    window.fetch = (url, init) => {
+      if (new URL(url, location.href).searchParams.get('q') !== term) return original(url, init)
+      window.fetch = original
+      window.pendingSearch = init.signal
+      return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason)))
+    }
+  }, token)
+  await q.fill(token)
+  await page.waitForFunction(() => !!window.pendingSearch)
   await q.fill(title)
+  await page.waitForFunction(() => window.pendingSearch.aborted)
   await page.getByLabel('仅搜索标题').check()
   const paths = page.locator('.ws-results .ws-hit-path')
   assert.deepEqual((await paths.allTextContents()).sort(),['旅行'+token,'读书'+token].sort())
@@ -79,6 +96,12 @@ try {
   await q.fill(once)
   await page.getByText('离线搜索仅包含本机已访问的页面').waitFor()
   await page.getByRole('option').filter({hasText:once}).waitFor()
+  await q.fill(batchTerm)
+  await page.getByText('第 1–100 条，共 105 条结果').waitFor()
+  await q.press('ArrowUp')
+  await page.locator('#ws-hit-104[aria-selected=true]').getByText(batchTerm + '104').waitFor()
+  await q.press('ArrowDown')
+  await page.locator('#ws-hit-0[aria-selected=true]').waitFor()
   await page.unroute('**/api/search?*')
   await page.getByLabel('本页及子页').uncheck()
   await q.fill(scopeTerm)

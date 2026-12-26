@@ -30,10 +30,11 @@ export class HttpError extends Error {
 export function rejectedPatch(error: unknown) {
   return error instanceof HttpError && (error.status === 400 || error.status === 413)
 }
-export async function api<T = any>(path: string, method = 'GET', data?: any): Promise<T> {
+export async function api<T = any>(path: string, method = 'GET', data?: any, signal?: AbortSignal): Promise<T> {
   const file = data instanceof FormData
   const response = await fetch('/api/' + path, {
     method,
+    signal,
     cache: 'no-store',
     credentials: 'same-origin',
     headers: data !== undefined && !file ? { 'Content-Type': 'application/json' } : undefined,
@@ -109,6 +110,37 @@ export async function list<T>(prefix: string): Promise<T[]> {
     req.onsuccess = () => resolve(req.result)
     req.onerror = () => reject(req.error)
   })
+}
+// Close each cursor transaction before processing text, so searching never
+// holds a read lock over a long document or delays the next draft write.
+export async function* cachedPages(userId: string, pages: ReadonlyMap<string, Page>, signal: AbortSignal) {
+  const database = await db()
+  const prefix = userId + '/page/'
+  let after = ''
+  do {
+    signal.throwIfAborted()
+    const range = IDBKeyRange.bound(after || prefix, prefix + '\uffff', !!after)
+    after = ''
+    const batch = await new Promise<Snapshot[]>((resolve, reject) => {
+      const tx = database.transaction('items')
+      const scan = tx.objectStore('items').openCursor(range)
+      const entries: Snapshot[] = []
+      let scanned = 0
+      scan.onsuccess = () => {
+        const cursor = scan.result
+        if (!cursor || signal.aborted) return
+        const key = String(cursor.key)
+        if (pages.has(key.slice(prefix.length))) entries.push(cursor.value)
+        scanned++
+        if (entries.length === 4 || scanned === 64) after = key
+        else cursor.continue()
+      }
+      tx.oncomplete = () => resolve(entries)
+      tx.onabort = () => reject(tx.error || new Error('读取离线副本失败'))
+    })
+    signal.throwIfAborted()
+    yield* batch
+  } while (after)
 }
 export async function store(entries: [IDBValidKey, any][]) {
   const database = await db()

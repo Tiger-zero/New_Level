@@ -119,6 +119,20 @@ try {
     await page.waitForFunction(id => document.querySelector('.editor-outline-row.active')?.dataset.outlineId === id, id)
   }
   console.log('PASS 正文上下滚动时大纲高亮跟随当前章节')
+  // Repeated events in one frame must not each trigger a separate layout.
+  const reads = await page.locator('.tiptap [data-id="' + headings[3].attrs.id + '"]').evaluate(async el => {
+    const measure = el.getBoundingClientRect
+    let count = 0
+    el.getBoundingClientRect = function() { count++; return measure.call(this) }
+    try {
+      for (let i = 0; i < 40; i++) el.dispatchEvent(new MouseEvent('mousemove', {bubbles: true}))
+      await new Promise(resolve => requestAnimationFrame(resolve))
+      return count
+    } finally { delete el.getBoundingClientRect }
+  })
+  assert.ok(reads <= 1, '重复读取手柄位置 ' + reads)
+  await page.locator('.editor-gutter button[title*="拖动整章"]').waitFor()
+  console.log('PASS 40 次同帧悬停合并定位章节手柄')
   await page.locator('.tiptap > p').first().click()
   await page.keyboard.press('End')
   await page.keyboard.insertText('续写')

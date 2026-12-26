@@ -1,5 +1,6 @@
 import {useEffect, useState} from 'react'
 import {api} from '../data'
+import {searchDelay} from '../searchResults'
 import type {MenuQuery} from './commands'
 
 type Hit = {pageId: string, blockId: string, title: string, text: string}
@@ -15,20 +16,20 @@ export function useBlockReferences(menu: MenuQuery | null, page: string) {
   useEffect(() => {
     setResult(undefined)
     if (!query) return
-    let current = true
+    const controller = new AbortController()
     const timer = setTimeout(async () => {
       try {
-        const hits = await api<Hit[]>('search?kind=blocks&q=' + encodeURIComponent(query))
-        if (current) setResult({query, hits})
+        const hits = await api<Hit[]>('search?kind=blocks&q=' + encodeURIComponent(query), 'GET', undefined, controller.signal)
+        if (!controller.signal.aborted) setResult({query, hits})
       } catch {
-        if (current) setResult({query, hits: [], error: '段落搜索需要联网，请稍后重试。'})
+        if (!controller.signal.aborted) setResult({query, hits: [], error: '段落搜索需要联网，请稍后重试。'})
       }
-    }, 160)
+    }, searchDelay(query))
     return () => {
-      current = false
+      controller.abort()
       clearTimeout(timer)
     }
-  }, [query])
+  }, [query, page])
   const response = result?.query === query ? result : undefined
   const hint = !query ? (embedding ? '输入其他页面的原文关键词' : '输入要引用的正文片段') : !response ? '正在搜索…' :
     response.error ?? '没有匹配的段落'

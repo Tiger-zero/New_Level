@@ -49,16 +49,54 @@ export function initialState({ state, doc }) {
   }
 }
 
+// Take a draft out of the cache before mutating it. Only a confirmed commit
+// may return it, under the exact room instance, sequence and snapshot. Cap
+// structural overhead too: many small Yjs items can have a tiny wire format.
+export class Candidates {
+  #entries = new Map()
+
+  discard(room) {
+    this.#entries.get(room)?.draft.destroy()
+    this.#entries.delete(room)
+  }
+
+  take(room) {
+    const cached = this.#entries.get(room)
+    if (cached && cached.seq === room.seq && cached.state === room.state && !room.closed) {
+      this.#entries.delete(room)
+      return cached.draft
+    }
+    this.discard(room)
+    return new Y.Doc()
+  }
+
+  keep(room, draft) {
+    if (room.closed || room.state.length > 1024 * 1024) return draft.destroy()
+    let count = 0
+    for (const items of draft.store.clients.values()) {
+      count += items.length
+      if (count > 24000) return draft.destroy()
+    }
+    this.discard(room)
+    if (this.#entries.size >= 4) this.discard(this.#entries.keys().next().value)
+    this.#entries.set(room, { seq: room.seq, state: room.state, draft })
+  }
+}
+
 // Never apply an untrusted update to the shared room before Go authorizes
 // the resulting content. A rejected edit must not appear in a peer's editor.
-export function prepareUpdate(previous, payload) {
-  const draft = new Y.Doc()
+export function prepareUpdate(previous, payload, reusable) {
+  const draft = reusable ?? new Y.Doc()
   try {
-    draft.getXmlFragment('default')
-    Y.applyUpdate(draft, previous)
+    if (!draft.share.size) {
+      draft.getXmlFragment('default')
+      Y.applyUpdate(draft, previous)
+    }
     let changed = false
-    draft.once('update', () => { changed = true })
-    Y.applyUpdate(draft, payload)
+    const mark = () => { changed = true }
+    draft.on('update', mark)
+    try { Y.applyUpdate(draft, payload) }
+    finally { draft.off('update', mark) }
     if (draft.share.size !== 1 || draft.subdocs.size || draft.store.pendingStructs || draft.store.pendingDs) {
       throw new Error('Incomplete or unsupported collaborative document')
     }
@@ -71,7 +109,7 @@ export function prepareUpdate(previous, payload) {
     schema.nodeFromJSON(doc).check()
     return { state, doc }
   } finally {
-    draft.destroy()
+    if (!reusable) draft.destroy()
   }
 }
 

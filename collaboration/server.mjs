@@ -4,7 +4,7 @@ import { gzip } from 'node:zlib'
 import { timingSafeEqual } from 'node:crypto'
 import { MessageType, Server } from '@hocuspocus/server'
 import { createDecoder, readVarString, readVarUint } from 'lib0/decoding'
-import { initialState, limit, prepareUpdate, safeCursor } from './document.mjs'
+import { Candidates, initialState, limit, prepareUpdate, safeCursor } from './document.mjs'
 
 const secret = process.env.COLLAB_SECRET ?? ''
 if (Buffer.byteLength(secret) < 32 || secret.trim() !== secret || /[\r\n]/.test(secret)) {
@@ -14,6 +14,7 @@ const endpoint = new URL('/api/live/internal', process.env.APP_URL || 'http://ap
 const authorization = 'Bearer ' + secret
 const colors = ['#1466bc', '#b84b22', '#7b48bf', '#00836b', '#ba3470', '#806313', '#405ac0', '#257984']
 const rooms = new WeakMap()
+const candidates = new Candidates()
 
 const compress = promisify(gzip)
 
@@ -45,6 +46,7 @@ function invalidate(document, retry = false) {
   if (!document) return
   const room = rooms.get(document)
   room.closed = true
+  candidates.discard(room)
   clearTimeout(room.timer)
   for (const connection of document.getConnections()) {
     if (retry) connection.webSocket.close(1012, 'Reload document')
@@ -75,6 +77,7 @@ async function checkpoint(document, context) {
   } catch (error) {
     // The edits are durable. A subsequent check or the next join can retry
     // history compaction even after loss of the last socket.
+    candidates.discard(room)
     if (error.status === 409) invalidate(document, true)
   } finally {
     release()
@@ -103,6 +106,7 @@ async function verify(connection) {
     }
     if (room.since && Date.now() - room.since > 20000) await checkpoint(document, context)
   } catch (error) {
+    candidates.discard(room)
     if (error.status === 403 || error.status === 404) stop(connection, 'expired')
     else connection.webSocket.close(1012, 'Reconnect')
   } finally {
@@ -187,29 +191,41 @@ export const server = new Server({
     if (type !== 1 && type !== 2) throw new Error('Invalid sync message')
     const room = rooms.get(document)
     context.release = await acquire(room)
-    if (room.closed) throw new Error('Closed room')
-    let candidate
+    if (room.closed || !document.hasConnection(connection)) throw new Error('Closed room')
+    let draft = candidates.take(room)
     try {
-      candidate = prepareUpdate(room.state, payload)
-    } catch {
-      stop(connection, 'invalid')
-      throw new Error('Invalid edit')
-    }
-    if (!candidate) return
-    try {
-      const result = await call('commit', context, {
-        seq: room.seq, state: Buffer.from(candidate.state).toString('base64'), doc: candidate.doc,
-      })
-      room.seq = result.seq
-      room.state = candidate.state
-      if (!room.closed) schedule(document, context)
-    } catch (error) {
-      if ([403, 404, 401].includes(error.status)) stop(connection, 'expired')
-      else if ([400, 413, 422].includes(error.status)) stop(connection, 'invalid')
-      // Go may have committed even if its reply was lost. Disconnect the
-      // entire room, reload PG and let state-vector sync replay missing items.
-      else invalidate(document, true)
-      throw new Error('Edit not acknowledged')
+      let candidate
+      try {
+        candidate = prepareUpdate(room.state, payload, draft)
+      } catch {
+        stop(connection, 'invalid')
+        throw new Error('Invalid edit')
+      }
+      if (!candidate) return
+      try {
+        const result = await call('commit', context, {
+          seq: room.seq, state: Buffer.from(candidate.state).toString('base64'), doc: candidate.doc,
+        })
+        if (room.closed || !Number.isSafeInteger(result.seq) || result.seq !== room.seq + 1) {
+          throw new Error('Stale commit')
+        }
+        room.seq = result.seq
+        room.state = candidate.state
+        schedule(document, context)
+        if (document.hasConnection(connection)) {
+          candidates.keep(room, draft)
+          draft = null
+        }
+      } catch (error) {
+        if ([403, 404, 401].includes(error.status)) stop(connection, 'expired')
+        else if ([400, 413, 422].includes(error.status)) stop(connection, 'invalid')
+        // Go may have committed even if its reply was lost. Disconnect the
+        // entire room, reload PG and let state-vector sync replay missing items.
+        else if (!room.closed) invalidate(document, true)
+        throw new Error('Edit not acknowledged')
+      }
+    } finally {
+      draft?.destroy()
     }
   },
   async afterHandleMessage({ context }) {
@@ -218,6 +234,7 @@ export const server = new Server({
   },
   async onDisconnect({ document, context }) {
     clearInterval(context.checkTimer)
+    candidates.discard(rooms.get(document))
     await checkpoint(document, context)
   },
 })

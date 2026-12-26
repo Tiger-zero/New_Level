@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import * as Y from 'yjs'
-import { initialState, prepareUpdate, safeCursor } from './document.mjs'
+import { Candidates, initialState, prepareUpdate, safeCursor } from './document.mjs'
 
 const block = (type, attrs, content) => ({ type, attrs: { id: randomUUID(), ...attrs }, content })
 const text = (text, marks) => ({ type: 'text', text, marks })
@@ -49,6 +49,56 @@ test('two independent updates converge after reloading persisted state', () => {
   const merged = apply(...edits)
   assert.match(merged.content[0].content[0].text,/^(甲乙|乙甲)计划$/)
   assert.deepEqual(merged,apply(...edits.reverse()))
+})
+
+test('only the exact committed room snapshot can supply the next isolated draft', () => {
+  const cache = new Candidates()
+  const room = {seq: 0, state: base}
+  const first = update(root => root.get(0).get(0).insert(0, '甲'))
+  const second = update(root => root.get(0).get(0).insert(0, '乙'))
+  const draft = cache.take(room)
+  const accepted = prepareUpdate(room.state, first, draft)
+  room.seq++
+  room.state = accepted.state
+  cache.keep(room, draft)
+  cache.take({...room}).destroy()
+  const warm = cache.take(room)
+  assert.equal(warm, draft)
+  assert.deepEqual(prepareUpdate(room.state, second, warm), prepareUpdate(room.state, second))
+  // Discard the uncommitted draft. A retry must start from the accepted edit.
+  warm.destroy()
+  const next = cache.take(room)
+  assert.equal(prepareUpdate(room.state, first, next), null)
+  assert.equal(prepareUpdate(room.state, first, next), null)
+  cache.keep(room, next)
+  room.seq++
+  const stale = cache.take(room)
+  assert.ok(next.isDestroyed)
+  cache.keep(room, stale)
+  room.state = base
+  cache.take(room).destroy()
+  assert.ok(stale.isDestroyed)
+})
+
+test('candidate eviction releases old, closed and oversized drafts', () => {
+  const cache = new Candidates()
+  const entries = Array.from({length:5}, () => {
+    const room = {seq: 0, state: base}
+    const draft = cache.take(room)
+    cache.keep(room, draft)
+    return {room, draft}
+  })
+  assert.ok(entries[0].draft.isDestroyed)
+  for (const {room,draft} of entries.slice(1)) {
+    assert.ok(!draft.isDestroyed)
+    cache.discard(room)
+    assert.ok(draft.isDestroyed)
+  }
+  for (const room of [{closed:true, state:base}, {state:new Uint8Array(1024*1024+1)}]) {
+    const draft = cache.take(room)
+    cache.keep(room, draft)
+    assert.ok(draft.isDestroyed)
+  }
 })
 
 test('invalid structures, unrelated roots and incomplete updates cannot change room state', () => {
